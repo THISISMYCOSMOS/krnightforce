@@ -638,6 +638,16 @@ async function attackUnit(
 		// The setup calls then put values derived from the input on chain themselves, and
 		// a read of them back shows up in this call too; the reader should know.
 		if (followed > 0) for (const f of report.findings) f.evidence.setupFollowed = followed;
+		// Without the hash log a value cannot be traced to a hash, and A2 finds nothing to
+		// recover: no failure here is not a pass.
+		if (!c.hashLogging && report.status === "tested" && report.findings.every((f) => !f.failure)) {
+			report.status = "untestable";
+			report.reason = "hash logging unavailable: compiled runtime import not recognized";
+		}
+		// Findings that rest on the hash log (A1/A2/A3 classification) cannot be trusted
+		// without it: a value read as a direct disclosure may have been a hash.
+		if (!c.hashLogging)
+			report.findings = report.findings.filter((f) => f.failure || f.derived === null);
 		if (!fixable) {
 			const note =
 				"tested with setup calls following this input; leaks through the setup-written value cannot be seen";

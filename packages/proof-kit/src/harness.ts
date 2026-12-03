@@ -56,6 +56,8 @@ export interface Compiled {
 	ledgerPaths: string[];
 	/** Whether a circuit reads the block time (blockTimeLt and friends). */
 	usesBlockTime: boolean;
+	/** False when the compiled runtime import was not recognized: hash outputs are not logged, so verdicts that need that log are unavailable. */
+	hashLogging: boolean;
 	rt: Any;
 	Contract: Any;
 }
@@ -230,10 +232,10 @@ function runtimeUrl(indexJs: string): string {
  * wrapper that logs hash and commitment outputs. The copy lives in a temp
  * directory; the user's files are not touched.
  */
-function instrumented(indexJs: string, rtUrl: string): string {
+function instrumented(indexJs: string, rtUrl: string): { url: string; logging: boolean } {
 	const src = readFileSync(indexJs, "utf8");
 	const line = /^import \* as __compactRuntime from '@midnight-ntwrk\/compact-runtime';$/m;
-	if (!line.test(src)) return pathToFileURL(indexJs).href;
+	if (!line.test(src)) return { url: pathToFileURL(indexJs).href, logging: false };
 	const id = createHash("sha256")
 		.update(indexJs)
 		.update(src)
@@ -265,7 +267,7 @@ function instrumented(indexJs: string, rtUrl: string): string {
 			`import * as __compactRuntime from ${JSON.stringify(pathToFileURL(wrapper).href)};`,
 		),
 	);
-	return pathToFileURL(out).href;
+	return { url: pathToFileURL(out).href, logging: true };
 }
 
 /** Normalized strings under which a hash output can appear in a transcript. */
@@ -294,7 +296,8 @@ export async function loadCompiled(dir: string, sourceFile?: string): Promise<Co
 	const indexJs = join(abs, "contract", "index.js");
 	// Use the runtime the contract itself resolves, so classes and WASM state are shared.
 	const rt: Any = await import(runtimeUrl(indexJs));
-	const mod = await import(instrumented(indexJs, runtimeUrl(indexJs)));
+	const inst = instrumented(indexJs, runtimeUrl(indexJs));
+	const mod = await import(inst.url);
 	const witnesses: InputSpec[] = (info.witnesses ?? []).map((w: Any) => ({
 		source: "witness",
 		name: w.name,
@@ -345,6 +348,7 @@ export async function loadCompiled(dir: string, sourceFile?: string): Promise<Co
 		pureFns,
 		constructorArgs: [],
 		ledgerPaths,
+		hashLogging: inst.logging,
 		usesBlockTime: /blockTime(?:Lt|Gt|Lte|Gte)/.test(readFileSync(indexJs, "utf8")),
 		rt,
 		Contract: mod.Contract,
