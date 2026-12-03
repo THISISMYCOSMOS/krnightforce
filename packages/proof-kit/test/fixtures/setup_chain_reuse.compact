@@ -1,0 +1,59 @@
+pragma language_version 0.28;
+
+import CompactStandardLibrary;
+
+// Revealing needs four calls first: register, open, vote (before the deadline), close
+// (after it). The phase check and the time check of `vote` fail with the same message.
+export enum Phase { registration, voting, closed }
+
+export sealed ledger admin: Bytes<32>;
+export sealed ledger deadline: Uint<64>;
+export ledger phase: Phase;
+export ledger members: Set<Bytes<32>>;
+export ledger ballots: Set<Bytes<32>>;
+export ledger revealed: Counter;
+
+witness adminKey(): Bytes<32>;
+witness memberKey(): Bytes<32>;
+witness rand(): Bytes<32>;
+
+export pure circuit keyHash(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "chain:key:"), sk]);
+}
+
+constructor(a: Bytes<32>, end: Uint<64>) {
+  admin = disclose(a);
+  deadline = disclose(end);
+  phase = Phase.registration;
+}
+
+export circuit register(leaf: Bytes<32>): [] {
+  assert(keyHash(adminKey()) == admin, "not admin");
+  assert(phase == Phase.registration, "registration closed");
+  members.insert(disclose(leaf));
+}
+
+export circuit open(): [] {
+  assert(keyHash(adminKey()) == admin, "not admin");
+  assert(phase == Phase.registration, "not in registration");
+  phase = Phase.voting;
+}
+
+export circuit vote(): [] {
+  assert(phase == Phase.voting, "voting closed");
+  assert(blockTimeLt(deadline), "voting closed");
+  assert(members.member(disclose(keyHash(memberKey()))), "not a member");
+  ballots.insert(disclose(persistentCommit<Bytes<32>>(memberKey(), rand())));
+}
+
+export circuit close(): [] {
+  assert(phase == Phase.voting, "not voting");
+  assert(blockTimeGte(deadline), "too early");
+  phase = Phase.closed;
+}
+
+export circuit reveal(): [] {
+  assert(phase == Phase.closed, "not closed");
+  assert(ballots.member(disclose(persistentCommit<Bytes<32>>(memberKey(), rand()))), "unknown ballot");
+  revealed.increment(1);
+}

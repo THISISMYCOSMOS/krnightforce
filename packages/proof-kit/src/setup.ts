@@ -227,6 +227,13 @@ interface Attempt {
 	hints: Map<string, Hint[]>;
 }
 
+/** A circuit found runnable: its setup calls, arguments and block time. */
+interface Known {
+	prefix: SetupCall[];
+	args: Value[];
+	time?: number;
+}
+
 /** A partial setup: setup calls and the circuit's arguments, with what the run did. */
 interface Hint {
 	prefix: SetupCall[];
@@ -242,7 +249,32 @@ async function moves(
 ): Promise<"ok" | "moved" | "same"> {
 	const o = await runner.observeCall(circuit, { witnesses: {}, args: h.args }, h.prefix);
 	if (o.ok) return "ok";
-	return o.error !== h.obs.error ? "moved" : "same";
+	return o.error !== h.obs.error || further(o, h.obs) ? "moved" : "same";
+}
+
+/** Whether the circuit of a hint runs, or gets strictly further, under a trial runner. */
+async function advances(runner: Runner, circuit: CircuitSpec, h: Hint): Promise<boolean> {
+	const o = await runner.observeCall(circuit, { witnesses: {}, args: h.args }, h.prefix);
+	return o.ok || further(o, h.obs);
+}
+
+/** Whether run `o` got further through the circuit than run `than` (see `reached`). */
+const further = (o: Observation, than: Observation) => (o.reached ?? 0) > (than.reached ?? 0);
+
+/**
+ * A runner for a trial setup that starts from the block times the best attempt chose,
+ * so a cheap check replays its hints at the times they were observed at.
+ */
+function trialRunner(
+	S: Search,
+	best: Attempt,
+	plan: CtorPlan | undefined,
+	relations: WitnessRelation[],
+	overrides: Record<string, Value>,
+): Runner {
+	const r = new Runner(S.c, plan?.plan, relations, overrides);
+	for (const [k, v] of best.runner.targetTimes) r.targetTimes.set(k, v);
+	return r;
 }
 
 /**
@@ -256,7 +288,7 @@ async function screen(
 	relations: WitnessRelation[],
 	overrides: Record<string, Value>,
 ): Promise<boolean> {
-	const runner = new Runner(S.c, plan[0]?.plan, relations, overrides);
+	const runner = trialRunner(S, best, plan[0], relations, overrides);
 	for (const [name, hs] of best.hints) {
 		for (const h of hs) if ((await moves(runner, byName(S, name), h)) === "ok") return true;
 	}
@@ -315,11 +347,31 @@ export async function chooseSetup(
 			plan = [step.plan];
 		}
 	}
+	// 1b. One constructor argument at a time changed in the chosen plan: the plan that
+	//     lets the admin circuits run can still fix a bound wrongly (the number of
+	//     options equal to the voter's choice).
+	for (let i = 0; i < 2 && best.missing > 0 && plan.length > 0; i++) {
+		const step = await ctorRefine(S, best, plan[0]);
+		if (!step) break;
+		best = step.a;
+		plan = [step.plan];
+	}
 	// 2. Base witness values that pass a check, greedily, at most two.
+	const overrideLabels: Record<string, string> = {};
 	for (let i = 0; i < 2 && best.missing > 0; i++) {
 		const step = await witnessOverride(S, best, plan, relations, overrides);
 		if (!step) break;
 		overrides[step.name] = step.value;
+		best = step.a;
+	}
+	// 2b. A witness (or one field of a struct witness) set to a value the failing circuit
+	//     computes: a credential whose holder field must equal the holder's public key,
+	//     computed by a circuit the contract does not export.
+	for (let i = 0; i < 2 && best.missing > 0; i++) {
+		const step = await witnessFromLog(S, best, plan, relations, overrides);
+		if (!step) break;
+		overrides[step.name] = step.value;
+		overrideLabels[step.name] = step.label;
 		best = step.a;
 	}
 	// 3. Witness relations.
@@ -375,7 +427,9 @@ export async function chooseSetup(
 		],
 		args: best.args,
 		times: timesOf(best),
-		overrides: Object.entries(overrides).map(([k, v]) => `${k} = ${show(v)} (base value)`),
+		overrides: Object.entries(overrides).map(
+			([k, v]) => `${overrideLabels[k] ?? `${k} = ${show(v)}`} (base value)`,
+		),
 		searchRuns: Runner.totalRuns - runs0,
 	};
 }
@@ -470,20 +524,47 @@ async function attempt(
 	const args = new Map<string, Value[]>();
 	const lone = new Map<string, Observation>();
 	const hints = new Map<string, Hint[]>();
-	let missing = 0;
 	const reads = new Set<string>();
-	for (const circuit of c.circuits) {
-		if (chosen.ok.has(circuit.name)) continue;
-		const r = await solve(S, chosen.runner, circuit, reads);
-		if (r.found) {
-			if (r.prefix.length > 0) prefixes.set(circuit.name, r.prefix);
-			if (r.args) args.set(circuit.name, r.args);
-		} else {
-			missing++;
-			lone.set(circuit.name, r.lone);
-			hints.set(circuit.name, r.hints);
+	// A circuit found runnable becomes one setup step for the others: its own setup calls,
+	// then the call itself at its time (cast a vote, then close and reveal). Circuits still
+	// missing are searched again while a pass finds a new such step, at most twice.
+	const known = new Map<string, Known>();
+	let pending = c.circuits.filter((x) => !chosen.ok.has(x.name));
+	// Known steps each circuit was last searched with: searched again only with new ones.
+	const seenWith = new Map<string, number>();
+	for (let pass = 0; pass < 3 && pending.length > 0; pass++) {
+		let learned = false;
+		const still: CircuitSpec[] = [];
+		for (const circuit of pending) {
+			if (seenWith.get(circuit.name) === known.size) {
+				still.push(circuit);
+				continue;
+			}
+			seenWith.set(circuit.name, known.size);
+			const r = await solve(S, chosen.runner, circuit, reads, known);
+			if (r.found) {
+				if (r.prefix.length > 0) prefixes.set(circuit.name, r.prefix);
+				if (r.args) args.set(circuit.name, r.args);
+				const time = chosen.runner.targetTimes.get(circuit.name);
+				const own = r.args ?? baseOf(S, circuit);
+				known.set(circuit.name, {
+					prefix: ownOutputs(r.prefix, circuit.name, own),
+					args: own,
+					time,
+				});
+				if (r.prefix.length > 0 || time !== undefined || r.args) learned = true;
+				lone.delete(circuit.name);
+				hints.delete(circuit.name);
+			} else {
+				still.push(circuit);
+				lone.set(circuit.name, r.lone);
+				hints.set(circuit.name, r.hints);
+			}
 		}
+		pending = still;
+		if (!learned) break;
 	}
+	let missing = pending.length;
 	if (!chosen.ok.has("<constructor>")) missing++;
 	return { ...chosen, prefixes, args, missing, reads, lone, hints };
 }
@@ -572,6 +653,7 @@ async function solve(
 	runner: Runner,
 	circuit: CircuitSpec,
 	reads: Set<string>,
+	known: Map<string, Known> = new Map(),
 ): Promise<Solved> {
 	const base = baseOf(S, circuit);
 	const lone = await runner.observeCall(circuit, { witnesses: {}, args: base });
@@ -579,101 +661,182 @@ async function solve(
 	// Every run counts against the budget, probes and retries included.
 	const start = Runner.totalRuns;
 	const spent = () => Runner.totalRuns - start >= S.budget;
-	// For a contract that checks the time, a failing run is retried at other block times;
-	// a time that lets the call run is kept for it. One probe at the earliest candidate
-	// first: if the call fails the same way there, the time is not what stops it and the
-	// other times are skipped (they would only spend the budget). The first observation
-	// is returned on failure so progress is judged as before.
+	// For a contract that checks the time, a failing run is retried at other block times.
+	// A time that lets the call run, or gets it furthest, is kept for it (a reveal that
+	// passes its time window and stops at the amount check). One probe at the earliest
+	// candidate first: if the call stops at the same point there, the time is not what
+	// stops it and the other times are skipped (they would only spend the budget).
+	// Block time never goes back: each call runs at or after the time of the call before
+	// it, and a call without a time runs now, after every candidate time.
 	const times = timeCandidates(S.c, runner);
+	const setTime = (t: number | undefined) => {
+		if (t === undefined) runner.targetTimes.delete(circuit.name);
+		else runner.targetTimes.set(circuit.name, t);
+	};
 	const observe = async (args: Value[], prefix: SetupCall[]): Promise<Observation> => {
-		const o = await runner.observeCall(circuit, { witnesses: {}, args }, prefix);
-		if (o.ok || times.length === 0) return o;
+		const floor = lastTime(prefix);
 		const saved = runner.targetTimes.get(circuit.name);
-		const restore = () => {
-			if (saved === undefined) runner.targetTimes.delete(circuit.name);
-			else runner.targetTimes.set(circuit.name, saved);
-		};
-		for (const [k, t] of times.entries()) {
-			if (t === saved || spent()) continue;
-			runner.targetTimes.set(circuit.name, t);
+		const first = at(saved) >= floor ? saved : undefined;
+		setTime(first);
+		const o = await runner.observeCall(circuit, { witnesses: {}, args }, prefix);
+		// Only a call stopped by a block-time check is tried at other times.
+		if (o.ok || times.length === 0 || !o.timeBlocked) return o;
+		let best = o;
+		let bestTime = first;
+		for (const t of times) {
+			if (t === first || t < floor || spent()) continue;
+			setTime(t);
 			const o2 = await runner.observeCall(circuit, { witnesses: {}, args }, prefix);
 			for (const w of o2.calledInCircuit) reads.add(w);
 			if (o2.ok) return o2;
-			if (k === 0 && o2.error === o.error) break;
+			if (further(o2, best)) {
+				best = o2;
+				bestTime = t;
+			}
+			// Past its time checks: what stops it now does not depend on the time.
+			if (!o2.timeBlocked) break;
 		}
-		restore();
-		return o;
+		setTime(bestTime);
+		return best;
 	};
+	let root = lone;
 	if (times.length > 0) {
 		const o = await observe(base, []);
 		if (o.ok) return { found: true, prefix: [] };
+		if (further(o, lone)) root = o;
 	}
 	// Other numeric values of the attacked circuit's own top-level arguments.
-	const argVariants: Value[][] = [];
+	const argVariants: { args: Value[]; from: Value; to: Value }[] = [];
 	circuit.args.forEach((spec, i) => {
 		if (!isNum(spec.type)) return;
 		for (const n of numericCandidates(S, spec.type, base[i], `arg:${spec.name}`))
-			argVariants.push(base.map((v, j) => (j === i ? n : v)));
+			argVariants.push({ args: base.map((v, j) => (j === i ? n : v)), from: base[i], to: n });
 	});
+	// A setup call that passed the same number usually passes it for the same reason (a
+	// bid placed with the amount later revealed), so it changes along with the argument.
+	const linked = (prefix: SetupCall[], from: Value, to: Value): SetupCall[] =>
+		prefix.map((p) => ({
+			...p,
+			args: p.args.map((x) => (typeof x === "bigint" && x === from ? to : x)),
+		}));
 	type Node = { prefix: SetupCall[]; obs: Observation; progress: boolean };
-	let frontier: Node[] = [{ prefix: [], obs: lone, progress: true }];
+	// Hash and commitment outputs the circuit computed in any run so far.
+	const computed = new Set<string>(root.targetLog.map((v) => show(v as Value)));
+	let frontier: Node[] = [{ prefix: [], obs: root, progress: true }];
 	// Partial setups that got the circuit further, deepest last: hints for the later
 	// steps (constructor values, base witness values, relations).
 	const progressed: Hint[] = [{ prefix: [], args: base, obs: lone }];
-	const fail = (): Solved => ({ found: false, lone, hints: progressed.slice(-6) });
+	// The six partial setups that got the circuit furthest (latest first among equals), in
+	// the order they were found: the later steps (base values, relations) start from them.
+	const fail = (): Solved => ({
+		found: false,
+		lone,
+		hints: progressed
+			.map((h, i) => ({ h, i }))
+			.sort((x, y) => (y.h.obs.reached ?? 0) - (x.h.obs.reached ?? 0) || y.i - x.i)
+			.slice(0, 6)
+			.sort((x, y) => x.i - y.i)
+			.map((x) => x.h),
+	});
 	for (let depth = 0; depth <= S.depth; depth++) {
 		for (const node of frontier.slice(0, 3)) {
-			for (const args of argVariants.slice(0, 16)) {
-				if (spent()) return fail();
-				const o = await observe(args, node.prefix);
-				for (const w of o.calledInCircuit) reads.add(w);
-				if (!o.ok && o.error !== node.obs.error)
-					progressed.push({ prefix: node.prefix, args, obs: o });
-				if (o.ok)
-					return {
-						found: true,
-						prefix: await bindToWitnesses(S, runner, circuit, node.prefix, args),
-						args,
-					};
+			for (const v of argVariants.slice(0, 16)) {
+				const prefixes = [node.prefix];
+				const moved = linked(node.prefix, v.from, v.to);
+				if (moved.some((p, i) => p !== node.prefix[i] && !same(p.args, node.prefix[i].args)))
+					prefixes.push(moved);
+				for (const prefix of prefixes) {
+					if (spent()) return fail();
+					const { args } = v;
+					const o = await observe(args, prefix);
+					for (const w of o.calledInCircuit) reads.add(w);
+					if (!o.ok && (o.error !== node.obs.error || further(o, node.obs)))
+						progressed.push({ prefix, args, obs: o });
+					if (o.ok)
+						return {
+							found: true,
+							prefix: await bindToWitnesses(S, runner, circuit, prefix, args),
+							args,
+						};
+				}
 			}
 		}
 		if (depth === S.depth) break;
 		const next: Node[] = [];
+		// Run the circuit after `prefix`: the solution if it runs, else a node to extend
+		// unless a setup call failed ("setup", or "setup-time" when a block-time check
+		// stopped it, so another time may let it pass).
+		const tryPrefix = async (
+			node: Node,
+			prefix: SetupCall[],
+		): Promise<Solved | "setup" | "setup-time" | "ran"> => {
+			const o = await observe(base, prefix);
+			for (const w of o.calledInCircuit) reads.add(w);
+			if (o.ok)
+				return { found: true, prefix: await bindToWitnesses(S, runner, circuit, prefix, base) };
+			if ((o.error ?? "").startsWith("setup ")) return o.timeBlocked ? "setup-time" : "setup";
+			const progress =
+				o.error !== node.obs.error ||
+				o.targetLog.length > node.obs.targetLog.length ||
+				further(o, node.obs);
+			next.push({ prefix, obs: o, progress });
+			return "ran";
+		};
 		for (const node of frontier) {
 			for (const s of S.c.circuits) {
 				if (s === circuit) continue;
+				// A circuit already found runnable, with its own setup calls and time, as one step.
+				const k = known.get(s.name);
+				if (k && (k.prefix.length > 0 || k.time !== undefined)) {
+					const call: SetupCall =
+						k.time === undefined
+							? { circuit: s.name, args: k.args }
+							: { circuit: s.name, args: k.args, time: k.time };
+					const prefix = [...node.prefix, ...k.prefix, call];
+					if (inOrder(prefix)) {
+						if (spent()) return fail();
+						const r = await tryPrefix(node, prefix);
+						if (typeof r === "object") return r;
+					}
+				}
+				// A setup call runs at the earliest candidate time not before the calls ahead of
+				// it where it does not fail (a bid before the bidding deadline), else now. The
+				// time found for one argument variant is tried first for the next ones.
+				const floor = lastTime(node.prefix);
+				const slots = [...times.filter((t) => t >= floor), undefined];
+				let hit: number | undefined;
 				for (const sargs of setupArgVariants(S, s, node.obs.targetLog)) {
-					// A setup call is tried at other block times only when it fails at the
-					// default time (a bid placed after the bidding deadline).
-					let setupFailed = false;
-					for (const st of [undefined, ...times]) {
-						if (st !== undefined && !setupFailed) break;
+					const order = hit === undefined ? slots : [hit, ...slots.filter((t) => t !== hit)];
+					for (const st of order) {
 						if (spent()) return fail();
 						const call: SetupCall =
 							st === undefined
 								? { circuit: s.name, args: sargs }
 								: { circuit: s.name, args: sargs, time: st };
-						const prefix = [...node.prefix, call];
-						const o = await observe(base, prefix);
-						for (const w of o.calledInCircuit) reads.add(w);
-						if (st === undefined) setupFailed = (o.error ?? "").startsWith(`setup ${s.name}`);
-						if (o.ok)
-							return {
-								found: true,
-								prefix: await bindToWitnesses(S, runner, circuit, prefix, base),
-							};
-						if ((o.error ?? "").startsWith("setup ")) continue;
-						const progress =
-							o.error !== node.obs.error || o.targetLog.length > node.obs.targetLog.length;
-						next.push({ prefix, obs: o, progress });
+						const r = await tryPrefix(node, [...node.prefix, call]);
+						if (typeof r === "object") return r;
+						if (r === "setup-time") continue;
+						if (r === "ran") hit = st;
+						break;
 					}
 				}
 			}
 		}
-		// Keep the calls that made progress first; drop repeats of the same outcome.
+		// Keep the calls that made progress first; drop repeats of the same outcome. Among
+		// calls with the same outcome, keep first one whose argument is a value the circuit
+		// itself computed in some run (the member leaf a vote recomputes): registering that
+		// value is what a later step needs, an arbitrary one is not.
+		for (const n of next) for (const v of n.obs.targetLog) computed.add(show(v as Value));
+		const matches = (n: Node) =>
+			(n.prefix.at(-1)?.args ?? []).filter(
+				(x) =>
+					x instanceof ArgRef &&
+					"witness" in x.from &&
+					computed.has(show(x.from.fn(runner.defaultWitness(x.from.witness)))),
+			).length;
 		const seen = new Set<string>();
 		frontier = next
-			.sort((x, y) => Number(y.progress) - Number(x.progress))
+			.sort((x, y) => Number(y.progress) - Number(x.progress) || matches(y) - matches(x))
 			.filter((n) => {
 				const k = `${n.progress}|${n.obs.error}|${n.prefix.map((p) => p.circuit).join(",")}`;
 				if (seen.has(k)) return false;
@@ -702,22 +865,63 @@ async function bindToWitnesses(
 	base: Value[],
 ): Promise<SetupCall[]> {
 	let cur = prefix;
+	const rnd = prng(S.seed * 17 + 3);
 	for (let i = 0; i < cur.length; i++) {
 		const spec = byName(S, cur[i].circuit);
 		for (let j = 0; j < cur[i].args.length; j++) {
 			const v = cur[i].args[j];
 			const t = spec.args[j]?.type;
-			if (!t || !isNum(t) || v instanceof ArgRef) continue;
+			if (!t || v instanceof ArgRef) continue;
+			// A whole witness of the same type and value; for other than a top-level number,
+			// also one field of a struct witness (the age on a credential the issuer records).
+			const refs: { ref: ArgRef; witness: string; field?: string }[] = [];
 			for (const w of S.c.witnesses) {
-				if (key(w.type) !== key(t) || !same(runner.defaultWitness(w.name), v)) continue;
-				const ref = new ArgRef(`${w.name}()`, { witness: w.name, fn: (x) => x });
-				const cand = cur.map((p, k) =>
-					k === i ? { ...p, args: p.args.map((x, m) => (m === j ? ref : x)) } : p,
-				);
-				if ((await runner.observeCall(circuit, { witnesses: {}, args: base }, cand)).ok) {
-					cur = cand;
-					break;
+				const d = runner.defaultWitness(w.name);
+				if (key(w.type) === key(t) && same(d, v))
+					refs.push({
+						ref: new ArgRef(`${w.name}()`, { witness: w.name, fn: (x) => x }),
+						witness: w.name,
+					});
+				if (w.type.kind !== "struct") continue;
+				for (const f of w.type.fields) {
+					if (key(f.type) !== key(t) || !same((d as Record<string, Value>)[f.name], v)) continue;
+					refs.push({
+						ref: new ArgRef(`${w.name}().${f.name}`, {
+							witness: w.name,
+							fn: (x) => (x as Record<string, Value>)[f.name],
+						}),
+						witness: w.name,
+						field: f.name,
+					});
 				}
+			}
+			for (const r of refs) {
+				const cand = cur.map((p, k) =>
+					k === i ? { ...p, args: p.args.map((x, m) => (m === j ? r.ref : x)) } : p,
+				);
+				if (!(await runner.observeCall(circuit, { witnesses: {}, args: base }, cand)).ok) continue;
+				// Several witnesses start from the same value (every secret Bytes<32> does), so
+				// beyond a top-level number the binding must hold with the witness changed too.
+				// A number is changed both ways: a threshold check may reject one direction.
+				if (r.field !== undefined || !isNum(t)) {
+					const alts = [otherValue(t, v, rnd)];
+					if (t.kind === "uint" && (v as bigint) < t.max) alts.push((v as bigint) + 1n);
+					const d = runner.defaultWitness(r.witness) as Record<string, Value>;
+					let holds = false;
+					for (const alt of alts) {
+						if (alt === undefined || holds) continue;
+						const value = r.field === undefined ? alt : { ...d, [r.field]: alt };
+						const o = await runner.observeCall(
+							circuit,
+							{ witnesses: { [r.witness]: value as Value }, args: base },
+							cand,
+						);
+						holds = o.ok;
+					}
+					if (!holds) continue;
+				}
+				cur = cand;
+				break;
 			}
 		}
 	}
@@ -753,7 +957,7 @@ async function ctorFromLogs(
 					};
 					// Cheap check first: does the circuit now get further from this hint?
 					if (S.checks.left-- <= 0) return null;
-					if ((await moves(new Runner(S.c, p.plan, [], {}), circuit, h)) === "same") continue;
+					if ((await moves(trialRunner(S, best, p, [], {}), circuit, h)) === "same") continue;
 					const a = await attempt(S, [p], [], {});
 					// The first value that lets more circuits run is kept.
 					if (a.missing < best.missing) return { a, plan: p };
@@ -785,7 +989,7 @@ async function witnessOverride(
 			`witness:${w.name}`,
 		)) {
 			const trial = { ...overrides, [w.name]: n };
-			const r = new Runner(S.c, plan[0]?.plan, relations, trial);
+			const r = trialRunner(S, best, plan[0], relations, trial);
 			if (S.checks.left-- <= 0) return null;
 			let moved = false;
 			for (const [name, hs] of best.hints) {
@@ -804,4 +1008,142 @@ async function witnessOverride(
 		}
 	}
 	return null;
+}
+
+/** The plan's label with argument `i` now filled by `how`. */
+function relabel(label: string, i: number, how: string): string {
+	const segs =
+		label === "defaults" ? [] : label.split(", ").filter((x) => !x.startsWith(`arg${i + 1}=`));
+	segs.push(`arg${i + 1}=${how}`);
+	return segs.join(", ");
+}
+
+/**
+ * The chosen constructor plan with one argument filled another way (numeric arguments
+ * first). Cheap check on the missing circuits' hints, then the full search; kept only
+ * if fewer circuits miss.
+ */
+async function ctorRefine(
+	S: Search,
+	best: Attempt,
+	plan: CtorPlan,
+): Promise<{ a: Attempt; plan: CtorPlan } | null> {
+	const args = S.c.constructorArgs;
+	const order = args
+		.map((_, i) => i)
+		.sort((x, y) => Number(isNum(args[y].type)) - Number(isNum(args[x].type)));
+	let screens = 40;
+	// Full searches allowed: a check that passes does not always mean fewer circuits miss.
+	let full = 4;
+	for (const i of order) {
+		for (const d of derivations(S.c, args[i].type)) {
+			const label = relabel(plan.label, i, d.label);
+			if (label === plan.label) continue;
+			const p: CtorPlan = {
+				label,
+				plan: (a) => plan.plan(a).map((x, j) => (j === i ? d.fn(a) : x)),
+			};
+			if (screens-- <= 0) return null;
+			const r = trialRunner(S, best, p, [], {});
+			let moved = false;
+			for (const [name, hs] of best.hints) {
+				for (const h of hs) if (!moved && (await advances(r, byName(S, name), h))) moved = true;
+				if (moved) break;
+			}
+			if (!moved) continue;
+			if (full-- <= 0) return null;
+			const a = await attempt(S, [p], [], {});
+			if (a.missing < best.missing) return { a, plan: p };
+		}
+	}
+	return null;
+}
+
+/**
+ * A witness, or one field of a struct witness, set to a hash or commitment output the
+ * failing circuit computes before it stops (the holder field of a credential that must
+ * equal the holder's public key). Cheap check first, then the full search; kept only if
+ * fewer circuits miss.
+ */
+async function witnessFromLog(
+	S: Search,
+	best: Attempt,
+	plan: CtorPlan[],
+	relations: WitnessRelation[],
+	overrides: Record<string, Value>,
+): Promise<{ name: string; value: Value; label: string; a: Attempt } | null> {
+	let screens = 40;
+	let full = 4;
+	const tried = new Set<string>();
+	for (const [name, hs] of best.hints) {
+		const circuit = byName(S, name);
+		for (const h of hs) {
+			for (const w of S.c.witnesses) {
+				if (!h.obs.calledInCircuit.has(w.name) || w.name in overrides) continue;
+				if (S.c.ledgerPaths.includes(w.name) || relations.some((r) => r.target === w.name))
+					continue;
+				const slots: { field?: string; t: CType }[] =
+					w.type.kind === "struct"
+						? w.type.fields.map((f) => ({ field: f.name, t: f.type }))
+						: [{ t: w.type }];
+				for (const [k, v] of h.obs.targetLog.slice(0, 6).entries()) {
+					for (const slot of slots) {
+						if (!fitsType(slot.t, v)) continue;
+						const id = `${w.name}.${slot.field ?? ""}|${show(v as Value)}`;
+						if (tried.has(id)) continue;
+						tried.add(id);
+						const base = best.runner.defaultWitness(w.name) as Record<string, Value>;
+						const value = (slot.field === undefined ? v : { ...base, [slot.field]: v }) as Value;
+						const trial = { ...overrides, [w.name]: value };
+						if (screens-- <= 0) return null;
+						if (!(await advances(trialRunner(S, best, plan[0], relations, trial), circuit, h)))
+							continue;
+						if (full-- <= 0) return null;
+						const a = await attempt(S, plan, relations, trial);
+						if (a.missing < best.missing) {
+							const field = slot.field === undefined ? "" : `.${slot.field}`;
+							return {
+								name: w.name,
+								value,
+								label: `${w.name}${field} = output #${k} of ${name}()`,
+								a,
+							};
+						}
+					}
+				}
+			}
+		}
+	}
+	return null;
+}
+
+/**
+ * A circuit's setup calls made usable before another circuit: an argument that was
+ * "output n of the attacked circuit" now names this circuit's own output n.
+ */
+function ownOutputs(prefix: SetupCall[], circuit: string, args: Value[]): SetupCall[] {
+	return prefix.map((p) => ({
+		...p,
+		args: p.args.map((x) =>
+			x instanceof ArgRef && "log" in x.from && x.from.of === undefined
+				? new ArgRef(`output #${x.from.log} of ${circuit}()`, {
+						log: x.from.log,
+						of: { circuit, args },
+					})
+				: x,
+		),
+	}));
+}
+
+/** A block time for ordering: a call without one runs now, after every candidate time. */
+const at = (t: number | undefined) => t ?? Number.POSITIVE_INFINITY;
+
+/** The time of the last call in a prefix (-Infinity when there is none). */
+function lastTime(prefix: SetupCall[]): number {
+	return prefix.reduce((m, p) => Math.max(m, at(p.time)), Number.NEGATIVE_INFINITY);
+}
+
+/** Whether the calls of a prefix run at non-decreasing block times. */
+function inOrder(prefix: SetupCall[]): boolean {
+	return prefix.every((p, i) => i === 0 || at(p.time) >= at(prefix[i - 1].time));
 }

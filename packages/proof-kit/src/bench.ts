@@ -24,7 +24,7 @@ import {
 	statSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Report } from "./attack.js";
@@ -172,6 +172,8 @@ export interface ScenarioOptions {
 	timeoutSeconds?: number;
 	/** Never compile; report a missing compiled version as an error. */
 	noCompile?: boolean;
+	/** Versions attacked at the same time, each in its own process (default: cores - 1). */
+	jobs?: number;
 }
 
 function onPath(cmd: string): boolean {
@@ -206,42 +208,67 @@ export async function runScenarios(opts: ScenarioOptions): Promise<ScenarioBench
 	const scenarios: ScenarioResult[] = [];
 	const tmp = mkdtempSync(join(tmpdir(), "proofkit-scenarios-"));
 	try {
+		// Plan every version first (spec check, compile), then attack them in a pool of
+		// child processes, then assemble each scenario in order. A scenario stops at its
+		// first error, as when the versions ran one by one.
+		type Task = { id: string; c: Answer["contracts"][number]; out: string; spec: string | null };
+		type Plan = { id: string; tasks: Task[]; error?: string };
+		const plans: Plan[] = [];
 		for (const id of ids) {
 			const dir = join(root, id);
-			const answer = JSON.parse(readFileSync(join(dir, "answer.json"), "utf8")) as Answer;
-			const result: ScenarioResult = { id, contracts: [], ms: {} };
+			const plan: Plan = { id, tasks: [] };
 			try {
+				const answer = JSON.parse(readFileSync(join(dir, "answer.json"), "utf8")) as Answer;
 				// Validate the spec here, so a broken one is reported once, not per child.
 				const specPath = answer.spec ? join(dir, answer.spec) : null;
 				if (specPath) loadSpec(specPath);
 				for (const c of answer.contracts) {
 					const out = join(resolve(opts.compiled), `${id}__${c.variant}`);
 					if (!opts.noCompile) compileContract(join(dir, c.path), out);
-					// Each version runs in its own process (as in corpus mode): a WASM trap
-					// or a runaway attack in one cannot poison the next.
-					const reportFile = join(tmp, `${id}__${c.variant}.json`);
-					const t0 = performance.now();
-					const res = await runChild(
-						out,
-						reportFile,
-						limit * 1000,
-						specPath ? ["--spec", specPath] : ["--no-spec"],
-					);
-					(result.ms as Record<string, number>)[c.variant] = Math.round(performance.now() - t0);
-					if (res.timedOut) throw new Error(`${c.variant}: timed out after ${limit}s`);
-					let report: Report;
-					try {
-						report = JSON.parse(readFileSync(reportFile, "utf8")) as Report;
-					} catch {
-						throw new Error(`${c.variant}: ${res.firstError || "no report"}`);
-					}
-					result.contracts.push(checkAgainstAnswer(report, c));
+					plan.tasks.push({ id, c, out, spec: specPath });
 				}
 			} catch (e) {
-				result.error = String((e as Error).message ?? e)
-					.split("\n")[0]
-					.slice(0, 200);
+				plan.error = firstLine(e);
 			}
+			plans.push(plan);
+		}
+		const tasks = plans.flatMap((p) => p.tasks);
+		// Each version runs in its own process (as in corpus mode): a WASM trap or a runaway
+		// attack in one cannot poison the next.
+		const done = await inPool(tasks, opts.jobs ?? defaultJobs(), async (t) => {
+			const reportFile = join(tmp, `${t.id}__${t.c.variant}.json`);
+			const t0 = performance.now();
+			const res = await runChild(
+				t.out,
+				reportFile,
+				limit * 1000,
+				t.spec ? ["--spec", t.spec] : ["--no-spec"],
+			);
+			const ms = Math.round(performance.now() - t0);
+			if (res.timedOut) return { ms, error: `${t.c.variant}: timed out after ${limit}s` };
+			let report: Report;
+			try {
+				report = JSON.parse(readFileSync(reportFile, "utf8")) as Report;
+			} catch {
+				return { ms, error: `${t.c.variant}: ${res.firstError || "no report"}` };
+			}
+			try {
+				return { ms, result: checkAgainstAnswer(report, t.c) };
+			} catch (e) {
+				return { ms, error: firstLine(e) };
+			}
+		});
+		let k = 0;
+		for (const plan of plans) {
+			const result: ScenarioResult = { id: plan.id, contracts: [], ms: {} };
+			for (const t of plan.tasks) {
+				const d = done[k++];
+				if (result.error) continue;
+				(result.ms as Record<string, number>)[t.c.variant] = d.ms;
+				if (d.error !== undefined) result.error = d.error.slice(0, 200);
+				else if (d.result) result.contracts.push(d.result);
+			}
+			if (!result.error && plan.error) result.error = plan.error;
 			scenarios.push(result);
 		}
 	} finally {
@@ -376,6 +403,35 @@ export const DEFAULT_CORPUS_TIMEOUT_S = 180;
 export interface CorpusOptions {
 	/** Seconds each contract may run before it counts as a timeout (default 180). */
 	timeoutSeconds?: number;
+	/** Contracts attacked at the same time, each in its own process (default: cores - 1). */
+	jobs?: number;
+}
+
+/** Default number of child processes at once: every core but one, at least one. */
+export function defaultJobs(): number {
+	return Math.max(1, availableParallelism() - 1);
+}
+
+/**
+ * Run `fn` on every item with at most `jobs` running at once; results keep the items'
+ * order. Children are separate processes, so running them together changes no result,
+ * only the wall-clock time.
+ */
+export async function inPool<T, R>(
+	items: T[],
+	jobs: number,
+	fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+	const out: R[] = new Array(items.length);
+	let next = 0;
+	const worker = async () => {
+		while (next < items.length) {
+			const i = next++;
+			out[i] = await fn(items[i], i);
+		}
+	};
+	await Promise.all(Array.from({ length: Math.max(1, Math.min(jobs, items.length)) }, worker));
+	return out;
 }
 
 /**
@@ -451,7 +507,8 @@ export async function runCorpus(root: string, opts: CorpusOptions = {}): Promise
 	process.once("SIGINT", onSignal);
 	process.once("SIGTERM", onSignal);
 	try {
-		for (const dir of findCompiled(root)) {
+		const dirs = findCompiled(root);
+		const rowsDone = await inPool(dirs, opts.jobs ?? defaultJobs(), async (dir, index) => {
 			const row: CorpusRow = {
 				path: relative(resolve(root), dir) || ".",
 				status: "ok",
@@ -462,7 +519,7 @@ export async function runCorpus(root: string, opts: CorpusOptions = {}): Promise
 				failures: 0,
 				byKind: {},
 			};
-			const out = join(tmp, `${rows.length}.json`);
+			const out = join(tmp, `${index}.json`);
 			const res = await runChild(dir, out, limit * 1000);
 			if (res.timedOut) {
 				row.status = "timeout";
@@ -487,8 +544,9 @@ export async function runCorpus(root: string, opts: CorpusOptions = {}): Promise
 					row.error = res.firstError || "no report";
 				}
 			}
-			rows.push(row);
-		}
+			return row;
+		});
+		rows.push(...rowsDone);
 	} finally {
 		process.off("SIGINT", onSignal);
 		process.off("SIGTERM", onSignal);
@@ -535,4 +593,10 @@ export function corpusMarkdown(b: CorpusBench): string {
 		"계약별 행은 `--out` 파일에만 씁니다(제3자 레포 이름이 공개 기록에 남지 않게, `private/`에 두세요). 검증자 확인은 누출 설명이 없어 해당 없습니다.",
 	);
 	return `${lines.join("\n")}\n`;
+}
+
+function firstLine(e: unknown): string {
+	return String((e as Error)?.message ?? e)
+		.split("\n")[0]
+		.slice(0, 200);
 }

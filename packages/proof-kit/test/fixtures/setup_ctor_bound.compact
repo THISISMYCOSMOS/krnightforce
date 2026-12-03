@@ -1,0 +1,33 @@
+pragma language_version 0.28;
+
+import CompactStandardLibrary;
+
+// The plan that lets the admin run also ties the option count to the voter's choice.
+// Only changing that one constructor argument (to a count above the choice) lets
+// `vote` run.
+export sealed ledger admin: Bytes<32>;
+export sealed ledger numOptions: Uint<8>;
+export ledger members: Set<Bytes<32>>;
+export ledger votes: Counter;
+
+witness adminKey(): Bytes<32>;
+witness choice(): Uint<8>;
+
+export pure circuit adminHash(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "bound:admin:"), sk]);
+}
+
+constructor(a: Bytes<32>, n: Uint<8>) {
+  admin = disclose(a);
+  numOptions = disclose(n);
+}
+
+export circuit register(leaf: Bytes<32>): [] {
+  assert(adminHash(adminKey()) == admin, "not admin");
+  members.insert(disclose(leaf));
+}
+
+export circuit vote(): [] {
+  assert(choice() < numOptions, "bad option");
+  votes.increment(1);
+}

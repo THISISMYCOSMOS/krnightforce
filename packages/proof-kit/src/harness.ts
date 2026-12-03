@@ -93,6 +93,17 @@ export interface Observation {
 	 */
 	targetLog: unknown[];
 	/**
+	 * How far the attacked call got: ledger queries and asserts it reached, also when it
+	 * failed. Two failures with the same message (a phase check and a time check that
+	 * both say "voting closed") differ here, so the setup search can see progress.
+	 */
+	reached?: number;
+	/**
+	 * The call (the attacked one, or with `setup` the setup call that failed) stopped at
+	 * the assert right after a block-time check: another block time may let it pass.
+	 */
+	timeBlocked?: boolean;
+	/**
 	 * Set by the attack when this run only succeeded with the setup calls moving along
 	 * with the varied input (linked arguments or ArgRefs resolved against it).
 	 */
@@ -113,7 +124,10 @@ export interface Observation {
 export class ArgRef {
 	constructor(
 		readonly label: string,
-		readonly from: { witness: string; fn: (x: Value) => Value } | { log: number },
+		readonly from:
+			| { witness: string; fn: (x: Value) => Value }
+			/** Output `log` of the attacked circuit, or of circuit `of` called with its args. */
+			| { log: number; of?: { circuit: string; args: Value[] } },
 	) {}
 	toString(): string {
 		return this.label;
@@ -182,6 +196,8 @@ function findSource(dir: string): string | null {
 }
 
 const HASH_FUNCTIONS = ["persistentHash", "persistentCommit", "transientHash", "transientCommit"];
+/** Runtime calls counted as progress through a circuit (see `Observation.reached`). */
+const STEP_FUNCTIONS = ["queryLedgerState", "assert"];
 
 function runtimeUrl(indexJs: string): string {
 	try {
@@ -210,10 +226,16 @@ function instrumented(indexJs: string, rtUrl: string): string {
 	const dir = join(tmpdir(), "proofkit", id);
 	mkdirSync(dir, { recursive: true });
 	const wrapper = join(dir, "runtime.mjs");
-	const fns = HASH_FUNCTIONS.map(
-		(f) =>
-			`export function ${f}(...a) { const v = rt.${f}(...a); const l = globalThis.__proofkitHashLog; if (l) l.push(v); return v; }`,
-	).join("\n");
+	const fns = [
+		...HASH_FUNCTIONS.map(
+			(f) =>
+				`export function ${f}(...a) { const v = rt.${f}(...a); const l = globalThis.__proofkitHashLog; if (l) l.push(v); return v; }`,
+		),
+		...STEP_FUNCTIONS.map(
+			(f) =>
+				`export function ${f}(...a) { const s = globalThis.__proofkitSteps; if (s) s.n++; return rt.${f}(...a); }`,
+		),
+	].join("\n");
 	writeFileSync(
 		wrapper,
 		`import * as rt from ${JSON.stringify(rtUrl)};\nexport * from ${JSON.stringify(rtUrl)};\n${fns}\n`,
@@ -384,23 +406,20 @@ export class Runner {
 	private current: Assignment = { witnesses: {}, args: [] };
 	private readonly defaults: Record<string, Value> = {};
 	private readonly contract: Any;
-	private readonly deployments = new Map<
-		string,
-		{ ok: boolean; error?: string; state?: Any; called: Set<string>; hashes: Set<string> }
-	>();
+	/** Deployments, setup-call steps and probes, shared by every runner of this contract. */
+	private readonly cache: Shared;
 	private phase: "constructor" | "circuit" = "constructor";
 	private calledInConstructor = new Set<string>();
 	private calledInCircuit = new Set<string>();
 	/** True only while the attacked call runs (after setup calls). */
 	private target = false;
 	private reads: Record<string, number> = {};
-	/** Witnesses the constructor reads; only these decide whether a deployment can be reused. */
-	private ctorWitnesses: string[] | null = null;
 	runs = 0;
 	/** Runs across every Runner (calls, constructor observations, probes): search cost. */
 	static totalRuns = 0;
 	/** Block time (seconds) for the attacked call of a circuit, chosen by the setup search. */
 	readonly targetTimes = new Map<string, number>();
+	static readonly CACHE_LIMIT = 4000;
 
 	constructor(
 		private readonly c: Compiled,
@@ -412,6 +431,12 @@ export class Runner {
 		/** Base witness values chosen by the setup search instead of the defaults. */
 		readonly overrides: Record<string, Value> = {},
 	) {
+		let cache = shared.get(c);
+		if (!cache) {
+			cache = { deployments: new Map(), ctorWitnesses: null, steps: new Map(), probes: new Map() };
+			shared.set(c, cache);
+		}
+		this.cache = cache;
 		const rnd = prng(11);
 		const witnesses: Record<string, Any> = {};
 		for (const w of c.witnesses) this.defaults[w.name] = defaultValue(w.type, w.name, rnd);
@@ -443,6 +468,19 @@ export class Runner {
 			};
 		}
 		this.contract = new c.Contract(witnesses);
+		// Note where each block-time check happens, to tell a call stopped by the time (the
+		// assert right after a check) from one stopped by anything else.
+		const proto = Object.getPrototypeOf(this.contract);
+		for (const name of Object.getOwnPropertyNames(proto)) {
+			if (!/^_blockTime(Lt|Gt|Lte|Gte)_\d+$/.test(name)) continue;
+			const orig = proto[name] as (...a: unknown[]) => Promise<unknown>;
+			this.contract[name] = async (...a: unknown[]) => {
+				const r = await orig.apply(this.contract, a);
+				const st = (globalThis as { __proofkitSteps?: Steps }).__proofkitSteps;
+				if (st) st.timeAt = st.n;
+				return r;
+			};
+		}
 	}
 
 	/**
@@ -461,8 +499,14 @@ export class Runner {
 		return this.defaults[name];
 	}
 
+	/** Every witness value a call can read under `a` (the split value of setup calls too). */
+	private witnessKey(a: Assignment): string {
+		const w = this.c.witnesses.map((x) => show(this.witnessValue(x.name, a))).join("|");
+		return a.split?.setup ? `${w}|split ${a.split.key}=${show(a.split.value)}` : w;
+	}
+
 	private deployKey(a: Assignment): string {
-		const names = this.ctorWitnesses ?? this.c.witnesses.map((w) => w.name);
+		const names = this.cache.ctorWitnesses ?? this.c.witnesses.map((w) => w.name);
 		const w = names.map((n) => show(this.witnessValue(n, a))).join("|");
 		return `${w}#${show(this.ctorArgs(a))}`;
 	}
@@ -495,7 +539,7 @@ export class Runner {
 		hashes: Set<string>;
 	}> {
 		const key = this.deployKey(a);
-		const hit = this.deployments.get(key);
+		const hit = this.cache.deployments.get(key);
 		if (hit) return hit;
 		this.current = a;
 		this.phase = "constructor";
@@ -525,11 +569,11 @@ export class Runner {
 		} finally {
 			g.__proofkitHashLog = undefined;
 		}
-		if (this.ctorWitnesses === null) {
-			this.ctorWitnesses = [...out.called].sort();
-			this.deployments.clear();
+		if (this.cache.ctorWitnesses === null) {
+			this.cache.ctorWitnesses = [...out.called].sort();
+			this.cache.deployments.clear();
 		}
-		this.deployments.set(this.deployKey(a), out);
+		this.cache.deployments.set(this.deployKey(a), out);
 		return out;
 	}
 
@@ -576,11 +620,13 @@ export class Runner {
 		a: Assignment,
 		target: string,
 		state: Any,
+		stateKey: string,
 	): Promise<Value[]> {
 		// `a` is the assignment the references are resolved against: the attacked run's
 		// own, or the base assignment when the caller pins them (see observeCall).
 		if (!args.some((x) => x instanceof ArgRef)) return args;
-		let probe: unknown[] | null = null;
+		// Hash outputs of each probed circuit in this resolution.
+		const probed = new Map<string, unknown[]>();
 		const out: Value[] = [];
 		for (const x of args) {
 			if (!(x instanceof ArgRef)) {
@@ -591,6 +637,11 @@ export class Runner {
 				out.push(x.from.fn(this.witnessValue(x.from.witness, a)));
 				continue;
 			}
+			const src = x.from.of?.circuit ?? target;
+			const pargs = x.from.of?.args ?? a.args;
+			let probe = probed.get(src) ?? null;
+			const pkey = `${stateKey}|probe ${src} ${show(pargs)} ${this.targetTimes.get(src)} ${this.witnessKey(a)}`;
+			if (probe === null) probe = this.cache.probes.get(pkey) ?? null;
 			if (probe === null) {
 				const g = globalThis as { __proofkitHashLog?: unknown[] };
 				const saved = g.__proofkitHashLog;
@@ -603,7 +654,7 @@ export class Runner {
 				this.runs++;
 				Runner.totalRuns++;
 				try {
-					await this.call(target, state, a.args, this.targetTimes.get(target));
+					await this.call(src, state, pargs, this.targetTimes.get(src));
 				} catch {
 					// Expected: the probe usually fails at the check the setup call satisfies.
 				} finally {
@@ -612,7 +663,10 @@ export class Runner {
 					g.__proofkitHashLog = saved;
 				}
 				probe = plog;
+				if (this.cache.probes.size >= Runner.CACHE_LIMIT) this.cache.probes.clear();
+				this.cache.probes.set(pkey, plog);
 			}
+			probed.set(src, probe);
 			if (x.from.log >= probe.length) throw new Error(`no hash output #${x.from.log}`);
 			out.push(probe[x.from.log]);
 		}
@@ -639,25 +693,53 @@ export class Runner {
 		this.phase = "circuit";
 		// Setup calls are logged too: their hashes can reach this call's transcript as ledger reads.
 		const log: unknown[] = [];
-		const g = globalThis as { __proofkitHashLog?: unknown[] };
+		const g = globalThis as { __proofkitHashLog?: unknown[]; __proofkitSteps?: Steps };
 		g.__proofkitHashLog = log;
 		let state = d.state;
+		let stateKey = prefix.length > 0 ? `${this.deployKey(a)}#${this.witnessKey(a)}` : "";
 		for (const p of prefix) {
+			let step: Step;
 			try {
-				const args = await this.resolveArgs(p.args, refs ?? a, circuit.name, state);
-				g.__proofkitHashLog = log;
-				const r = await this.call(p.circuit, state, args, p.time);
-				state = r.context.callContext.currentQueryContext.state;
+				const args = await this.resolveArgs(p.args, refs ?? a, circuit.name, state, stateKey);
+				stateKey = `${stateKey}|${p.circuit}(${show(args)})@${p.time}`;
+				const hit = this.cache.steps.get(stateKey);
+				if (hit) step = hit;
+				else {
+					const slog: unknown[] = [];
+					g.__proofkitHashLog = slog;
+					const sst: Steps = { n: 0, timeAt: -1 };
+					g.__proofkitSteps = sst;
+					try {
+						const r = await this.call(p.circuit, state, args, p.time);
+						step = { state: r.context.callContext.currentQueryContext.state, log: slog };
+					} catch (e) {
+						step = { log: slog, error: errorText(e), timeBlocked: stoppedByTime(sst) };
+					} finally {
+						g.__proofkitSteps = undefined;
+					}
+					if (this.cache.steps.size >= Runner.CACHE_LIMIT) this.cache.steps.clear();
+					this.cache.steps.set(stateKey, step);
+				}
 			} catch (e) {
-				g.__proofkitHashLog = undefined;
-				return failed(`setup ${p.circuit}: ${errorText(e)}`, d.called, new Set());
+				step = { log: [], error: errorText(e) };
 			}
+			if (step.error !== undefined) {
+				g.__proofkitHashLog = undefined;
+				return {
+					...failed(`setup ${p.circuit}: ${step.error}`, d.called, new Set()),
+					timeBlocked: step.timeBlocked,
+				};
+			}
+			log.push(...step.log);
+			state = step.state;
 		}
 		g.__proofkitHashLog = log;
 		const logStart = log.length;
 		this.calledInCircuit = new Set();
 		this.reads = {};
 		this.target = true;
+		const steps: Steps = { n: 0, timeAt: -1 };
+		g.__proofkitSteps = steps;
 		try {
 			const res = await this.call(circuit.name, state, a.args, this.targetTimes.get(circuit.name));
 			const trace = res.context.callProofDataTrace.at(-1);
@@ -672,16 +754,20 @@ export class Runner {
 				witnessReads: { ...this.reads },
 				hashes: new Set([...d.hashes, ...collectHashes(log)]),
 				targetLog: log.slice(logStart),
+				reached: steps.n,
 			};
 		} catch (e) {
 			return {
 				...failed(errorText(e), d.called, this.calledInCircuit),
 				witnessReads: { ...this.reads },
 				targetLog: log.slice(logStart),
+				reached: steps.n,
+				timeBlocked: stoppedByTime(steps),
 			};
 		} finally {
 			this.target = false;
 			g.__proofkitHashLog = undefined;
+			g.__proofkitSteps = undefined;
 		}
 	}
 }
@@ -729,3 +815,42 @@ function opsOfState(state: Any): unknown[] {
 	const enc = normalize(state.state.encode()) as { content?: unknown[] };
 	return Array.isArray(enc.content) ? enc.content : [enc];
 }
+
+/** Progress through one call: runtime steps, and the step of the last block-time check. */
+interface Steps {
+	n: number;
+	timeAt: number;
+}
+
+/** Whether a failed call stopped at the assert right after a block-time check. */
+function stoppedByTime(s: Steps): boolean {
+	return s.timeAt >= 0 && s.n === s.timeAt + 1;
+}
+
+/** One step of a setup-call prefix: the state after it, or why it failed. */
+interface Step {
+	state?: Any;
+	log: unknown[];
+	error?: string;
+	timeBlocked?: boolean;
+}
+
+/**
+ * Caches shared by every runner of one contract. A deployment is fixed by the
+ * constructor arguments and the witnesses the constructor reads; a setup-call step by
+ * the deployment, every witness value a call can read, the earlier steps, and its own
+ * resolved arguments and time (with the hash outputs it logged, which the attacked run
+ * reports); a probe by the state and the probed call.
+ */
+interface Shared {
+	deployments: Map<
+		string,
+		{ ok: boolean; error?: string; state?: Any; called: Set<string>; hashes: Set<string> }
+	>;
+	/** Witnesses the constructor reads; only these decide whether a deployment can be reused. */
+	ctorWitnesses: string[] | null;
+	steps: Map<string, Step>;
+	probes: Map<string, unknown[]>;
+}
+
+const shared = new WeakMap<Compiled, Shared>();

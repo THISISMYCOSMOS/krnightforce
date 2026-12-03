@@ -304,6 +304,37 @@ describe("setup search: Merkle paths from the ledger and block-time windows", ()
 	}, 120_000);
 });
 
+describe("setup search: refined constructor, witness fields, reused setups, linked arguments", () => {
+	it("derives one constructor argument and searches a bound for another", async () => {
+		const r = await run("setup_ctor_bound");
+		expect(r.setup.constructor).toBe("arg1=adminHash(adminKey()), arg2=100");
+		expect(r.units.find((u) => u.circuit === "vote")?.status).toBe("tested");
+		expect(r.summary.untestable).toBe(0);
+	}, 120_000);
+
+	it("sets a struct field of a witness to a value the circuit computes", async () => {
+		const r = await run("setup_struct_field");
+		expect(r.setup.prefixes).toEqual({ prove: ["issue"] });
+		expect(r.setup.witnesses).toEqual(["cred.holder = output #0 of prove() (base value)"]);
+		expect(r.units.find((u) => u.circuit === "prove")?.status).toBe("tested");
+	}, 120_000);
+
+	it("reuses a solved circuit's setup for a longer chain, with block times that never go back", async () => {
+		const r = await run("setup_chain_reuse");
+		expect(r.setup.prefixes.reveal).toEqual(["register", "open", "vote", "close"]);
+		expect(r.setup.times.reveal).toBe("register at 0, open at 0, vote at 0, close at 2");
+		for (const u of r.units) expect(u.status).toBe("tested");
+	}, 120_000);
+
+	it("moves a setup argument together with the target argument it must equal", async () => {
+		const r = await run("setup_linked_amount");
+		expect(r.setup.prefixes).toEqual({ reveal: ["bid"] });
+		expect(r.setup.args).toEqual({ reveal: "1000" });
+		expect(r.units.find((u) => u.circuit === "reveal")?.status).toBe("tested");
+		expect(r.summary.untestable).toBe(0);
+	}, 120_000);
+});
+
 describe("setup calls stay fixed while an input is varied", () => {
 	it("still finds threshold leaks when a setup argument equals the witness's base value", async () => {
 		const spec = { path: "inline", spec: { mayReveal: [] }, ranges: new Map() };
