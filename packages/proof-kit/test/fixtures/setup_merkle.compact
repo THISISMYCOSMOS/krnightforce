@@ -1,0 +1,29 @@
+pragma language_version >= 0.22;
+
+import CompactStandardLibrary;
+
+// Setup fixture: membership through a Merkle path witness that takes the leaf.
+// act() runs only after join() put the caller's leaf in the tree and the path witness
+// returns that leaf's real path. The score flag then leaks whether score > 5.
+export ledger members: MerkleTree<10, Bytes<32>>;
+export ledger high: Boolean;
+
+witness secret(): Bytes<32>;
+witness memberPath(leaf: Bytes<32>): MerkleTreePath<10, Bytes<32>>;
+witness score(): Uint<8>;
+
+circuit leafOf(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "member:"), sk]);
+}
+
+export circuit join(leaf: Bytes<32>): [] {
+  members.insert(disclose(leaf));
+}
+
+export circuit act(): [] {
+  const leaf = leafOf(secret());
+  const path = memberPath(leaf);
+  assert(path.leaf == leaf, "wrong path");
+  assert(members.checkRoot(disclose(merkleTreePathRoot<10, Bytes<32>>(path))), "not a member");
+  high = disclose(score() > 5);
+}

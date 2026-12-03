@@ -48,6 +48,14 @@ export interface Compiled {
 	/** Pure circuits with one argument, callable off-chain (used to build a consistent setup). */
 	pureFns: { name: string; arg: CType; result: CType; fn: (x: Value) => Value }[];
 	constructorArgs: { type: CType; value: Value }[];
+	/**
+	 * Witnesses that return a `MerkleTreePath` for a leaf argument. The runner answers
+	 * them with the leaf's real path in the ledger's tree (as a wallet would), so they
+	 * are setup plumbing, not attacked inputs.
+	 */
+	ledgerPaths: string[];
+	/** Whether a circuit reads the block time (blockTimeLt and friends). */
+	usesBlockTime: boolean;
 	rt: Any;
 	Contract: Any;
 }
@@ -117,6 +125,8 @@ export interface SetupCall {
 	circuit: string;
 	/** Fixed values, or ArgRef values resolved for each run. */
 	args: Value[];
+	/** Block time (seconds) for this call; the runtime's default (now) when absent. */
+	time?: number;
 }
 
 /**
@@ -251,6 +261,14 @@ export async function loadCompiled(dir: string, sourceFile?: string): Promise<Co
 		name: w.name,
 		type: fromInfo(w["result type"]),
 	}));
+	const ledgerPaths: string[] = (info.witnesses ?? [])
+		.filter(
+			(w: Any) =>
+				w["result type"]?.["type-name"] === "Struct" &&
+				w["result type"]?.name === "MerkleTreePath" &&
+				(w.arguments ?? []).length >= 1,
+		)
+		.map((w: Any) => w.name as string);
 	const circuits: CircuitSpec[] = [];
 	const pureCircuits: string[] = [];
 	const pureFns: Compiled["pureFns"] = [];
@@ -287,6 +305,8 @@ export async function loadCompiled(dir: string, sourceFile?: string): Promise<Co
 		pureCircuits,
 		pureFns,
 		constructorArgs: [],
+		ledgerPaths,
+		usesBlockTime: /blockTime(?:Lt|Gt|Lte|Gte)/.test(readFileSync(indexJs, "utf8")),
 		rt,
 		Contract: mod.Contract,
 	};
@@ -379,6 +399,8 @@ export class Runner {
 	runs = 0;
 	/** Runs across every Runner (calls, constructor observations, probes): search cost. */
 	static totalRuns = 0;
+	/** Block time (seconds) for the attacked call of a circuit, chosen by the setup search. */
+	readonly targetTimes = new Map<string, number>();
 
 	constructor(
 		private readonly c: Compiled,
@@ -402,6 +424,10 @@ export class Runner {
 				);
 				const a = this.current;
 				let v = this.witnessValue(w.name, a);
+				if (c.ledgerPaths.includes(w.name) && args.length > 0) {
+					const p = pathFromLedger(ctx.ledger, args[0]);
+					if (p !== undefined) return [ctx.privateState, p];
+				}
 				if (this.target) {
 					const key = readKey(w.name, args);
 					const n = (this.reads[key] ?? 0) + 1;
@@ -439,6 +465,11 @@ export class Runner {
 		const names = this.ctorWitnesses ?? this.c.witnesses.map((w) => w.name);
 		const w = names.map((n) => show(this.witnessValue(n, a))).join("|");
 		return `${w}#${show(this.ctorArgs(a))}`;
+	}
+
+	/** Constructor arguments of the base assignment (defaults for every witness). */
+	baseCtorArgs(): Value[] {
+		return this.ctorArgs({ witnesses: {}, args: [] });
 	}
 
 	private ctorArgs(a: Assignment): Value[] {
@@ -522,13 +553,14 @@ export class Runner {
 		};
 	}
 
-	private async call(name: string, state: Any, args: Value[]): Promise<Any> {
+	private async call(name: string, state: Any, args: Value[], time?: number): Promise<Any> {
 		const ctx = this.c.rt.createCircuitContext({
 			circuitId: name,
 			contractAddress: this.c.rt.DUMMY_ADDRESS,
 			coinPublicKeyOrZswapState: PK,
 			contractState: state,
 			privateState: {},
+			time,
 		});
 		return this.contract.circuits[name](ctx, ...args);
 	}
@@ -571,7 +603,7 @@ export class Runner {
 				this.runs++;
 				Runner.totalRuns++;
 				try {
-					await this.call(target, state, a.args);
+					await this.call(target, state, a.args, this.targetTimes.get(target));
 				} catch {
 					// Expected: the probe usually fails at the check the setup call satisfies.
 				} finally {
@@ -614,7 +646,7 @@ export class Runner {
 			try {
 				const args = await this.resolveArgs(p.args, refs ?? a, circuit.name, state);
 				g.__proofkitHashLog = log;
-				const r = await this.call(p.circuit, state, args);
+				const r = await this.call(p.circuit, state, args, p.time);
 				state = r.context.callContext.currentQueryContext.state;
 			} catch (e) {
 				g.__proofkitHashLog = undefined;
@@ -627,7 +659,7 @@ export class Runner {
 		this.reads = {};
 		this.target = true;
 		try {
-			const res = await this.call(circuit.name, state, a.args);
+			const res = await this.call(circuit.name, state, a.args, this.targetTimes.get(circuit.name));
 			const trace = res.context.callProofDataTrace.at(-1);
 			const ops = normalize(trace.publicTranscript) as unknown[];
 			return {
@@ -652,6 +684,30 @@ export class Runner {
 			g.__proofkitHashLog = undefined;
 		}
 	}
+}
+
+/**
+ * The path of `leaf` in any Merkle tree of the ledger, as a wallet would look it up
+ * (`findPathForLeaf`), or undefined when no tree holds the leaf.
+ */
+function pathFromLedger(ledger: Any, leaf: unknown): Value | undefined {
+	if (!ledger || typeof ledger !== "object") return undefined;
+	for (const k of Object.keys(ledger)) {
+		let field: Any;
+		try {
+			field = ledger[k];
+		} catch {
+			continue;
+		}
+		if (!field || typeof field.findPathForLeaf !== "function") continue;
+		try {
+			const p = field.findPathForLeaf(leaf);
+			if (p) return p as Value;
+		} catch {
+			// A tree of another leaf type rejects the value; try the next one.
+		}
+	}
+	return undefined;
 }
 
 function failed(error: string, ctor: Set<string>, circ: Set<string>): Observation {

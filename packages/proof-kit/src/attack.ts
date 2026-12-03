@@ -132,6 +132,8 @@ export interface Report {
 	setup: {
 		constructor: string;
 		prefixes: Record<string, string[]>;
+		/** Block times the setup search chose, by circuit, e.g. "bid at 1, reveal at 2". */
+		times: Record<string, string>;
 		witnesses: string[];
 		/** Base arguments the setup search chose for a circuit, shown as values. */
 		args: Record<string, string>;
@@ -352,6 +354,7 @@ export async function attack(c: Compiled, options: AttackOptions = {}): Promise<
 			prefixes: Object.fromEntries(
 				[...setup.prefixes].map(([k, v]) => [k, v.map((x) => x.circuit)]),
 			),
+			times: setup.times,
 		},
 		units,
 		pureCircuits: c.pureCircuits,
@@ -456,6 +459,8 @@ async function attackUnit(
 	const used = circuit ? baseObs.calledInCircuit : baseObs.calledInConstructor;
 	for (const w of c.witnesses) {
 		if (!used.has(w.name)) continue;
+		// A Merkle path looked up in the ledger is plumbing; the leaf it proves is the input.
+		if (c.ledgerPaths.includes(w.name)) continue;
 		for (const leaf of leaves(w.type)) {
 			const label = [w.name, ...leaf.path].join(".");
 			hidden.push({

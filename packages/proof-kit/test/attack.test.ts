@@ -278,6 +278,32 @@ describe("setup search: hash outputs as setup arguments, chains, base values", (
 	}, 120_000);
 });
 
+describe("setup search: Merkle paths from the ledger and block-time windows", () => {
+	it("answers a Merkle path witness from the ledger tree after enrolling the leaf", async () => {
+		const spec = { path: "inline", spec: { mayReveal: [] }, ranges: new Map() };
+		const r = await attack(await loadCompiled(fixture("setup_merkle")), { spec });
+		expect(r.setup.prefixes).toEqual({ act: ["join"] });
+		expect(r.setup.witnesses).toContain(
+			"memberPath = path of its leaf in the ledger's Merkle tree",
+		);
+		const act = r.units.find((u) => u.circuit === "act");
+		expect(act?.status).toBe("tested");
+		// The path is plumbing, not an attacked input; the score flag leak is found.
+		expect(act?.inputs.some((i) => i.input.startsWith("witness:memberPath"))).toBe(false);
+		expect(findings(r, "act", "witness:score").some((f) => f.failure)).toBe(true);
+		expect(r.summary.untestable).toBe(0);
+	}, 120_000);
+
+	it("runs each call at a block time inside its window, with deadlines in order", async () => {
+		const r = await run("setup_time");
+		expect(r.setup.constructor).toBe("deadlines in order");
+		expect(r.setup.prefixes).toEqual({ reveal: ["bid"] });
+		expect(r.setup.times).toEqual({ bid: "bid at 0", reveal: "bid at 0, reveal at 10" });
+		expect(r.units.find((u) => u.circuit === "reveal")?.status).toBe("tested");
+		expect(r.summary.untestable).toBe(0);
+	}, 120_000);
+});
+
 describe("setup calls stay fixed while an input is varied", () => {
 	it("still finds threshold leaks when a setup argument equals the witness's base value", async () => {
 		const spec = { path: "inline", spec: { mayReveal: [] }, ranges: new Map() };

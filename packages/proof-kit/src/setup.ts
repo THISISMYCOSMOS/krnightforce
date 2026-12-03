@@ -49,6 +49,8 @@ export interface Setup {
 	args: Map<string, Value[]>;
 	/** Base witness values chosen instead of the defaults, e.g. "points = 5000 (base value)". */
 	overrides: string[];
+	/** Block times chosen for circuits that check the time, e.g. "bid at 1, reveal at 2". */
+	times: Record<string, string>;
 	/** Runs the search itself made (calls, constructor observations, probes). */
 	searchRuns: number;
 }
@@ -147,7 +149,40 @@ export function ctorPlans(c: Compiled): CtorPlan[] {
 			});
 		}
 	});
+	// Deadlines: a constructor that takes several times usually needs them in order
+	// (bidding ends before reveal ends). Give the numeric arguments increasing values.
+	if (c.usesBlockTime) {
+		let n = 0n;
+		const ordered = c.constructorArgs.map((x) => {
+			if (x.type.kind !== "uint" || x.type.max < 1000n) return x.value;
+			n += 10n;
+			return n;
+		});
+		if (n >= 20n) plans.splice(1, 0, { label: "deadlines in order", plan: () => ordered });
+	}
 	return plans.slice(0, 48);
+}
+
+/**
+ * Block times worth trying for a contract that checks the time: 0, and each numeric
+ * constructor argument with its neighbours (a deadline, and just before and after it).
+ * Empty when no circuit reads the block time, so other contracts search as before.
+ */
+export function timeCandidates(c: Compiled, runner: Runner): number[] {
+	if (!c.usesBlockTime) return [];
+	const out: number[] = [];
+	const add = (n: bigint) => {
+		if (n < 0n || n > BigInt(Number.MAX_SAFE_INTEGER)) return;
+		if (!out.includes(Number(n))) out.push(Number(n));
+	};
+	add(0n);
+	for (const v of runner.baseCtorArgs()) {
+		if (typeof v !== "bigint") continue;
+		add(v - 1n);
+		add(v);
+		add(v + 1n);
+	}
+	return out.slice(0, 10);
 }
 
 /** Ways one witness can be a function of another: a pure circuit, or persistentHash. */
@@ -262,7 +297,7 @@ export async function chooseSetup(
 		seed,
 		constants: options.constants ?? [],
 		ranges: options.ranges ?? new Map(),
-		budget: 200,
+		budget: c.usesBlockTime ? 600 : 200,
 		depth: 3,
 		checks: { left: 60 },
 	};
@@ -334,11 +369,28 @@ export async function chooseSetup(
 		runner: best.runner,
 		constructor: best.label,
 		prefixes: best.prefixes,
-		witnesses: relations.map((r) => `${r.target} = ${r.label}`),
+		witnesses: [
+			...c.ledgerPaths.map((w) => `${w} = path of its leaf in the ledger's Merkle tree`),
+			...relations.map((r) => `${r.target} = ${r.label}`),
+		],
 		args: best.args,
+		times: timesOf(best),
 		overrides: Object.entries(overrides).map(([k, v]) => `${k} = ${show(v)} (base value)`),
 		searchRuns: Runner.totalRuns - runs0,
 	};
+}
+
+function timesOf(a: Attempt): Record<string, string> {
+	const out: Record<string, string> = {};
+	for (const circuit of new Set([...a.runner.targetTimes.keys(), ...a.prefixes.keys()])) {
+		const parts = (a.prefixes.get(circuit) ?? [])
+			.filter((p) => p.time !== undefined)
+			.map((p) => `${p.circuit} at ${p.time}`);
+		const t = a.runner.targetTimes.get(circuit);
+		if (t !== undefined) parts.push(`${circuit} at ${t}`);
+		if (parts.length > 0) out[circuit] = parts.join(", ");
+	}
+	return out;
 }
 
 function runnable(x: Attempt, name: string): boolean {
@@ -527,6 +579,35 @@ async function solve(
 	// Every run counts against the budget, probes and retries included.
 	const start = Runner.totalRuns;
 	const spent = () => Runner.totalRuns - start >= S.budget;
+	// For a contract that checks the time, a failing run is retried at other block times;
+	// a time that lets the call run is kept for it. One probe at the earliest candidate
+	// first: if the call fails the same way there, the time is not what stops it and the
+	// other times are skipped (they would only spend the budget). The first observation
+	// is returned on failure so progress is judged as before.
+	const times = timeCandidates(S.c, runner);
+	const observe = async (args: Value[], prefix: SetupCall[]): Promise<Observation> => {
+		const o = await runner.observeCall(circuit, { witnesses: {}, args }, prefix);
+		if (o.ok || times.length === 0) return o;
+		const saved = runner.targetTimes.get(circuit.name);
+		const restore = () => {
+			if (saved === undefined) runner.targetTimes.delete(circuit.name);
+			else runner.targetTimes.set(circuit.name, saved);
+		};
+		for (const [k, t] of times.entries()) {
+			if (t === saved || spent()) continue;
+			runner.targetTimes.set(circuit.name, t);
+			const o2 = await runner.observeCall(circuit, { witnesses: {}, args }, prefix);
+			for (const w of o2.calledInCircuit) reads.add(w);
+			if (o2.ok) return o2;
+			if (k === 0 && o2.error === o.error) break;
+		}
+		restore();
+		return o;
+	};
+	if (times.length > 0) {
+		const o = await observe(base, []);
+		if (o.ok) return { found: true, prefix: [] };
+	}
 	// Other numeric values of the attacked circuit's own top-level arguments.
 	const argVariants: Value[][] = [];
 	circuit.args.forEach((spec, i) => {
@@ -544,7 +625,7 @@ async function solve(
 		for (const node of frontier.slice(0, 3)) {
 			for (const args of argVariants.slice(0, 16)) {
 				if (spent()) return fail();
-				const o = await runner.observeCall(circuit, { witnesses: {}, args }, node.prefix);
+				const o = await observe(args, node.prefix);
 				for (const w of o.calledInCircuit) reads.add(w);
 				if (!o.ok && o.error !== node.obs.error)
 					progressed.push({ prefix: node.prefix, args, obs: o });
@@ -562,16 +643,30 @@ async function solve(
 			for (const s of S.c.circuits) {
 				if (s === circuit) continue;
 				for (const sargs of setupArgVariants(S, s, node.obs.targetLog)) {
-					if (spent()) return fail();
-					const prefix = [...node.prefix, { circuit: s.name, args: sargs }];
-					const o = await runner.observeCall(circuit, { witnesses: {}, args: base }, prefix);
-					for (const w of o.calledInCircuit) reads.add(w);
-					if (o.ok)
-						return { found: true, prefix: await bindToWitnesses(S, runner, circuit, prefix, base) };
-					if ((o.error ?? "").startsWith("setup ")) continue;
-					const progress =
-						o.error !== node.obs.error || o.targetLog.length > node.obs.targetLog.length;
-					next.push({ prefix, obs: o, progress });
+					// A setup call is tried at other block times only when it fails at the
+					// default time (a bid placed after the bidding deadline).
+					let setupFailed = false;
+					for (const st of [undefined, ...times]) {
+						if (st !== undefined && !setupFailed) break;
+						if (spent()) return fail();
+						const call: SetupCall =
+							st === undefined
+								? { circuit: s.name, args: sargs }
+								: { circuit: s.name, args: sargs, time: st };
+						const prefix = [...node.prefix, call];
+						const o = await observe(base, prefix);
+						for (const w of o.calledInCircuit) reads.add(w);
+						if (st === undefined) setupFailed = (o.error ?? "").startsWith(`setup ${s.name}`);
+						if (o.ok)
+							return {
+								found: true,
+								prefix: await bindToWitnesses(S, runner, circuit, prefix, base),
+							};
+						if ((o.error ?? "").startsWith("setup ")) continue;
+						const progress =
+							o.error !== node.obs.error || o.targetLog.length > node.obs.targetLog.length;
+						next.push({ prefix, obs: o, progress });
+					}
 				}
 			}
 		}
@@ -617,7 +712,7 @@ async function bindToWitnesses(
 				if (key(w.type) !== key(t) || !same(runner.defaultWitness(w.name), v)) continue;
 				const ref = new ArgRef(`${w.name}()`, { witness: w.name, fn: (x) => x });
 				const cand = cur.map((p, k) =>
-					k === i ? { circuit: p.circuit, args: p.args.map((x, m) => (m === j ? ref : x)) } : p,
+					k === i ? { ...p, args: p.args.map((x, m) => (m === j ? ref : x)) } : p,
 				);
 				if ((await runner.observeCall(circuit, { witnesses: {}, args: base }, cand)).ok) {
 					cur = cand;

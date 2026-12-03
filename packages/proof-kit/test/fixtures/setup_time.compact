@@ -1,0 +1,32 @@
+pragma language_version >= 0.22;
+
+import CompactStandardLibrary;
+
+// Setup fixture: block-time windows. The constructor needs revealEnd > biddingEnd; bid()
+// runs before biddingEnd, reveal() between the two deadlines and only after a bid.
+export ledger biddingEnd: Uint<64>;
+export ledger revealEnd: Uint<64>;
+export ledger bids: Set<Bytes<32>>;
+export ledger top: Uint<64>;
+
+witness salt(): Bytes<32>;
+witness amount(): Uint<64>;
+
+constructor(bEnd: Uint<64>, rEnd: Uint<64>) {
+  assert(rEnd > bEnd, "reveal must end after bidding");
+  biddingEnd = disclose(bEnd);
+  revealEnd = disclose(rEnd);
+}
+
+export circuit bid(): [] {
+  assert(blockTimeLt(biddingEnd), "bidding closed");
+  bids.insert(disclose(persistentCommit<Uint<64>>(amount(), salt())));
+}
+
+export circuit reveal(): [] {
+  assert(blockTimeGte(biddingEnd), "bidding still open");
+  assert(blockTimeLt(revealEnd), "reveal closed");
+  const a = amount();
+  assert(bids.member(disclose(persistentCommit<Uint<64>>(a, salt()))), "no such bid");
+  top = disclose(a);
+}
