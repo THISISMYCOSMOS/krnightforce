@@ -41,7 +41,7 @@ Compact 계약을 쓰기 전에 "무엇을 숨기고, 무엇을 드러내고, �
 | 7 | 숨긴 값에 따라 다른 장부 칸을 건드리지 않는다 | 판정 (A5) |
 | 8 | 한 번만 하는 행동은 범위를 섞은 nullifier를 쓴다 | 판정 (A3, 계획) |
 | 9 | 집단 안에 숨을 때는 집단이 충분히 커야 한다 | 안내 |
-| 10 | 사용자가 넣는 값마다 보증 주체를 정한다 | 안내. 한 호출에서 witness를 두 번 읽는 경우만 판정 (T2) |
+| 10 | 사용자가 넣는 값마다 보증 주체를 정한다 | 안내. 두 경우만 판정: 한 호출에서 witness를 두 번 읽는 경우(T2), Merkle 경로가 호출자의 것이 아닌 경우(T4) |
 | 11 | 권한은 `ownPublicKey()`가 아니라 비밀을 아는지로 확인한다 | 안내 |
 | 12 | 회로마다 드러나는 것을 사람이 읽을 수 있게 적고 사용자가 승인한다 | 결과물 (누출 설명) |
 
@@ -125,7 +125,9 @@ Compact 계약을 쓰기 전에 "무엇을 숨기고, 무엇을 드러내고, �
 - Merkle 트리 멤버십으로 "등록된 사람 중 하나"만 증명합니다.
 - 함정: 집단이 작으면 숨는 의미가 없습니다. 공식 문서(Security and best practices): "a tree with three leaves gives almost no privacy".
 - 함정: `checkRoot` 결과를 분기에 쓰면 결과 비트가 기록에 남습니다. 출처는 midnight-expert `plugins/compact-core/skills/compact-privacy-disclosure/SKILL.md`의 "checkRoot Publishes Its Result" 절이고, 직접 확인하지는 않았습니다.
-- 이 부품의 예제와 공격은 아직 없습니다.
+- 함정: 경로는 "트리에 어떤 leaf가 있다"만 증명하고, 그 leaf가 호출자의 것인지는 증명하지 않습니다. 회로가 `path.leaf`를 호출자의 비밀로 계산한 leaf와 비교하지 않으면, 회원이 아닌 사람이 공개된 다른 회원의 경로와 아무 비밀을 넣어 통과합니다. 비밀을 바꿀 때마다 nullifier도 새로 생겨서 "회원당 한 번"도 깨집니다. 기준선 실험에서 처음 만든 계약 4개 중 2개에 있던 구멍(#7)입니다. 예: [member-holed](design-guide/examples/member-holed.compact).
+- 고친 형태: 회로 안에서 비밀로 leaf를 계산하고 `checkRoot` 전에 `assert(path.leaf == leafOf(sk))`로 확인합니다. nullifier도 같은 비밀에서 만듭니다. 설계표에서는 경로의 보증 칸에 "장부의 members 루트, leaf = leafOf(비밀)"이라고 적습니다. 예: [member-fixed](design-guide/examples/member-fixed.compact).
+- 확인: 공격 T4(남의 경로)가 잡습니다. 사전 준비로 leaf 하나를 등록한 뒤, 호출자의 비밀을 바꾸고 경로 witness에는 등록된 leaf의 경로를 줍니다. 그래도 호출이 통과하면 실패(`UNBOUND`, 기준 10)입니다. 구멍 판은 실패, 고친 판은 통과입니다.
 
 ## 5장. 맞게 됐는지 확인
 

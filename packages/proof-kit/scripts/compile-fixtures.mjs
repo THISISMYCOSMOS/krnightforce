@@ -2,7 +2,8 @@
 // Copyright (C) krnightforce contributors
 // SPDX-License-Identifier: Apache-2.0
 // Compiles test/fixtures/*.compact into test/fixtures/managed/<name>, and the bench
-// scenario pairs into test/fixtures/managed/scenarios/<name>__<variant>, with --skip-zk.
+// scenario pairs into test/fixtures/managed/scenarios/<name>__<variant>, and the design
+// guide examples into test/fixtures/managed/examples/<name>, with --skip-zk.
 // Uses the compiler at $COMPACTC, else `compactc` on PATH, else `compact compile`.
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
@@ -42,4 +43,10 @@ for (const name of readdirSync(scenarios)) {
 			compile(join(vdir, f), join(dir, "managed", "scenarios", `${name}__${variant}`));
 		}
 	}
+}
+
+// Design guide examples (holed/fixed pairs of the fix patterns): managed/examples/<name>.
+const examples = new URL("../../../docs/design-guide/examples/", import.meta.url).pathname;
+for (const f of readdirSync(examples).filter((f) => f.endsWith(".compact"))) {
+	compile(join(examples, f), join(dir, "managed", "examples", basename(f, ".compact")));
 }

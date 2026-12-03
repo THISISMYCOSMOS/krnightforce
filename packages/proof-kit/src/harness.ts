@@ -109,6 +109,13 @@ export interface Observation {
 	 */
 	followed?: boolean;
 	/**
+	 * First leaf each Merkle path witness was asked for during the attacked call, by
+	 * witness name (raw values, ready for `findPathForLeaf`).
+	 */
+	pathLeaves?: Record<string, unknown>;
+	/** The attacked call was answered with the path of another leaf (`Assignment.foreignPath`). */
+	foreignPath?: boolean;
+	/**
 	 * Set when the per-unit run cap refused this run: it never happened, so it is
 	 * neither a rejection by the contract nor a missing collision.
 	 */
@@ -166,6 +173,16 @@ export interface Assignment {
 	 * setup calls also read the split value.
 	 */
 	split?: { key: string; value: Value; at: "first" | "rest"; setup?: boolean };
+	/**
+	 * The deployment and the setup calls read these witness values instead of `witnesses`:
+	 * an earlier user (the victim) set up the state the attacked call then runs on.
+	 */
+	victim?: Record<string, Value>;
+	/**
+	 * By Merkle path witness name: when the leaf the attacked call asks for has no path in
+	 * the ledger, answer with the path of this leaf instead (the foreign-path attack, T4).
+	 */
+	foreignPath?: Record<string, unknown>;
 }
 
 export const PK = "0".repeat(64);
@@ -414,6 +431,8 @@ export class Runner {
 	/** True only while the attacked call runs (after setup calls). */
 	private target = false;
 	private reads: Record<string, number> = {};
+	private pathLeaves: Record<string, unknown> = {};
+	private foreignUsed = false;
 	runs = 0;
 	/** Runs across every Runner (calls, constructor observations, probes): search cost. */
 	static totalRuns = 0;
@@ -450,8 +469,19 @@ export class Runner {
 				const a = this.current;
 				let v = this.witnessValue(w.name, a);
 				if (c.ledgerPaths.includes(w.name) && args.length > 0) {
+					if (this.target && !(w.name in this.pathLeaves)) this.pathLeaves[w.name] = args[0];
 					const p = pathFromLedger(ctx.ledger, args[0]);
 					if (p !== undefined) return [ctx.privateState, p];
+					// The foreign-path attack: the leaf asked for is not enrolled, so answer
+					// with an enrolled leaf's path, as a caller holding someone else's path would.
+					const other = this.target ? a.foreignPath?.[w.name] : undefined;
+					if (other !== undefined) {
+						const q = pathFromLedger(ctx.ledger, other);
+						if (q !== undefined) {
+							this.foreignUsed = true;
+							return [ctx.privateState, q];
+						}
+					}
 				}
 				if (this.target) {
 					const key = readKey(w.name, args);
@@ -687,20 +717,22 @@ export class Runner {
 	): Promise<Observation> {
 		this.runs++;
 		Runner.totalRuns++;
-		const d = await this.deploy(a);
+		// The deployment and setup calls run with the victim's witness values when given.
+		const s: Assignment = a.victim ? { witnesses: a.victim, args: a.args } : a;
+		const d = await this.deploy(s);
 		if (!d.ok) return failed(`constructor: ${d.error}`, d.called, new Set());
-		this.current = a;
+		this.current = s;
 		this.phase = "circuit";
 		// Setup calls are logged too: their hashes can reach this call's transcript as ledger reads.
 		const log: unknown[] = [];
 		const g = globalThis as { __proofkitHashLog?: unknown[]; __proofkitSteps?: Steps };
 		g.__proofkitHashLog = log;
 		let state = d.state;
-		let stateKey = prefix.length > 0 ? `${this.deployKey(a)}#${this.witnessKey(a)}` : "";
+		let stateKey = prefix.length > 0 ? `${this.deployKey(s)}#${this.witnessKey(s)}` : "";
 		for (const p of prefix) {
 			let step: Step;
 			try {
-				const args = await this.resolveArgs(p.args, refs ?? a, circuit.name, state, stateKey);
+				const args = await this.resolveArgs(p.args, refs ?? s, circuit.name, state, stateKey);
 				stateKey = `${stateKey}|${p.circuit}(${show(args)})@${p.time}`;
 				const hit = this.cache.steps.get(stateKey);
 				if (hit) step = hit;
@@ -737,6 +769,9 @@ export class Runner {
 		const logStart = log.length;
 		this.calledInCircuit = new Set();
 		this.reads = {};
+		this.pathLeaves = {};
+		this.foreignUsed = false;
+		this.current = a;
 		this.target = true;
 		const steps: Steps = { n: 0, timeAt: -1 };
 		g.__proofkitSteps = steps;
@@ -755,6 +790,8 @@ export class Runner {
 				hashes: new Set([...d.hashes, ...collectHashes(log)]),
 				targetLog: log.slice(logStart),
 				reached: steps.n,
+				pathLeaves: { ...this.pathLeaves },
+				foreignPath: this.foreignUsed,
 			};
 		} catch (e) {
 			return {
@@ -763,6 +800,8 @@ export class Runner {
 				targetLog: log.slice(logStart),
 				reached: steps.n,
 				timeBlocked: stoppedByTime(steps),
+				pathLeaves: { ...this.pathLeaves },
+				foreignPath: this.foreignUsed,
 			};
 		} finally {
 			this.target = false;

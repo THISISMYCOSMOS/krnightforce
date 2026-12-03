@@ -55,7 +55,11 @@ import {
  *   but it is the same every time the value is reused, so it can link actions (A3).
  * - MASKED: the difference also depends on another secret input (a salt or key), so it hides the value.
  */
-/** UNBOUND: one witness read several times in a call, and the call accepts different values per read (T2). */
+/**
+ * UNBOUND: an input the call does not tie to what it should. T2: one witness read several
+ * times in a call accepts different values per read. T4: a Merkle path witness accepts the
+ * path of another enrolled leaf than the one the call asked for.
+ */
 export type Kind = "EXPOSED" | "RECOVERABLE" | "PARTIAL" | "TAG" | "MASKED" | "UNBOUND";
 /** ledger: constructor state. value/path: circuit transcript. result: return value (not on chain). */
 export type Where = "ledger" | "value" | "path" | "result";
@@ -67,7 +71,7 @@ export interface Finding {
 	where: Where;
 	/** "op 3" (transcript op index), "cell 1" (ledger field index), "shape" or "result". */
 	location: string;
-	attack: "A1" | "A2" | "A5" | "T2";
+	attack: "A1" | "A2" | "A5" | "T2" | "T4";
 	/** Only on-chain findings can fail. Return values go to the caller, not the chain. */
 	onChain: boolean;
 	failure: boolean;
@@ -602,6 +606,7 @@ async function attackUnit(
 		inputs.push(report);
 	}
 	if (circuit) await splitWitnessAttack(c, base, baseObs, observe, inputs, rnd, prefix.length > 0);
+	if (circuit) await foreignPathAttack(c, base, baseObs, observe, inputs, rnd);
 	return {
 		circuit: name,
 		status: "tested",
@@ -726,6 +731,105 @@ async function splitWitnessAttack(
 			report.reason = `A1: ${report.reason ?? "every varied run failed"}; tested by T2`;
 		}
 		report.findings.push(finding);
+	}
+}
+
+/**
+ * T4, foreign Merkle path. A path witness proves that some leaf is in the tree; the
+ * circuit must check that it is the caller's leaf. The base run enrolled one leaf (the
+ * victim's) through the setup calls. Now change one other witness the call reads (the
+ * caller's secret): the call then asks for the path of a leaf that is not enrolled, and
+ * is answered with the victim's path, as a caller holding someone else's path would. If
+ * the call still succeeds, the path is not tied to the caller. The deployment and setup
+ * calls keep the victim's values. Verdict from execution only; runs where the leaf asked
+ * for did not change (the witness does not feed it) prove nothing and are not reported.
+ */
+async function foreignPathAttack(
+	c: Compiled,
+	base: Assignment,
+	baseObs: Observation,
+	observe: (a: Assignment, mode?: "vary" | "fixed" | "follow") => Promise<Observation>,
+	inputs: InputReport[],
+	rnd: () => number,
+): Promise<void> {
+	const asked = baseObs.pathLeaves ?? {};
+	const paths = Object.keys(asked);
+	if (paths.length === 0) return;
+	const accepted: { label: string; value: Value }[] = [];
+	let capped = 0;
+	let ran = 0;
+	for (const w of c.witnesses) {
+		if (accepted.length > 0) break;
+		if (c.ledgerPaths.includes(w.name) || !baseObs.calledInCircuit.has(w.name)) continue;
+		const baseValue = base.witnesses[w.name];
+		for (const leaf of leaves(w.type)) {
+			const label = [w.name, ...leaf.path].join(".");
+			const lb = getLeaf(baseValue, leaf.path);
+			const v =
+				entropyOf(leaf, w.name) === "secret"
+					? altSecret(leaf, lb, rnd)
+					: [...candidates(leaf, label, 8)].find((x) => !same(x, lb));
+			if (v === undefined) continue;
+			const value = leaf.path.length === 0 ? v : setLeaf(structuredClone(baseValue), leaf.path, v);
+			const o = await observe(
+				{
+					...base,
+					witnesses: { ...base.witnesses, [w.name]: value },
+					victim: base.witnesses,
+					foreignPath: asked,
+				},
+				"fixed",
+			);
+			if (o.capped) capped++;
+			if (!o.foreignPath) continue;
+			ran++;
+			if (o.ok) {
+				accepted.push({ label, value: v });
+				break;
+			}
+		}
+	}
+	for (const pw of paths) {
+		const id = `witness:${pw}`;
+		const w = c.witnesses.find((x) => x.name === pw);
+		if (!w) continue;
+		// The path stays plumbing (no input of its own) unless T4 found something to say:
+		// a failure, or no run at all because of the run cap.
+		let report = inputs.find((i) => i.input === id);
+		if (!report && (accepted.length > 0 || (ran === 0 && capped > 0))) {
+			report = {
+				input: id,
+				type: typeToString(w.type),
+				entropy: "guessable",
+				status: "tested",
+				samples: 0,
+				findings: [],
+			};
+			inputs.push(report);
+		}
+		if (!report) continue;
+		if (accepted.length === 0) {
+			// Foreign-path runs refused by the run cap did not happen: no finding is not a pass.
+			if (ran === 0 && capped > 0) {
+				report.status = "untestable";
+				report.reason = `T4: run cap reached before a foreign-path run (${capped} refused)`;
+			}
+			continue;
+		}
+		const a = accepted[0];
+		report.findings.push({
+			kind: "UNBOUND",
+			where: "value",
+			location: "path of another leaf",
+			attack: "T4",
+			onChain: true,
+			failure: true,
+			detail: `with ${a.label} = ${show(a.value)} the call asks for the path of a leaf that is not enrolled; answered with the path of the enrolled leaf, it still succeeds. The path is not tied to the caller: compare path.leaf with the leaf computed in the circuit`,
+			evidence: { changed: a.label, value: show(a.value), enrolledLeaf: show(asked[pw] as Value) },
+			derived: null,
+			disclosure: null,
+			criteria: [10],
+		});
 	}
 }
 

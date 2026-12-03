@@ -335,6 +335,21 @@ describe("setup search: refined constructor, witness fields, reused setups, link
 	}, 120_000);
 });
 
+describe("T4: a Merkle path must be the caller's own", () => {
+	it("fails a circuit that accepts another member's path, and passes the fixed one", async () => {
+		const holed = await run("examples/member-holed");
+		const t4 = findings(holed, "act", "witness:memberPath").filter((f) => f.attack === "T4");
+		expect(t4.map((f) => [f.kind, f.failure, f.criteria])).toEqual([["UNBOUND", true, [10]]]);
+		expect(holed.summary.failures).toBe(1);
+
+		const fixed = await run("examples/member-fixed");
+		expect(fixed.summary.failures).toBe(0);
+		// The path stays plumbing when the circuit binds it: no input of its own.
+		const act = fixed.units.find((u) => u.circuit === "act");
+		expect(act?.inputs.some((i) => i.input === "witness:memberPath")).toBe(false);
+	}, 120_000);
+});
+
 describe("setup calls stay fixed while an input is varied", () => {
 	it("still finds threshold leaks when a setup argument equals the witness's base value", async () => {
 		const spec = { path: "inline", spec: { mayReveal: [] }, ranges: new Map() };

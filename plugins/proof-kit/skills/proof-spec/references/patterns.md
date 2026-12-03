@@ -82,4 +82,7 @@ Each pattern lists the pitfall first, then the fix, then the attack that checks 
 - Use a Merkle tree to prove "one of the registered members".
 - Pitfall: a tiny group hides almost nothing (official docs: "a tree with three leaves gives almost no privacy").
 - Pitfall: branching on the result of `checkRoot` leaves the result bit in the transcript (midnight-expert compact-privacy-disclosure).
-- No example or attack yet.
+- Pitfall: the path proves that some leaf is in the tree, not that it is the caller's. If the circuit never compares `path.leaf` with the leaf it computes from the caller's secret, a non-member submits a registered member's path (leaves are public) with any secret, and every new secret gives a new nullifier. This hole appeared in two of the four first builds of the baseline experiment (`#7`).
+- Fix: compute the leaf from the secret inside the circuit and assert `path.leaf == leafOf(sk)` before `checkRoot`; derive the nullifier from the same secret. In `circuit-design.md`, the path's `bound by` is `ledger: members root, leaf = leafOf(secret)`.
+- Checked by: T4 (foreign path). The setup enrolls one leaf; the attack changes the caller's secret and answers the path witness with the enrolled leaf's path. `member-holed` fails (`UNBOUND`, criterion 10); `member-fixed` passes.
+- Examples: `docs/design-guide/examples/member-holed.compact`, `member-fixed.compact`.

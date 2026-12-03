@@ -8,7 +8,7 @@ The design proposal (`design-output.md`) is read once in chat. This file keeps t
 2. **One row per circuit and input.** An input used by two circuits gets a row in each, because what binds it can differ (the issuer at issue time, a stored commitment at verification).
 3. **Every witness has a `bound by` cell.** It names what constrains the value: a commitment the issuer or operator wrote, ledger state, or a secret behind a stored key (`skeleton.md` rule 8, criterion 10). A value the user may choose freely is written `free: <why>`, so the choice is on record. An empty cell or `none` is a design gap.
 4. **Gaps stop the design.** List every gap under `## Design gaps` and ask who vouches. Do not write the skeleton while a gap is open, unless the user accepts it in words; then write `accepted: <the user's reason>` on that line.
-5. **The table records intent, not results.** Never write "safe", "checked" or "passes" in it. Pass and fail come only from the engine report. `bound by` is guidance (criterion 10); the engine checks only one part of it, a witness read twice in one call (T2).
+5. **The table records intent, not results.** Never write "safe", "checked" or "passes" in it. Pass and fail come only from the engine report. `bound by` is guidance (criterion 10); the engine checks only two parts of it, a witness read twice in one call (T2) and a Merkle path that is not the caller's own (T4).
 6. **Keep it in step with the spec.** When the design changes (a fork comparison, a fix after a failing test), update this table and `privacy-spec.json` together. Every `hidden` row should have a matching `hidden` entry in the spec, and every `fact` or `public` row a `mayReveal` entry.
 
 ## Format

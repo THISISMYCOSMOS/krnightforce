@@ -79,7 +79,8 @@
 										"A2",
 										"A3",
 										"A5",
-										"T2"
+										"T2",
+										"T4"
 									]
 								},
 								"kind": {
@@ -90,7 +91,7 @@
 										"LINKABLE",
 										"UNBOUND"
 									],
-									"description": "LINKABLE is for A3 (linking), which the engine does not implement yet. UNBOUND is for T2 (split witness): a witness read several times in one call accepts different values per read."
+									"description": "LINKABLE is for A3 (linking), which the engine does not implement yet. UNBOUND is for T2 (split witness): a witness read several times in one call accepts different values per read; and for T4 (foreign path): a Merkle path of another enrolled leaf is accepted."
 								},
 								"note": {
 									"type": "string"
