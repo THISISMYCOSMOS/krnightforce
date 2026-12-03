@@ -92,7 +92,7 @@ export function formatText(r: Report): string {
 	}
 	const s = r.summary;
 	lines.push(
-		`\n${s.failures} failure(s); ${s.tested} input(s) tested, ${s.untestable} untestable; ${s.runs} runs in ${s.ms} ms`,
+		`\n${s.failures} failure(s); untestable: ${s.untestable} input(s) in ${s.untestableCircuits} circuit(s); ${s.unchecked} spec entry(ies) not checkable by this engine${r.uncheckedSpec.length ? ` (${r.uncheckedSpec.join("; ")})` : ""}; ${s.tested} input(s) tested; ${s.runs} runs in ${s.ms} ms`,
 	);
 	lines.push("Pass means: not reproduced by this attack list. It does not mean safe.");
 	return lines.join("\n");
