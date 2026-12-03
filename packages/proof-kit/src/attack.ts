@@ -153,10 +153,17 @@ export interface Report {
 	 * otherwise. Not privacy failures; counted in `summary.verifierMissing`.
 	 */
 	verifierChecks: VerifierCheck[];
+	/** Names of the unchecked leakage-description entries, e.g. "unlinkable: vote, vote". Empty without a spec. */
+	uncheckedSpec: string[];
 	summary: {
 		failures: number;
 		tested: number;
+		/** Inputs the engine could not test (circuits that failed as a whole are not counted here). */
 		untestable: number;
+		/** Circuits not really attacked: see `untestableCircuit`. */
+		untestableCircuits: number;
+		/** Entries of the leakage description that no attack in this engine evaluates. */
+		unchecked: number;
 		verifierMissing: number;
 		runs: number;
 		ms: number;
@@ -172,6 +179,34 @@ export interface VerifierCheck {
 }
 
 /** Verifier checks from the findings only (execution results), never from the source. */
+/**
+ * A circuit that was not really attacked: the whole unit is untestable (for example its base
+ * run failed), or it has inputs and every one of them is untestable. A circuit with no inputs
+ * that ran is tested, not untestable.
+ */
+export function untestableCircuit(u: UnitReport): boolean {
+	return (
+		u.status === "untestable" ||
+		(u.inputs.length > 0 && u.inputs.every((i) => i.status === "untestable"))
+	);
+}
+
+/**
+ * Entries of the leakage description that no attack here evaluates (only `hidden`, `mayReveal`
+ * and `hidden[].shareWith` are read; see spec.ts). `acceptedLeakage` and `vouchedBy` are
+ * descriptions only, and `unlinkable` needs the linking attack A3, which is not implemented.
+ * One name per entry. No spec gives an empty list.
+ */
+export function uncheckedSpecEntries(spec: LoadedSpec | null): string[] {
+	if (!spec) return [];
+	const s = spec.spec;
+	return [
+		...(s.unlinkable ?? []).map((u) => `unlinkable: ${u.actions.join(", ")}`),
+		...(s.acceptedLeakage ?? []).map((a) => `acceptedLeakage: ${a}`),
+		...(s.vouchedBy ?? []).map((v) => `vouchedBy: ${v.input}`),
+	];
+}
+
 export function verifierChecks(units: UnitReport[], spec: LoadedSpec | null): VerifierCheck[] {
 	const out: VerifierCheck[] = [];
 	for (const h of spec?.spec.hidden ?? []) {
@@ -330,8 +365,9 @@ export async function attack(c: Compiled, options: AttackOptions = {}): Promise<
 	let failures = 0;
 	let tested = 0;
 	let untestable = 0;
+	let untestableCircuits = 0;
 	for (const u of units) {
-		if (u.status === "untestable") untestable++;
+		if (untestableCircuit(u)) untestableCircuits++;
 		for (const i of u.inputs) {
 			if (i.status === "tested") tested++;
 			else untestable++;
@@ -339,6 +375,7 @@ export async function attack(c: Compiled, options: AttackOptions = {}): Promise<
 		}
 	}
 	const checks = verifierChecks(units, opts.spec);
+	const uncheckedSpec = uncheckedSpecEntries(opts.spec);
 	return {
 		tool: "proof-kit",
 		version: VERSION,
@@ -363,10 +400,13 @@ export async function attack(c: Compiled, options: AttackOptions = {}): Promise<
 		units,
 		pureCircuits: c.pureCircuits,
 		verifierChecks: checks,
+		uncheckedSpec,
 		summary: {
 			failures,
 			tested,
 			untestable,
+			untestableCircuits,
+			unchecked: uncheckedSpec.length,
 			verifierMissing: checks.filter((x) => x.status === "missing").length,
 			runs: runner.runs,
 			ms: Math.round(performance.now() - started),

@@ -107,7 +107,7 @@ async function main(argv: string[]): Promise<number> {
 	else process.stdout.write(`${text}\n`);
 	if (report.summary.failures > 0) return 1;
 	// An untestable input was not checked at all, so the run must not read as a pass.
-	return report.summary.untestable > 0 ? 3 : 0;
+	return report.summary.untestable > 0 || report.summary.untestableCircuits > 0 ? 3 : 0;
 }
 
 async function benchMain(args: string[]): Promise<number> {
