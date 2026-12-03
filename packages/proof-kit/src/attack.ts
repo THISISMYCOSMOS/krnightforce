@@ -1125,7 +1125,8 @@ function writtenBySetup(
 
 /**
  * The failure rule (docs/design-guide.md chapter 5). With a leakage description, a
- * failure kind on chain fails unless mayReveal allows it. Without one, it fails only
+ * failure kind on chain fails unless mayReveal allows it, except that a finding that
+ * came through a hash or commitment always fails. Without one, it fails only
  * when it came through a hash or commitment, which the compiler trusts to hide;
  * a direct disclose() is a declared disclosure.
  */
@@ -1137,8 +1138,10 @@ function decide(f: Finding, input: string, unit: string, spec: LoadedSpec | null
 	}
 	if (spec) {
 		if (covers(spec.spec, unit, input, f)) {
-			f.failure = false;
 			f.disclosure = "spec";
+			// A value recovered from a hash or commitment fails even when the spec allows it
+			// (plan section 4); the spec mark stays so the report can say so.
+			f.failure = f.derived === "hash";
 		} else {
 			f.failure = true;
 		}

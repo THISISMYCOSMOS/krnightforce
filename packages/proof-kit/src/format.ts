@@ -61,7 +61,9 @@ export function formatText(r: Report): string {
 					: f.disclosure === "declared"
 						? `public (declared by disclose) ${f.kind.toLowerCase()}`
 						: f.disclosure === "spec"
-							? `public (allowed by spec) ${f.kind.toLowerCase()}`
+							? f.failure
+								? `${LABEL[f.kind]} (allowed by spec, but recovered from a hash)`
+								: `public (allowed by spec) ${f.kind.toLowerCase()}`
 							: f.evidence.setupWrote
 								? `${LABEL[f.kind]} (equals a setup-written value: check)`
 								: LABEL[f.kind];
