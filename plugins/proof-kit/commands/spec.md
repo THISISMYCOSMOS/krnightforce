@@ -15,4 +15,5 @@ Write a privacy spec for a Compact contract. Load the `proof:proof-spec` skill f
 2. Ask what may be revealed and what must not be linkable (skill step 2).
 3. Ask who vouches for each input (skill step 3).
 4. Write `privacy-spec.json` next to the contract and get the user's agreement (skill step 4).
-5. Run `/proof:attack`. For each failure, apply the matching fix pattern from the skill's `references/patterns.md` (pitfall first), then rerun (skill step 5).
+5. Save the circuit design as `circuit-design.md` next to it, one row per circuit and input with what binds each witness (skill `references/circuit-design.md`). Stop and ask about every empty `bound by`.
+6. Run `/proof:attack`. For each failure, apply the matching fix pattern from the skill's `references/patterns.md` (pitfall first), then rerun (skill step 5).

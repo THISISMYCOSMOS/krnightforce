@@ -25,7 +25,7 @@ Also list the unavoidable leakage the user accepts (that a call happened, when, 
 
 ## 3. Building block per value
 
-For each witness, also write what binds it (an issuer commitment, ledger state, a secret behind a stored key). A witness with nothing to bind it is a design gap (`skeleton.md` rule 8).
+For each witness, also write what binds it (an issuer commitment, ledger state, a secret behind a stored key). A witness with nothing to bind it is a design gap (`skeleton.md` rule 8). These answers become the `bound by` column of `circuit-design.md` (`circuit-design.md` in this folder).
 
 For each hidden value: the building block, why, and the pitfall it avoids.
 
@@ -46,4 +46,4 @@ Copy only the rows of the "Works / does not work" table in `criteria.md` that ap
 | e.g. 10 | `/proof:attack`: T2 checks that each witness is read once per call; other vouching is guidance |
 | e.g. 11 | not checked by attack tests (guidance) |
 
-End with: "If you agree with part 2, I will save it as `privacy-spec.json`."
+End with: "If you agree with part 2, I will save it as `privacy-spec.json`, and the circuit design as `circuit-design.md`."

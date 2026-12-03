@@ -47,6 +47,8 @@ Compact 계약을 쓰기 전에 "무엇을 숨기고, 무엇을 드러내고, �
 
 공격 시험이 실패하면 엔진이 어긴 기준 번호를 함께 알려 줍니다(`criteria` 필드). 1~5단계를 예제 하나로 끝까지 보려면 [따라 하기: 건강 정보 자격 증명](design-guide/walkthrough-health-credential.md)을 보세요.
 
+설계안에 동의하면 `/proof:spec`이 회로 설계를 `circuit-design.md`로 계약 옆에 저장합니다. 회로와 입력마다 한 줄씩, 숨김·공개 여부, 장부에 남는 형태, 쓰는 부품, 그리고 그 입력을 무엇이 보증하는지(`bound by`)를 적습니다. 보증 칸이 빈 witness는 설계 공백이라서, 정할 때까지 뼈대를 쓰지 않습니다(기준 10). 이 표는 설계 의도를 적은 것이고 판정이 아닙니다. 형식은 `plugins/proof-kit/skills/proof-spec/references/circuit-design.md`, 예시는 `bench/scenarios/health-credential/circuit-design.md`에 있습니다.
+
 ## 1장. 이 계약은 무엇을 하나
 
 행동(회로)마다 한 줄로 적습니다.

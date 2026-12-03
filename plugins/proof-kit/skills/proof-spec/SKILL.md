@@ -1,6 +1,6 @@
 ---
 name: proof:proof-spec
-description: Use when designing a Compact (Midnight) contract's privacy before or while writing it. Judges what to hide, show or share with one verifier and waits for the user's OK (gate) before circuit design; then designs, writes a compilable skeleton, compares two designs at a fork by running them (proofkit compare), and runs attack tests. Also use when an attack test failed and the user needs the broken criterion and fix. Produces a design proposal and privacy-spec.json.
+description: Use when designing a Compact (Midnight) contract's privacy before or while writing it. Judges what to hide, show or share with one verifier and waits for the user's OK (gate) before circuit design; then designs, writes a compilable skeleton, compares two designs at a fork by running them (proofkit compare), and runs attack tests. Also use when an attack test failed and the user needs the broken criterion and fix. Produces a design proposal, a per-circuit design table (circuit-design.md) and privacy-spec.json.
 version: 0.0.2
 ---
 
@@ -26,7 +26,7 @@ A contract is two things (Kachina): what it does, and what it reveals. You help 
 7. **Read each secret witness once** per circuit and reuse the local; two calls are two independent inputs (probe p29).
 8. **Recompute results in the circuit.** Committing to a value computed elsewhere fixes it but proves nothing.
 9. **Say what the proof does not guarantee** (real-world truth of inputs, completeness of submission, deletion) before designing circuits. First-time builders often assume a proof covers these.
-10. **Bind every witness.** An input nothing constrains is the most common real circuit bug (`docs/evidence.md`). For each witness, name what binds it before writing the skeleton.
+10. **Bind every witness.** An input nothing constrains is the most common real circuit bug (`docs/evidence.md`). For each witness, name what binds it in the `bound by` column of `circuit-design.md` before writing the skeleton. An empty cell is a design gap: stop and ask.
 
 Lessons from a real build (Korean): `docs/design-guide/lessons-first-build.md`.
 
@@ -43,9 +43,10 @@ Start from an idea, or from an existing contract (then draft step 1 from its exp
 - Ask the four questions that are still open, one at a time, each with an example from their app: which values must stay hidden; what may be revealed, values or facts, and why; which actions must not be linkable; who vouches for each value the user supplies. Answers already settled in step 2 are not asked again.
 - Give the design proposal in the five parts of `references/design-output.md`: what goes where; what each circuit reveals; building block per value with its pitfall; works / does not work; how it will be checked.
 - Ask the user to agree to part 2. Then write `privacy-spec.json` next to the contract in the format of `references/privacy-spec.md`.
+- Save the design as `circuit-design.md` next to `privacy-spec.json`, in the format of `references/circuit-design.md`: one row per circuit and input, with what binds each witness. List every empty `bound by` under `## Design gaps` and ask who vouches; do not start the skeleton while a gap is open unless the user accepts it in words.
 - At a design fork, use the fork comparison below.
 
-**Step 4. Skeleton.** Write a compilable Compact skeleton from the agreed design: ledger fields, witnesses, circuits and the hiding building blocks, following the rules in `references/skeleton.md`. Compile it with `compact compile --skip-zk`. A compile error is fixed before going on.
+**Step 4. Skeleton.** Write a compilable Compact skeleton from `circuit-design.md`: ledger fields, witnesses, circuits and the hiding building blocks, following the rules in `references/skeleton.md`. Compile it with `compact compile --skip-zk`. A compile error is fixed before going on.
 
 **Step 5. Attack and map.** Run `/proof:attack` (engine: `proofkit attack <dir> --spec privacy-spec.json`), then `/proof:map`. For each failure, name the criterion from its `criteria` field and the matching pattern from `references/patterns.md` (pitfall first, then the fix), fix it, and rerun until the tests pass.
 
