@@ -46,7 +46,8 @@ holed and a fixed version side by side. A compiled-dir is attacked first.
 \`compare\` attacks two options at one design decision with the same spec and lists every input
 whose map color differs (exit 0 when it ran, 2 on usage or compile error; failures do not change it).
 <compiled-dir> is the output directory given to \`compact compile\` (it holds contract/ and compiler/).
-Exit code: 0 no failures, 1 failures found, 2 usage or load error.`;
+Exit code of attack: 0 no failures and every input tested, 1 failures found, 2 usage or load error,
+3 no failures but some inputs untestable (not checked, so not a pass).`;
 
 async function main(argv: string[]): Promise<number> {
 	const [cmd, dir, ...rest] = argv;
@@ -104,7 +105,9 @@ async function main(argv: string[]): Promise<number> {
 	const text = json ? JSON.stringify(report, null, 2) : formatText(report);
 	if (out) writeFileSync(out, `${text}\n`);
 	else process.stdout.write(`${text}\n`);
-	return report.summary.failures > 0 ? 1 : 0;
+	if (report.summary.failures > 0) return 1;
+	// An untestable input was not checked at all, so the run must not read as a pass.
+	return report.summary.untestable > 0 ? 3 : 0;
 }
 
 async function benchMain(args: string[]): Promise<number> {

@@ -15,9 +15,15 @@
 # limitations under the License.
 set -euo pipefail
 
-# Stop hook: gate on NEW privacy failures compared with privacy-baseline.json,
-# with a cooldown so it never loops (same approach as compact-core's Stop hook).
-# Stub: no blocking behavior yet; exits 0 when the engine is not installed.
+# Stop hook: attack every changed .compact file and block the stop when one has a
+# failure, an untestable input (exit 3), or does not compile, since an unchecked
+# contract must not read as a pass.
+#
+# Changed means: modified or untracked in git (outside git, newer than the last run).
+# Each file content is attacked once: its hash goes to .proofkit-cache/stop-gate/checked,
+# so the same result never blocks twice and a reattempt (stop_hook_active) is never
+# blocked. Exits 0 without blocking on native Windows shells or when the engine is not
+# installed in the project (node_modules/.bin/proofkit).
 
 # shellcheck source=SCRIPTDIR/_common.sh
 source "$(dirname "$0")/_common.sh"
@@ -26,10 +32,21 @@ INPUT=$(cat)
 if pk_windows_notice; then
 	exit 0
 fi
-command -v jq >/dev/null 2>&1 || exit 0
+command -v node >/dev/null 2>&1 || exit 0
 
-STOP_HOOK_ACTIVE=$(echo "$INPUT" | jq -r '.stop_hook_active // false')
-CWD=$(echo "$INPUT" | jq -r '.cwd // empty')
+# Read one top-level field of the hook input (no jq needed; node is required anyway).
+input_field() {
+	printf '%s' "$INPUT" | node -e '
+let t = "";
+process.stdin.on("data", (d) => (t += d)).on("end", () => {
+	let v;
+	try { v = JSON.parse(t)[process.argv[1]]; } catch {}
+	process.stdout.write(v == null ? "" : String(v));
+});' "$1"
+}
+
+STOP_HOOK_ACTIVE=$(input_field stop_hook_active)
+CWD=$(input_field cwd)
 PROJECT_ROOT="${CLAUDE_PROJECT_DIR:-$CWD}"
 
 # Never block a reattempt.
@@ -39,8 +56,90 @@ fi
 if ! pk_engine_available "$PROJECT_ROOT"; then
 	exit 0
 fi
+cd "$PROJECT_ROOT"
 
-# TODO(engine): if .compact files changed this session and the cooldown is clear,
-# run the engine against privacy-baseline.json; on NEW failures emit
-#   {"decision":"block","reason":"..."} and exit 2. Otherwise exit 0.
+STATE=.proofkit-cache/stop-gate
+mkdir -p "$STATE/build"
+touch "$STATE/checked"
+
+# Changed .compact files, one per line, relative to the project root.
+changed_contracts() {
+	if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+		local entry status path
+		while IFS= read -r -d '' entry; do
+			status=${entry:0:2}
+			path=${entry:3}
+			# A rename or copy is followed by its old path, which is skipped.
+			case "$status" in
+			R* | C*) IFS= read -r -d '' _ || true ;;
+			esac
+			case "$status" in
+			*D*) continue ;;
+			esac
+			printf '%s\n' "$path"
+		done < <(git status --porcelain -z --untracked-files=all -- '*.compact')
+	elif [ -e "$STATE/last-run" ]; then
+		find . \( -path ./node_modules -o -path ./.proofkit-cache \) -prune -o \
+			-name '*.compact' -type f -newer "$STATE/last-run" -print | sed 's|^\./||'
+	else
+		find . \( -path ./node_modules -o -path ./.proofkit-cache \) -prune -o \
+			-name '*.compact' -type f -print | sed 's|^\./||'
+	fi
+}
+
+compile() {
+	local src="$1" out="$2"
+	mkdir -p "$out"
+	if [ -n "${COMPACTC:-}" ]; then
+		"$COMPACTC" --skip-zk "$src" "$out"
+	elif command -v compactc >/dev/null 2>&1; then
+		compactc --skip-zk "$src" "$out"
+	elif command -v compact >/dev/null 2>&1; then
+		compact compile --skip-zk "$src" "$out"
+	else
+		echo "no Compact compiler found (set COMPACTC, or put compactc or compact on PATH)"
+		return 1
+	fi
+}
+
+PROBLEMS=""
+CONTRACTS=$(changed_contracts)
+touch "$STATE/last-run"
+while IFS= read -r f; do
+	[ -n "$f" ] || continue
+	hash=$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex"))' "$f")
+	if grep -qxF "$hash $f" "$STATE/checked"; then
+		continue
+	fi
+	printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
+	out="$STATE/build/$(printf '%s' "${f%.compact}" | tr '/ ' '__')"
+	rm -rf "$out"
+	if ! compile "$f" "$out" >/dev/null 2>"$STATE/compile.err"; then
+		PROBLEMS+="- $f: does not compile, so it was not tested ($(head -n 1 "$STATE/compile.err"))"$'\n'
+		continue
+	fi
+	set +e
+	"$PROJECT_ROOT/node_modules/.bin/proofkit" attack "$out" --source "$f" --json --out "$STATE/report.json" 2>"$STATE/attack.err"
+	code=$?
+	set -e
+	case "$code" in
+	0) ;;
+	1 | 3)
+		# shellcheck disable=SC2016 # the template literal is JavaScript, not shell
+		counts=$(node -e '
+const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).summary;
+process.stdout.write(`${s.failures} failure(s), ${s.untestable} untestable input(s)`);' "$STATE/report.json")
+		PROBLEMS+="- $f: $counts"$'\n'
+		;;
+	*)
+		PROBLEMS+="- $f: the engine could not run (exit $code: $(head -n 1 "$STATE/attack.err"))"$'\n'
+		;;
+	esac
+done <<<"$CONTRACTS"
+
+if [ -n "$PROBLEMS" ]; then
+	REASON="proof-kit: changed contracts are not clean.
+${PROBLEMS}Run \`proofkit attack <compiled-dir> --source <file>\` on each, fix the failures or tell the user why they stay. An untestable input was not checked, so it is not a pass; say so instead of calling the contract safe."
+	node -e 'process.stdout.write(JSON.stringify({ decision: "block", reason: process.argv[1] }))' "$REASON"
+fi
 exit 0
