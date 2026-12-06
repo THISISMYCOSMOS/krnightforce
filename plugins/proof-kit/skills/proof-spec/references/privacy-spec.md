@@ -24,15 +24,16 @@ The leakage description of one contract: what it may reveal. The attack engine r
 }
 ```
 
-- `story` (optional, not read by the engine): the plan from skill step 1, for a role-by-step view of the results. `actors`: the roles. `labels`: a short name per input in the user's language. `steps[]`: `actor`, `does` (the step in the user's words, a noun phrase, conditions after a comma), `circuit`, `keeps` (what the step leaves on the ledger, with the field name in parentheses), in the order they happen. Every circuit in `circuit-design.md` appears in one step.
+- `story` (optional, not read by the engine): the plan from skill step 1, for a role-by-step view of the results. `actors`: the roles. `labels`: a short name per input in the user's language. `steps[]`: `actor`, `does` (the step in the user's words, a noun phrase, conditions after a comma), `circuit`, `keeps` (what the step leaves on the ledger, with the field name in parentheses), in the order they happen. Every circuit in `circuit-design.md` appears in one step. `steps[].type` (optional): the sentence type from the plan check (`design-tips.md` Part D1), one of `own-fact`, `membership`, `once`, `total`, `compare`, `time`, `real-world`, `cancel`. `lifecycle` (optional): the five answers of Part D2 in the user's words, keys `ends`, `leaves`, `loses`, `changes`, `rush`; an answer the user did not give is written with "(assumed)" or as `"not handled"`.
   ```json
   "story": {
     "actors": ["발급자", "회원"],
     "labels": { "witness:birth_year": "생년", "witness:pass_secret": "패스 비밀" },
     "steps": [
       { "actor": "발급자", "does": "회원 패스 발급", "circuit": "issue", "keeps": "패스 커밋 (passes)" },
-      { "actor": "회원", "does": "시즌 입장, 2006년 이전 출생 증명, 시즌당 1회", "circuit": "redeem", "keeps": "시즌 사용 태그 (used)" }
-    ]
+      { "actor": "회원", "does": "시즌 입장, 2006년 이전 출생 증명, 시즌당 1회", "circuit": "redeem", "keeps": "시즌 사용 태그 (used)", "type": "once" }
+    ],
+    "lifecycle": { "ends": "시즌 종료, 운영자 공개 값", "leaves": "not handled", "loses": "재발급 없음 (assumed)", "changes": "운영자 키 고정", "rush": "입장 시각 집중" }
   }
   ```
 - `input`: `witness:<name>` or `arg:<name>`; struct fields as `witness:<name>.<field>`.

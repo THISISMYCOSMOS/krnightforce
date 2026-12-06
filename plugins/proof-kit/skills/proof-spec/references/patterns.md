@@ -8,7 +8,7 @@ Each pattern lists the pitfall first, then the fix, then the attack that checks 
 - Pitfall: `persistentCommit(value, constant)` compiles without `disclose()` (p05b). So do a salt derived from the secret (p05c, p19). The compiler assumes the salt is random; it is not checked.
 - Pitfall: reusing one salt for two commitments links them.
 - Fix: a fresh random nonce per value, supplied as a witness and kept by the user: `persistentCommit(value, nonce())`.
-- Checked by: A2 (recovery). Examples: `bench/scenarios/health-claim-hash`, `bench/scenarios/constant-salt`.
+- Checked by: A2 (recovery) for a hash or a constant salt. Salt reuse across two values is untested; check it in the design table (`design-tips.md` Part B, 5). Examples: `bench/scenarios/health-claim-hash`, `bench/scenarios/constant-salt`.
 
 ## Reveal only a fact
 
@@ -26,12 +26,15 @@ Each pattern lists the pitfall first, then the fix, then the attack that checks 
 
 - Pitfall: a nullifier that hashes only the secret is the same in every poll and links all of one member's actions.
 - Fix: `persistentHash([domainTag, scope, secret])` where scope is the poll or round id.
-- Checked by: A3 (planned). Example: `docs/design-guide/examples/nullifier-fixed.compact`.
+- Pitfall: the scope comes from the caller (a `season` argument) and the circuit never checks it. The caller names a new scope for each use, so "once per season" does not hold. A scope argument is fine when the circuit compares it with the ledger: `assert(season == current_season)` on an operator-set field, or membership in a set of registered polls. `blockTimeGte` alone gives only a lower bound; a window needs an upper bound too.
+- Pitfall: at use, disclosing the commitment that was stored at issue (to show it is in the set) links every use to the issue and to each other. Reveal only the scoped nullifier at use; prove membership with a Merkle path, not by disclosing the stored value.
+- Checked by: untested (A3 planned). Check it in the design table (`design-tips.md` Part B, 6 and 7). Example: `docs/design-guide/examples/nullifier-fixed.compact`.
 
 ## Prove ownership
 
 - Pitfall: `assert(ownPublicKey() == owner)` — the caller supplies `ownPublicKey()`, and storing it (p21, compiles) links every action of the owner.
 - Fix: store a domain-separated hash of an owner secret; check knowledge of the secret. Prefer OpenZeppelin `ZOwnablePK` in real contracts.
+- Checked by: untested (caller identity). Check it in the design table (`design-tips.md` Part B, 8).
 - Examples: `docs/design-guide/examples/owner-holed.compact`, `owner-fixed.compact`.
 
 ## Someone must vouch for a credential
@@ -51,6 +54,7 @@ Each pattern lists the pitfall first, then the fix, then the attack that checks 
 
 - Pitfall: the circuit takes a score, total or eligibility computed elsewhere and only commits to it. The commitment fixes the value but proves nothing about how it was computed (criterion 10: nobody vouches for it).
 - Fix: take the raw inputs (or the previous state's opening) as witnesses and recompute the result in the circuit; assert it equals the candidate. Use checked integer arithmetic (`Uint` with a range-checked cast), not `Field`, so totals cannot wrap around.
+- Checked by: T2 only when the witness is read twice. A witness read once and bound by nothing is untested; the `bound by` column is the check (`design-tips.md` Part B, 3).
 
 ## All records, not just one
 
@@ -90,6 +94,35 @@ Each pattern lists the pitfall first, then the fix, then the attack that checks 
 
 - A secret choice with a total anyone can check needs a separate protocol (homomorphic or mix-based tallying). proof-kit has no pattern for it; say so instead of improvising one.
 - Checked by: A5 against the spec (the choice must be declared `path` in the first option and hidden in the others).
+
+## Compare hidden values of several people
+
+- Pitfall: "the highest bid wins and losing bids stay secret", "rank the scores without showing them". A proof is made on one person's device from that person's private state and the public ledger; it cannot read another person's hidden value. No single circuit compares values that are hidden from everyone.
+- Options (the user picks; write the choice in the design):
+
+| Option | On chain | Who learns each value | Cost |
+| --- | --- | --- | --- |
+| Commit, then reveal after a deadline | a commitment per person before the deadline; after it each holder opens theirs and the circuit keeps the best so far | everyone, after the deadline | two calls per person; a holder who loses the nonce or chooses not to open drops out, so decide what happens to them (deposit, forfeit); values are hidden only until the deadline |
+| One organizer only | commitments; each holder gives the opening to the organizer off chain (`shareWith`); the organizer publishes the result | the organizer sees every value | nobody else can check the result unless the winning opening is published |
+| Reveal the values, hide who | values on chain with a membership proof and a scoped nullifier | everyone, but not whose | the values themselves are public from the start |
+
+- Comparing values that stay hidden from everyone, organizer included, needs a separate protocol (multi-party computation). proof-kit has no pattern for it; say so instead of improvising one. The official Private Reserve Auction example keeps bids public and hides only the reserve.
+- The deadline needs a time source: an operator-set ledger field or `blockTimeGte` (`midnight-terms.md`, "Identity and time"); never a time the caller supplies.
+- Checked by: A2 on each commitment (a bid has few candidates when the app fixes a step and a range). The comparison across people is untested: the engine runs one identity per call.
+
+## People who leave
+
+- Pitfall: "members only" is designed, "former members no longer" is not. `HistoricMerkleTree` accepts proofs against earlier roots and is not suited to items that are often removed or replaced (official docs, "Private data"). A member who left may keep a path that still verifies.
+- Options (the user picks; write the choice in the design):
+
+| Option | How | Cost |
+| --- | --- | --- |
+| A new tree per period | members are enrolled again each season; the circuit checks only the current season's tree | every member re-enrols; the period becomes the unit of "once" |
+| Revocation list | the operator publishes a tag per removed member; the use circuit proves its own tag is not in the set | the operator must know which tag belongs to whom, so enrolment is not anonymous towards the operator; this shape has not been compiled here, write it as a fork and compile both |
+| Not handled on chain | removal is enforced elsewhere (at the door, by the backend) or not at all | write it under `## Design gaps` as `accepted: <reason>` |
+
+- A lost device is the same question from the other side: reissuing a credential needs a way to void the old one, which is one of the rows above (`circuit-design.md`, `## Kept by the user`, `recovery`).
+- Checked by: nothing. Revocation and expiry are untested.
 
 ## The one who vouches sees the value
 
