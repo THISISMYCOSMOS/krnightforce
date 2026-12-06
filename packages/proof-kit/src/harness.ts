@@ -143,6 +143,23 @@ export class ArgRef {
 	}
 }
 
+/** One call of a recorded run, with the values each witness returned during it, in order. */
+export interface TraceCall {
+	circuit: string;
+	args: Value[];
+	time?: number;
+	witnesses: Record<string, Value[]>;
+}
+
+/**
+ * A recorded run: the deployment, then the setup calls, then the attacked call (last in
+ * `calls`; absent for a constructor run). Enough to replay it with the runtime alone.
+ */
+export interface Trace {
+	deploy: TraceCall;
+	calls: TraceCall[];
+}
+
 /** A circuit call made before the attacked one, to reach a state where it can run. */
 export interface SetupCall {
 	circuit: string;
@@ -437,6 +454,10 @@ export class Runner {
 	private reads: Record<string, number> = {};
 	private pathLeaves: Record<string, unknown> = {};
 	private foreignUsed = false;
+	/** Set by `recordRun`: the run being recorded for a replay. */
+	private rec: { trace: Trace; phase: TraceCall } | null = null;
+	/** True while a probe for a setup-call argument runs (not part of the recorded run). */
+	private probing = false;
 	runs = 0;
 	/** Runs across every Runner (calls, constructor observations, probes): search cost. */
 	static totalRuns = 0;
@@ -467,6 +488,17 @@ export class Runner {
 		for (const r of relations) this.defaults[r.target] = r.fn(this.defaults[r.source]);
 		for (const w of c.witnesses) {
 			witnesses[w.name] = (ctx: Any, ...args: unknown[]) => {
+				const r = answer(ctx, args);
+				// Record what the witness returned, for a replay without the engine (export.ts).
+				if (this.rec && !this.probing) {
+					const call = this.rec.phase;
+					const list = call.witnesses[w.name] ?? [];
+					list.push(r[1]);
+					call.witnesses[w.name] = list;
+				}
+				return r;
+			};
+			const answer = (ctx: Any, args: unknown[]): [Any, Value] => {
 				(this.phase === "constructor" ? this.calledInConstructor : this.calledInCircuit).add(
 					w.name,
 				);
@@ -529,6 +561,26 @@ export class Runner {
 		return r.fn(this.witnessValue(r.source, a));
 	}
 
+	/**
+	 * Run `fn` (one observe call) with recording on, bypassing the deployment and setup-step
+	 * caches, and return the observation with the concrete run: constructor arguments,
+	 * resolved setup calls and block times, and every value each witness returned, by call.
+	 * The last deployment `fn` makes is the one recorded.
+	 */
+	async recordRun(fn: () => Promise<Observation>): Promise<{ obs: Observation; trace: Trace }> {
+		const trace: Trace = {
+			deploy: { circuit: "<constructor>", args: [], witnesses: {} },
+			calls: [],
+		};
+		this.rec = { trace, phase: trace.deploy };
+		try {
+			const obs = await fn();
+			return { obs, trace };
+		} finally {
+			this.rec = null;
+		}
+	}
+
 	defaultWitness(name: string): Value {
 		return this.defaults[name];
 	}
@@ -573,7 +625,7 @@ export class Runner {
 		hashes: Set<string>;
 	}> {
 		const key = this.deployKey(a);
-		const hit = this.cache.deployments.get(key);
+		const hit = this.rec ? undefined : this.cache.deployments.get(key);
 		if (hit) return hit;
 		this.current = a;
 		this.phase = "constructor";
@@ -582,10 +634,18 @@ export class Runner {
 		const g = globalThis as { __proofkitHashLog?: unknown[] };
 		g.__proofkitHashLog = log;
 		let out: { ok: boolean; error?: string; state?: Any; called: Set<string>; hashes: Set<string> };
+		const ctorArgs = this.ctorArgs(a);
+		if (this.rec) {
+			// A recorded run starts here: every observe call deploys first.
+			const ctor: TraceCall = { circuit: "<constructor>", args: ctorArgs, witnesses: {} };
+			this.rec.trace.deploy = ctor;
+			this.rec.trace.calls = [];
+			this.rec.phase = ctor;
+		}
 		try {
 			const init = await this.contract.initialState(
 				this.c.rt.createConstructorContext({}, PK),
-				...this.ctorArgs(a),
+				...ctorArgs,
 			);
 			out = {
 				ok: true,
@@ -607,7 +667,7 @@ export class Runner {
 			this.cache.ctorWitnesses = [...out.called].sort();
 			this.cache.deployments.clear();
 		}
-		this.cache.deployments.set(this.deployKey(a), out);
+		if (!this.rec) this.cache.deployments.set(this.deployKey(a), out);
 		return out;
 	}
 
@@ -685,6 +745,7 @@ export class Runner {
 				const wasCurrent = this.current;
 				this.target = false;
 				this.current = a;
+				this.probing = true;
 				this.runs++;
 				Runner.totalRuns++;
 				try {
@@ -694,6 +755,7 @@ export class Runner {
 				} finally {
 					this.target = wasTarget;
 					this.current = wasCurrent;
+					this.probing = false;
 					g.__proofkitHashLog = saved;
 				}
 				probe = plog;
@@ -738,13 +800,18 @@ export class Runner {
 			try {
 				const args = await this.resolveArgs(p.args, refs ?? s, circuit.name, state, stateKey);
 				stateKey = `${stateKey}|${p.circuit}(${show(args)})@${p.time}`;
-				const hit = this.cache.steps.get(stateKey);
+				const hit = this.rec ? undefined : this.cache.steps.get(stateKey);
 				if (hit) step = hit;
 				else {
 					const slog: unknown[] = [];
 					g.__proofkitHashLog = slog;
 					const sst: Steps = { n: 0, timeAt: -1 };
 					g.__proofkitSteps = sst;
+					if (this.rec) {
+						const call: TraceCall = { circuit: p.circuit, args, time: p.time, witnesses: {} };
+						this.rec.trace.calls.push(call);
+						this.rec.phase = call;
+					}
 					try {
 						const r = await this.call(p.circuit, state, args, p.time);
 						step = { state: r.context.callContext.currentQueryContext.state, log: slog };
@@ -779,6 +846,16 @@ export class Runner {
 		this.target = true;
 		const steps: Steps = { n: 0, timeAt: -1 };
 		g.__proofkitSteps = steps;
+		if (this.rec) {
+			const call: TraceCall = {
+				circuit: circuit.name,
+				args: a.args,
+				time: this.targetTimes.get(circuit.name),
+				witnesses: {},
+			};
+			this.rec.trace.calls.push(call);
+			this.rec.phase = call;
+		}
 		try {
 			const res = await this.call(circuit.name, state, a.args, this.targetTimes.get(circuit.name));
 			const trace = res.context.callProofDataTrace.at(-1);

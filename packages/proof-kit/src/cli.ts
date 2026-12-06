@@ -15,9 +15,11 @@
 // limitations under the License.
 
 import { readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { type Report, attack } from "./attack.js";
 import { corpusMarkdown, runCorpus, runScenarios, scenarioMarkdown } from "./bench.js";
 import { compareJson, compareMarkdown, runCompare } from "./compare.js";
+import { exportTests } from "./export.js";
 import { formatText } from "./format.js";
 import { loadCompiled } from "./harness.js";
 import { renderMapMarkdown } from "./map.js";
@@ -26,6 +28,9 @@ import { findSpec, loadSpec } from "./spec.js";
 const USAGE = `usage: proofkit attack <compiled-dir> [--source <file.compact>] [--json] [--out <file>]
                          [--spec <privacy-spec.json> | --no-spec]
                          [--budget <n>] [--seed <n>] [--circuit <name>]...
+
+       proofkit export <compiled-dir> [--out <file.test.ts>] [--source <file.compact>]
+                       [--spec <privacy-spec.json> | --no-spec] [--budget <n>] [--seed <n>]
 
        proofkit map <report.json | compiled-dir> [<report.json | compiled-dir>]
                     [--title <a> [--title <b>]] [--heading <h>] [--spec <file> | --no-spec] [--out <file.md>]
@@ -45,6 +50,9 @@ only (each contract runs in its own process, 180 s limit unless --timeout); per-
 holed and a fixed version side by side. A compiled-dir is attacked first.
 \`compare\` attacks two options at one design decision with the same spec and lists every input
 whose map color differs (exit 0 when it ran, 2 on usage or compile error; failures do not change it).
+\`export\` attacks the contract and writes each failure as a vitest test (default
+proof-attack.test.ts) that replays it with the Compact runtime alone: it fails while the hole is
+there. Exit 0 when every failure was written (or there was none), 1 when some could not be.
 <compiled-dir> is the output directory given to \`compact compile\` (it holds contract/ and compiler/).
 Exit code of attack: 0 no failures and every input tested, 1 failures found, 2 usage or load error,
 3 no failures but some inputs untestable (not checked, so not a pass).`;
@@ -54,6 +62,7 @@ async function main(argv: string[]): Promise<number> {
 	if (cmd === "map" && dir) return mapMain([dir, ...rest]);
 	if (cmd === "bench") return benchMain(argv.slice(1));
 	if (cmd === "compare") return compareMain(argv.slice(1));
+	if (cmd === "export") return exportMain(argv.slice(1));
 	if (cmd !== "attack" || !dir) {
 		process.stderr.write(`${USAGE}\n`);
 		return 2;
@@ -108,6 +117,65 @@ async function main(argv: string[]): Promise<number> {
 	if (report.summary.failures > 0) return 1;
 	// An untestable input was not checked at all, so the run must not read as a pass.
 	return report.summary.untestable > 0 || report.summary.untestableCircuits > 0 ? 3 : 0;
+}
+
+const EOL = "\n";
+
+async function exportMain(args: string[]): Promise<number> {
+	let dir: string | undefined;
+	let source: string | undefined;
+	let specPath: string | undefined;
+	let noSpec = false;
+	let out = "proof-attack.test.ts";
+	let budget: number | undefined;
+	let seed: number | undefined;
+	const withValue = ["--out", "--source", "--spec", "--budget", "--seed"];
+	for (let i = 0; i < args.length; i++) {
+		const a = args[i];
+		if (withValue.includes(a) && (args[i + 1] === undefined || args[i + 1].startsWith("--"))) {
+			process.stderr.write(`${a} needs a value${EOL}${USAGE}${EOL}`);
+			return 2;
+		}
+		if (a === "--out") out = args[++i];
+		else if (a === "--source") source = args[++i];
+		else if (a === "--spec") specPath = args[++i];
+		else if (a === "--no-spec") noSpec = true;
+		else if (a === "--budget") budget = Number(args[++i]);
+		else if (a === "--seed") seed = Number(args[++i]);
+		else if (a.startsWith("--") || dir !== undefined) {
+			process.stderr.write(`unknown option ${a}${EOL}${USAGE}${EOL}`);
+			return 2;
+		} else dir = a;
+	}
+	if (!dir) {
+		process.stderr.write(`${USAGE}${EOL}`);
+		return 2;
+	}
+	let compiled: Awaited<ReturnType<typeof loadCompiled>>;
+	let spec = null;
+	try {
+		compiled = await loadCompiled(dir, source);
+		const p = noSpec ? null : (specPath ?? findSpec(compiled.sourceFile));
+		spec = p ? loadSpec(p) : null;
+	} catch (e) {
+		process.stderr.write(`cannot load ${dir}: ${(e as Error).message}${EOL}`);
+		return 2;
+	}
+	const report = await attack(compiled, { spec, budget, seed, replay: true });
+	const res = await exportTests(compiled, report, resolve(out));
+	const written = res.failures.filter((f) => !f.skipped);
+	if (res.text !== null) writeFileSync(out, res.text);
+	const lines =
+		res.failures.length === 0
+			? ["no failures: nothing to export"]
+			: [
+					`${written.length} of ${res.failures.length} failure(s) written${res.text !== null ? ` to ${out}` : ""}`,
+				];
+	for (const f of res.failures)
+		if (f.skipped)
+			lines.push(`  not written: ${f.circuit} ${f.input} [${f.finding.attack}]: ${f.skipped}`);
+	process.stdout.write(`${lines.join(EOL)}${EOL}`);
+	return written.length === res.failures.length ? 0 : 1;
 }
 
 async function benchMain(args: string[]): Promise<number> {
