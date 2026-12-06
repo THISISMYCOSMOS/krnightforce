@@ -13,6 +13,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
-export default defineConfig({ test: { testTimeout: 60_000, hookTimeout: 120_000 } });
+export default defineConfig({
+	test: {
+		testTimeout: 60_000,
+		hookTimeout: 120_000,
+		// Files written by export.test.ts are run by that test in a vitest of their own.
+		exclude: [...configDefaults.exclude, "**/.proofkit-cache/**"],
+	},
+});
