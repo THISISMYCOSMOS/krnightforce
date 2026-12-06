@@ -49,4 +49,19 @@ Use these terms in the design, each with a one-line explanation the first time. 
 | Zswap, shielded / unshielded tokens | Midnight's token layer; shielded transfers hide amounts and parties, unshielded ones do not. | Paying or receiving tokens can reveal more than the contract does. |
 | NIGHT, DUST | NIGHT is the native token; DUST is the resource used to pay transaction fees. | Fee payment can link transactions to a wallet. Out of scope for proof-kit; mention it. |
 
+## In the user's words
+
+For the inventory and the gate. Give the precise term once, then this line. The second column is what it means for the person using the app.
+
+| Term | For a first-time builder | What the user must keep or accept |
+| --- | --- | --- |
+| witness | A function in the DApp's TypeScript that hands a private value to the circuit. It runs on the user's device, so the user can make it return anything. | Someone other than the user must vouch for any value that matters. |
+| commitment | A sealed envelope on the ledger: nobody can read it, and the holder cannot later claim different contents. | The nonce. Lose it and the value can no longer be proven. |
+| nonce | The random value that keeps a commitment from being guessed. One per value, never reused. | Stored on the user's device next to the value. |
+| hash | A fingerprint. Same input, same fingerprint, so a small set of possible inputs can be tried one by one. | Nothing; but it does not hide ages, dates or plates. |
+| nullifier | A one-time stamp: shows "this was used" without showing by whom. | The secret it is made from. |
+| Merkle membership | Proves "I am one of the registered members" without saying which one. | The member secret; the more members, the better it hides. |
+| `disclose()` | The line in the code where a value becomes public. Each one must match an agreed line of part 2. | — |
+| public ledger | What every node stores and anyone can read, forever. | — |
+
 Theory: the model behind all of this is Kachina (a contract = what it does + what it reveals; see `docs/design-guide.md`).

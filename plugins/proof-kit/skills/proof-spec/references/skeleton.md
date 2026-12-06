@@ -91,6 +91,18 @@ assert(a > 0 && a <= 1000, "amount out of range");
 total = disclose((total + a) as Uint<32>);
 ```
 
+## 11. Membership: the path must be the caller's own
+
+Compute the leaf from the caller's secret, compare it with the path's leaf, then check the root. Derive the nullifier from the same secret, with a scope (rule 4).
+
+```
+const sk = memberSecret();
+const path = memberPath(leafOf(sk));
+assert(path.leaf == leafOf(sk), "path is not yours");
+assert(members.checkRoot(disclose(merkleTreePathRoot<10, Bytes<32>>(path))), "not a member");
+```
+Example: `act` in `docs/design-guide/examples/member-fixed.compact` (its nullifier has no scope because the example acts once ever; add the scope when "once" means per event). `MerkleTree.checkRoot` accepts only the current root, so a proof built before another member joined fails; `HistoricMerkleTree` also accepts earlier roots. Pick `HistoricMerkleTree` when members join while others are acting. Tree depth: 2^depth must exceed the expected members; the anonymity set is the number of members actually enrolled, not the depth (criterion 9).
+
 ## Out of scope
 
 The skeleton rules cover the contract's own circuits. They do not address proof-system or verifier flaws, trusted setup, or compiler bugs; Compact's compiler generates the constraints, so Circom-specific mistakes (assigned but unconstrained signals, curve-specific templates) do not apply. See `docs/evidence.md`.

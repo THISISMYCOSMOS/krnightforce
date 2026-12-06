@@ -30,11 +30,26 @@ A contract is two things (Kachina): what it does, and what it reveals. You help 
 
 Lessons from a real build (Korean): `docs/design-guide/lessons-first-build.md`.
 
+## Talking to a first-time builder
+
+Most users have never written a Compact contract. They can say who should see what; they cannot yet judge a commitment against a hash. So:
+
+1. **Ask about people, not mechanisms.** The gate asks "who may see this", in the user's words. The Midnight mechanism column is shown as information, with one line on what it costs the user (`midnight-terms.md`, "In the user's words"). Do not ask the user to approve a mechanism they cannot judge.
+2. **Keep internal ids out of what the user agrees to.** Attack ids (A1, T2, T4), probe numbers (p29) and criterion numbers go in part 5 of the proposal and in the files, not in the inventory or in part 2.
+3. **When the user does not know, propose and mark it.** Carry on with the recommended answer and mark it "(assumed — please confirm)" in the table, then list every such mark at the end of the step. Never block on a question the user cannot answer; never drop the mark silently.
+4. **Say what the user must keep.** Every secret and nonce the design gives the user is something their device must store. Say what is lost if it is lost (they cannot prove again, cannot vote, cannot enter).
+
 ## Flow
 
 Start from an idea, or from an existing contract (then draft step 1 from its exported circuits, witnesses and ledger fields, and ask the user to confirm).
 
-**Step 1. Plan.** Take the user's plan or one-line idea. Restate the app in one sentence and list the circuits: who calls each, what it changes on the ledger. If the idea is short, fill the gaps as a situation (who the people are, what they hold, who checks what), as the walkthroughs do. Ask "Is this right?"
+**Step 1. Plan.** Take the user's plan or one-line idea. Restate the app in one sentence and list the circuits: who calls each, what it changes on the ledger. If the idea is short, fill the gaps as a situation (who the people are, what they hold, who checks what), as the walkthroughs do. Before asking, check the plan for these conflicts and name any you find in plain words:
+- **The one who vouches sees the value.** If the party the value must be hidden from is also the party that checks it (a venue that checks ID cards, an office that reads the documents), the goal cannot hold. Propose a separate issuer, or say the goal changes (`patterns.md`, "The one who vouches sees the value").
+- **A hidden input and a public total.** "Each choice is secret, the total is public" leaks the choice when the total moves once per transaction. Name the options (`patterns.md`, "Hidden inputs, public total") and let the user pick.
+- **The exact fact.** Pin down the fact to prove ("19 or over" by birth year or by full date; "this month" by whose calendar) and where today's date comes from (an operator-set public value or `blockTimeGte`; see `midnight-terms.md`).
+- **"Once" and "members".** Who counts as a member, and the unit of "once" (per event, per season, ever) (`patterns.md`, "Decide the unit of once").
+
+Ask "Is this right?" Once the user agrees, keep the plan as the `story` of `privacy-spec.json` (`references/privacy-spec.md`): the roles, each step in the user's words with its circuit, and what it leaves on the ledger. The map can then show the attack results by role and step instead of by function name.
 
 **Step 2. Hide judgement.** Before asking what to hide, give the data inventory: list the information that usually exists in this situation, not only what the user mentioned, following `references/data-inventory.md`. Give a proposal for every item, with a reason: **hide**, **show to everyone**, **show to one verifier only** (`shareWith`), or **leave off chain**. Anything the app does not need is proposed hidden or left off chain. Flag combinations of public items that can identify a person. Map each item to the Midnight mechanism that carries it (`references/midnight-terms.md`), explaining each term precisely the first time. Say what the proof will not guarantee (pitfall 9).
 - **GATE.** Ask "Is this right?" and do NOT start circuit design until the user agrees. If the user changes an item, update the table and ask again.
@@ -63,5 +78,7 @@ Used during steps 3 and 4. A fork is a point where two reasonable designs reveal
 4. Let the user choose. Recommend one, with a reason.
 
 Only ask about forks that change what is revealed or who vouches. Do not ask about choices that change neither. The verdicts come from the engine run, never from your reading of the code.
+
+If `compact` or `proofkit` is not available, say so, show both options with what each is designed to reveal, mark the comparison "not run", and recommend one. Do not present a verdict.
 
 Worked examples of the flow: `docs/design-guide/walkthrough-health-credential.md`; from a one-line request, with step 1 planning the situation: `docs/design-guide/walkthrough-car-club.md`, `docs/design-guide/walkthrough-scholarship.md`.

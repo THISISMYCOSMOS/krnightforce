@@ -24,6 +24,17 @@ The leakage description of one contract: what it may reveal. The attack engine r
 }
 ```
 
+- `story` (optional, not read by the engine): the plan from skill step 1, for a role-by-step view of the results. `actors`: the roles. `labels`: a short name per input in the user's language. `steps[]`: `actor`, `does` (the step in the user's words, a noun phrase, conditions after a comma), `circuit`, `keeps` (what the step leaves on the ledger, with the field name in parentheses), in the order they happen. Every circuit in `circuit-design.md` appears in one step.
+  ```json
+  "story": {
+    "actors": ["발급자", "회원"],
+    "labels": { "witness:birth_year": "생년", "witness:pass_secret": "패스 비밀" },
+    "steps": [
+      { "actor": "발급자", "does": "회원 패스 발급", "circuit": "issue", "keeps": "패스 커밋 (passes)" },
+      { "actor": "회원", "does": "시즌 입장, 2006년 이전 출생 증명, 시즌당 1회", "circuit": "redeem", "keeps": "시즌 사용 태그 (used)" }
+    ]
+  }
+  ```
 - `input`: `witness:<name>` or `arg:<name>`; struct fields as `witness:<name>.<field>`.
 - `range`: `lo..hi` for numbers, or `Boolean`. Used by the recovery attack.
 - `mayReveal.kind`: `value` (the value itself), `fact` (only the condition in `fact`), or `path` (which ledger cell or branch the input selects, A5).
@@ -34,3 +45,6 @@ The leakage description of one contract: what it may reveal. The attack engine r
 - A finding on a hidden input fails unless `mayReveal` covers it for that circuit.
 - Pass it with `proofkit attack <dir> --spec <file>`, or put it next to the contract source.
 - `range` is inclusive.
+- **Range and the engine budget.** The recovery attack tries up to 12000 candidates per input by default. A range wider than that (a full date as `yyyymmdd`, an amount in won) is not searched completely. Choose the unit the app needs (birth year, not birth date; amount bands, not exact amounts) and write that unit's range; if the value must stay wide, say in `acceptedLeakage` or to the user that recovery was not fully tried.
+- **Which witnesses to list.** Every witness, including nonces, secrets and Merkle paths, goes under `hidden`; only values with a meaningful small domain get a `range`. A witness revealed as a `fact` or `path` is listed under `hidden` and under `mayReveal`.
+- **Unlinkability that is not a pair of actions** (a voter and their choice) cannot be written in `unlinkable`. Write it as: the choice under `hidden` (or `mayReveal` kind `path` if the design reveals it on purpose), and the remaining link (call times in a small group) in `acceptedLeakage`.

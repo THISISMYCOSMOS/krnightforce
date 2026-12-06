@@ -9,7 +9,9 @@ The design proposal (`design-output.md`) is read once in chat. This file keeps t
 3. **Every witness has a `bound by` cell.** It names what constrains the value: a commitment the issuer or operator wrote, ledger state, or a secret behind a stored key (`skeleton.md` rule 8, criterion 10). A value the user may choose freely is written `free: <why>`, so the choice is on record. An empty cell or `none` is a design gap.
 4. **Gaps stop the design.** List every gap under `## Design gaps` and ask who vouches. Do not write the skeleton while a gap is open, unless the user accepts it in words; then write `accepted: <the user's reason>` on that line.
 5. **The table records intent, not results.** Never write "safe", "checked" or "passes" in it. Pass and fail come only from the engine report. `bound by` is guidance (criterion 10); the engine checks only two parts of it, a witness read twice in one call (T2) and a Merkle path that is not the caller's own (T4).
-6. **Keep it in step with the spec.** When the design changes (a fork comparison, a fix after a failing test), update this table and `privacy-spec.json` together. Every `hidden` row should have a matching `hidden` entry in the spec, and every `fact` or `public` row a `mayReveal` entry.
+6. **Keep it in step with the spec.** When the design changes (a fork comparison, a fix after a failing test), update this table and `privacy-spec.json` together. Every `hidden` row should have a matching `hidden` entry in the spec, and every `fact`, `path` or `public` row a `mayReveal` entry for that circuit. A `fact` or `path` witness is also listed under `hidden` (only the fact or the branch may leave, not the value), with its `range`. A `public` arg needs only the `mayReveal` entry.
+7. **Helper witnesses get rows too.** Nonces, secrets and Merkle paths are witnesses: give each a row and a `bound by`. Typical cells: a nonce is `free: fresh random per value, kept by <who>`; a secret behind a stored key is `stored key: <field>`; a member secret is `ledger: <tree> root, leaf = leafOf(secret)`; a path is `ledger: <tree> root, leaf = leafOf(secret)` (T4 checks this one). They go under `hidden` in the spec without a `range`.
+8. **`pattern` for a fact row** is the building block that binds the value, usually `commit` (the fact is checked against a stored commitment). There is no `fact` pattern.
 
 ## Format
 
@@ -37,7 +39,7 @@ Column values:
 | Column | Values |
 | --- | --- |
 | `kind` | `witness` (the DApp supplies it, unseen by others) or `arg` (a circuit argument) |
-| `visibility` | `hidden` (nothing about it leaves the device), `fact` (only a fact about it is revealed, e.g. "18 or over"), `public` (the value itself is revealed), `verifier` (opened to one verifier off chain, `shareWith`) |
+| `visibility` | `hidden` (nothing about it leaves the device), `fact` (only a fact about it is revealed, e.g. "18 or over"), `path` (which ledger cell or branch it selects is revealed, e.g. which counter a vote moves; `mayReveal` kind `path`), `public` (the value itself is revealed), `verifier` (opened to one verifier off chain, `shareWith`) |
 | `on chain as` | the ledger field and form it ends up in, e.g. `credentials (commitment)`, or `—` when nothing is written |
 | `pattern` | `commit`, `nullifier`, `merkle-member`, `secret-key` (a key hash is stored; the caller proves it knows the secret), `none`, or `other: <name>` |
 | `bound by` | e.g. `issuer: issuer_commit`, `ledger: credentials[id]`, `stored key: adminKeyHash`, `free: the voter's own choice` |
@@ -46,4 +48,4 @@ Column values:
 
 ## Example
 
-`bench/scenarios/health-credential/circuit-design.md` is the table for the health credential walkthrough (`docs/design-guide/walkthrough-health-credential.md`).
+`bench/scenarios/health-credential/circuit-design.md` is the table for the health credential walkthrough (`docs/design-guide/walkthrough-health-credential.md`). It has no membership or nullifier rows; for those, use the rows in rule 7 and the cells given in `patterns.md` ("Membership in a group", "One action per member").

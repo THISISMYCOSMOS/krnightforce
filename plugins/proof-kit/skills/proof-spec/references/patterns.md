@@ -19,7 +19,7 @@ Each pattern lists the pitfall first, then the fix, then the attack that checks 
 ## Do not choose ledger cells by a hidden value
 
 - Pitfall: `if (disclose(choice)) yes.increment(1) else no.increment(1)` shows which cell moved.
-- Fix: store a commitment to the choice; tally in a separate step.
+- Fix: store a commitment to the choice, or reveal the choice on purpose and hide only who made it. Pick one of the options in "Hidden inputs, public total" below.
 - Checked by: A5 against the spec. Example: `bench/scenarios/vote-branch`.
 
 ## One action per member, unlinkable: scoped nullifier
@@ -76,6 +76,25 @@ Each pattern lists the pitfall first, then the fix, then the attack that checks 
 
 - Pitfall: a value fixed in the constructor (a rule hash, an issuer key) cannot change. When the rule gets a new version, the stored state is bound to the old one and nothing can move it.
 - Fix: decide before deploying whether the value can change. If it can, add an authorized circuit that rebinds the state to the new value, and test the move.
+
+## Hidden inputs, public total
+
+- Pitfall: "each choice is secret, the total is public" cannot both hold per transaction. If one call adds one choice to a public counter, the counter's change is the choice.
+- Options (the user picks; write the choice in the design):
+
+| Option | On chain | Who learns each choice | Cost |
+| --- | --- | --- | --- |
+| Reveal the choice, hide the chooser | membership proof + scoped nullifier; the call moves the counter for its choice | everyone, but not who made it | in a small group, call times can point to a person; `mayReveal` kind `path` on the choice |
+| Commit, then reveal after a deadline | first a commitment per choice (with nullifier), then each holder opens it and the counter moves | everyone after the deadline, still not who | two calls per person; unopened choices are not counted |
+| One tallier only | commitments; the tallier gets each opening off chain (`shareWith`) and publishes the total | the tallier sees every choice | nobody else can check the total |
+
+- A secret choice with a total anyone can check needs a separate protocol (homomorphic or mix-based tallying). proof-kit has no pattern for it; say so instead of improvising one.
+- Checked by: A5 against the spec (the choice must be declared `path` in the first option and hidden in the others).
+
+## The one who vouches sees the value
+
+- Pitfall: the party that checks a value in the real world (an ID card, an income document) learns it. If that same party is the one the value must be hidden from, the design cannot hide it.
+- Fix: let a different party vouch: an issuer checks the document once and writes a commitment; the party that must not learn the value only sees the proof of a fact against that commitment. Write the issuer as `bound by: issuer: ...` and in `vouchedBy`. If no such issuer exists, say that the goal changes.
 
 ## Membership in a group
 
