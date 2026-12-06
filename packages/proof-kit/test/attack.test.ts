@@ -412,6 +412,13 @@ describe("verdicts rest on runs that happened", () => {
 		expect(num?.reason).toMatch(/run cap reached/);
 	}, 120_000);
 
+	it("does not count a salt published on chain as masking the value it salts", async () => {
+		const r = await run("public_salt");
+		const f = findings(r, "register", "witness:secret_pin");
+		expect(f.some((x) => x.kind === "MASKED")).toBe(false);
+		expect(f.find((x) => x.attack === "A2")).toMatchObject({ kind: "RECOVERABLE", failure: true });
+	}, 120_000);
+
 	it("finds a leak inside a narrow window above a stored value", async () => {
 		const r = await run("setup_window");
 		const fs = findings(r, "window", "witness:score");

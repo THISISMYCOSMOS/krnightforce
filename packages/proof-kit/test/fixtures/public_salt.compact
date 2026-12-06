@@ -1,0 +1,17 @@
+pragma language_version >= 0.22;
+
+import CompactStandardLibrary;
+
+// A salted commitment whose salt is also published: anyone can read the salt
+// and enumerate the low-entropy PIN, so the salt does not mask it.
+export ledger pin_commit: Bytes<32>;
+export ledger salt_pub: Bytes<32>;
+
+witness secret_pin(): Uint<16>;
+witness pin_salt(): Bytes<32>;
+
+export circuit register(): [] {
+  const s = pin_salt();
+  pin_commit = persistentCommit<Uint<16>>(secret_pin(), s);
+  salt_pub = disclose(s);
+}

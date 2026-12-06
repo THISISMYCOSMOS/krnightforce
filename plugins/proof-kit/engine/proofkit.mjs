@@ -1943,6 +1943,11 @@ function containsEncoding(o, key2, enc) {
   const target = key2 === "result" ? o.result : key2 === "shape" ? null : o.ops[Number(key2.slice(3))];
   return leafStrings(target).some((s) => s === enc || s === `${enc}n`);
 }
+function copiedOnChain(h, v, o) {
+  const enc = transcriptEncoding(h.leaf, v);
+  if (enc === null || enc.length < 2) return false;
+  return o.ops.some((_, i) => containsEncoding(o, `op ${i}`, enc));
+}
 async function attack(c, options = {}) {
   const opts = {
     budget: options.budget ?? 12e3,
@@ -2104,7 +2109,10 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
   for (const h of hidden) {
     if (h.entropy !== "secret") continue;
     const alt = altSecret(h.leaf, leafValue(base, h), rnd);
-    maskRuns.set(h.id, await observe(withLeaf(base, h, alt)));
+    const mo = await observe(withLeaf(base, h, alt));
+    if (mo.ok && copiedOnChain(h, leafValue(base, h), baseObs) && copiedOnChain(h, alt, mo))
+      continue;
+    maskRuns.set(h.id, mo);
   }
   const inputs = [];
   for (const h of hidden) {

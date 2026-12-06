@@ -328,6 +328,13 @@ function containsEncoding(o: Observation, key: string, enc: string): boolean {
 	return leafStrings(target).some((s) => s === enc || s === `${enc}n`);
 }
 
+/** Whether a leaf's value appears verbatim in an on-chain place of an observation. */
+function copiedOnChain(h: HiddenLeaf, v: Value, o: Observation): boolean {
+	const enc = transcriptEncoding(h.leaf, v);
+	if (enc === null || enc.length < 2) return false;
+	return o.ops.some((_, i) => containsEncoding(o, `op ${i}`, enc));
+}
+
 export async function attack(c: Compiled, options: AttackOptions = {}): Promise<Report> {
 	const opts: Opts = {
 		budget: options.budget ?? 12000,
@@ -526,7 +533,12 @@ async function attackUnit(
 		// Masking is judged with the setup calls fixed when they can stay fixed: a secret
 		// that only moves the state they build must not count as hiding another input. A
 		// secret the setup must follow (a member key) still masks what it is hashed with.
-		maskRuns.set(h.id, await observe(withLeaf(base, h, alt)));
+		const mo = await observe(withLeaf(base, h, alt));
+		// A secret copied onto the chain is known to every observer, so it masks nothing:
+		// the inputs hashed with it stay open to recovery with it held at its base value.
+		if (mo.ok && copiedOnChain(h, leafValue(base, h), baseObs) && copiedOnChain(h, alt, mo))
+			continue;
+		maskRuns.set(h.id, mo);
 	}
 
 	const inputs: InputReport[] = [];
