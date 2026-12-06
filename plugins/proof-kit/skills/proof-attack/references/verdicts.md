@@ -30,14 +30,14 @@ Verdicts rest only on runs that happened:
 A failure is leakage outside the leakage description (`docs/design-guide.md`, chapter 5). Each finding also carries:
 
 - `derived`: `"hash"` when every differing value was an output of the runtime's hash or commitment functions in that run (the engine logs `persistentHash`, `persistentCommit`, `transientHash`, `transientCommit` while it runs), otherwise `"direct"`.
-- `disclosure`: why a failure kind is not a failure — `"declared"` (no spec; the code disclosed it directly) or `"spec"` (`mayReveal` allows it) — or `null`.
+- `disclosure`: why a failure kind is not a failure — `"declared"` (no spec; the code disclosed it directly) or `"spec"` (`mayReveal` allows it) — or `null`. A `"spec"` finding with `derived: "hash"` keeps the mark but is still a failure, printed as "allowed by spec, but recovered from a hash".
 
 | Situation | With `privacy-spec.json` | Without it |
 | --- | --- | --- |
 | Value, fact or path revealed directly (`derived: "direct"`) | Fails unless `mayReveal` covers it | `disclosure: "declared"`, not a failure |
-| Value recovered through a hash or commitment (`derived: "hash"`) | Fails unless `mayReveal` covers it | Fails (the compiler trusted it to hide) |
+| Value recovered through a hash or commitment (`derived: "hash"`) | Fails, even when `mayReveal` covers it | Fails (the compiler trusted it to hide) |
 | Masked by a secret, or a tag | Pass | Pass |
-| Linked actions listed in `unlinkable` | Fails (A3, planned) | — |
+| Linked actions listed in `unlinkable` | Not checked (A3, planned); counted in `summary.unchecked` | — |
 
 `mayReveal` coverage is by circuit + input: `kind: "value"` covers `EXPOSED` and `RECOVERABLE`, `"fact"` covers `PARTIAL`, `"path"` covers any failure at `where: "path"`. The `fact` text is for people; the engine does not evaluate it.
 

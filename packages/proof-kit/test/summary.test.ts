@@ -33,7 +33,7 @@ describe("summary: untestable inputs, untestable circuits, unchecked spec entrie
 		const text = formatText(r);
 		const line = text.split("\n").find((l) => l.includes("failure(s)"));
 		expect(line).toMatch(
-			/^2 failure\(s\); untestable: 3 input\(s\) in 1 circuit\(s\); 0 spec entry\(ies\) not checkable by this engine; 1 input\(s\) tested; \d+ runs in \d+ ms$/,
+			/^2 failure\(s\); untestable: 3 input\(s\), 1 whole circuit\(s\); 0 spec entry\(ies\) not checkable by this engine; 1 input\(s\) tested; \d+ runs in \d+ ms$/,
 		);
 		expect(text).toContain(
 			"Pass means: not reproduced by this attack list. It does not mean safe.",

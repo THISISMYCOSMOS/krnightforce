@@ -178,7 +178,6 @@ export interface VerifierCheck {
 	circuits: string[];
 }
 
-/** Verifier checks from the findings only (execution results), never from the source. */
 /**
  * A circuit that was not really attacked: the whole unit is untestable (for example its base
  * run failed), or it has inputs and every one of them is untestable. A circuit with no inputs
@@ -207,6 +206,7 @@ export function uncheckedSpecEntries(spec: LoadedSpec | null): string[] {
 	];
 }
 
+/** Verifier checks from the findings only (execution results), never from the source. */
 export function verifierChecks(units: UnitReport[], spec: LoadedSpec | null): VerifierCheck[] {
 	const out: VerifierCheck[] = [];
 	for (const h of spec?.spec.hidden ?? []) {

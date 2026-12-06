@@ -30,6 +30,7 @@ Midnight Proof Kit은 Compact 계약을 로컬에서 실제로 실행해 확인�
 | 사용자가 말하지 않은 정보도 샌다: 기록 수, 진행 상태, 배포 단위 | 정보 목록에서 따로 묻습니다 |
 | "한 번만"의 단위를 정한다 | nullifier에 그 단위(회차, 기간)를 넣는 패턴을 안내합니다 |
 | 비밀 witness는 한 호출에서 한 번만 읽는다 | 공격 T2가 실행으로 확인합니다 |
+| Merkle 경로는 호출자 자신의 비밀에 묶는다 | 공격 T4가 실행으로 확인합니다 |
 | 결과를 받아 커밋만 하지 말고, 회로 안에서 다시 계산한다 | 설계 패턴으로 안내합니다 |
 | 정직한 값으로만 돌린 시험은 악의적인 입력을 못 잡는다 | 엔진은 입력을 바꿔 가며 실행합니다 |
 | "통과"는 어느 단계의 통과인지 밝힌다 | 엔진은 컴파일된 회로의 실행 단계이고, 증명 서버·체인·지갑 단계는 아니라고 밝힙니다 |
@@ -59,6 +60,7 @@ flowchart LR
 | A2 역산 | 숨긴 입력에 묶인 공개 값이 있으면 후보를 대입해 원래 값을 되찾습니다. 범위가 작으면 전부, 크면 예산(기본 12,000개)까지 대입하고, 키·소금처럼 경우의 수가 큰 값은 시도하지 않습니다 | 동작 |
 | A5 경로 | 숨긴 입력에 따라 건드리는 장부 칸이나 연산 순서가 달라지는지 봅니다 | 동작 |
 | T2 분할 witness | 한 호출에서 같은 witness를 같은 인자로 여러 번 읽는 회로에, 읽을 때마다 다른 값을 줘도 통과하는지 봅니다(`UNBOUND`, 기준 10) | 동작 |
+| T4 남의 Merkle 경로 | 회원 증명 회로에 다른 회원의 Merkle 경로를 넣어도 통과하는지 봅니다. 경로가 호출자 자신의 비밀에 묶여 있지 않으면 실패입니다(`UNBOUND`, 기준 10) | 동작 |
 | A3 연결 | 같은 사용자의 두 행동이 공개 값으로 이어지는지 봅니다 | 계획 |
 | A4 차분·집계, A6 재조합 | 집계 전후 비교, 공개 항목의 조합으로 사람을 특정합니다 | 계획 |
 
@@ -67,10 +69,11 @@ flowchart LR
 ### 판정 규칙
 
 **실패의 기준.** 누출 설명(`privacy-spec.json`)에 없는 것이 체인에 드러나면 실패입니다.
+- 누출 설명이 있어도, 해시나 커밋을 거쳐 되찾은 값은 허용과 상관없이 실패입니다. 보고서에는 "allowed by spec, but recovered from a hash"로 나옵니다. 그대로 공개된 값은 허용되면 표시만 합니다.
 - 누출 설명이 없을 때: 직접 `disclose()`한 것은 "선언된 공개"로 봅니다. 해시나 커밋을 거쳐 풀리는 것만 실패입니다. 컴파일러가 숨겨진다고 믿고 통과시킨 경우이기 때문입니다.
 - 엔진은 실행 중 해시·커밋 함수의 출력을 기록합니다. 이 기록으로 달라진 공개 값이 해시·커밋을 거쳐 나온 것인지 구분합니다.
 
-**T2 실패.** T2 실패는 누출 설명으로 허용할 수 없습니다.
+**T2·T4 실패.** T2와 T4 실패는 누출 설명으로 허용할 수 없습니다.
 
 **검증자에게만.** 누출 설명의 숨김 항목에 `shareWith`(그 값을 받는 쪽)를 적을 수 있습니다.
 - 그 쪽은 장부 밖에서 opening(값 + nonce)을 받아, 체인의 커밋과 대조해 값을 확인합니다.
@@ -113,7 +116,7 @@ node packages/proof-kit/dist/cli.js bench --corpus <컴파일된 계약 폴더> 
 
 **런타임.** 엔진은 계약 프로젝트의 `@midnight-ntwrk/compact-runtime`을 먼저 쓰고, 없으면 엔진에 든 사본을 씁니다. 버전을 맞추려면 계약 프로젝트에 설치해 두기를 권합니다.
 
-**종료 코드.** `attack`은 실패가 없고 모든 입력을 시험했으면 0, 실패가 있으면 1, 사용법·불러오기 오류면 2, 실패는 없지만 시험 못 한 입력이 있으면 3입니다. 시험 못 한 입력은 확인하지 않은 것이므로 통과로 세지 않습니다. `map`은 그림을 만들면 0입니다(실패가 있어도). 따로 `--help`는 없고, 잘못 부르면 사용법을 출력합니다.
+**종료 코드.** `attack`은 실패가 없고 모든 입력을 시험했으면 0, 실패가 있으면 1, 사용법·불러오기 오류면 2, 실패는 없지만 시험 못 한 입력이나 회로가 있으면 3입니다. 시험 못 한 것은 확인하지 않은 것이므로 통과로 세지 않습니다. 요약 줄은 실패 수 바로 옆에 시험 못 한 입력 수, 통째로 시험 못 한 회로 수, 이 엔진이 확인하지 못하는 누출 설명 항목 수(`unlinkable`, `acceptedLeakage`, `vouchedBy`)를 함께 적습니다. 해시 기록을 켜지 못하면(컴파일된 런타임 import 줄을 못 알아보면) 해시에 기대는 입력은 "hash logging unavailable"로 시험 못 함이 됩니다. `map`은 그림을 만들면 0입니다(실패가 있어도). 따로 `--help`는 없고, 잘못 부르면 사용법을 출력합니다.
 
 **Stop 훅.** 플러그인의 Stop 훅(`plugins/proof-kit/scripts/hooks/stop-gate.sh`)은 git에서 바뀌었거나 새로 생긴 `.compact` 파일을 컴파일해 공격합니다. 실패가 있거나, 시험 못 한 입력이 있거나, 컴파일이 안 되면 Claude가 멈추지 못하게 막고 파일별 개수를 알려 줍니다. 같은 내용의 파일은 한 번만 검사하므로(`.proofkit-cache/stop-gate/checked`) 같은 결과로 두 번 막지 않고, 다시 멈추려는 시도도 막지 않습니다. 프로젝트에 엔진(`node_modules/.bin/proofkit`)이 없거나 Windows 기본 셸이면 아무것도 하지 않습니다.
 
@@ -164,6 +167,7 @@ Midnight Proof Kit is a Claude Code plugin and TypeScript test engine that runs 
   - A2 recovery
   - A5 path
   - T2 split witness: a witness read more than once with the same arguments in one call still passes when the reads get different values.
+  - T4 foreign Merkle path: a membership circuit still passes when given another member's Merkle path.
 - Planned: A3 linking, A4 differencing, A6 recombination.
 - Other assurance attacks are out of scope (midnight-expert covers them).
 
