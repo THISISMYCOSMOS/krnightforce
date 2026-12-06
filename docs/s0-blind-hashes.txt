@@ -1,0 +1,18 @@
+# S0 blind set hashes, recorded 2026-12-03T15:58Z before any measurement. Contents not opened by the engine author.
+a1ba5a2f3faea93169af228008c4df81863b207098889fb56806be39a764fc1b *s0-blind/README.md
+5d179680daa3949b52c6a3f0032fb24fb93534501935ea3e5c7d0164fb740751 *s0-blind/cold-chain/HOLES.md
+47f6cfac17e853561ae30d9dc6b01b9581fea675cbc2cb3fc6e53819abdbec06 *s0-blind/cold-chain/fixed/shipment.compact
+50e12b87317fb431c2c564d77cfc73b049e65a99d53d3885d5bb684eb7c0c379 *s0-blind/cold-chain/holed/shipment.compact
+e4094428967ccfa22606fc056dfdc4b04db310e18b65706ebfbde21b17c8262e *s0-blind/cold-chain/privacy-spec.json
+88e7e55489d235d7c1923ed7b8efcf7531bfd2c5ee54eac23774eabccd30881f *s0-blind/event-presale/HOLES.md
+f98b171a3ccada21d85c2a9ab45d22e1dd2460684c5ede86296d70697948721d *s0-blind/event-presale/fixed/presale.compact
+9ba93f71dfbde459d96a3a242c328bc38b7fe3a5f53477fb7642bedd64eea0ec *s0-blind/event-presale/holed/presale.compact
+3644d7c21ff1288249a3976ae76e843d186bf13b2e3e035665807c0450be6efd *s0-blind/event-presale/privacy-spec.json
+b0fd7b6a4386c212a933305f4a85a443e0fc227b5d8eabc3fa404a1bdbc6161e *s0-blind/ride-pickup/HOLES.md
+72673465e30a481e19604d5e4533727b77f1b7fc7c9941f936372c3dda456e5e *s0-blind/ride-pickup/fixed/ride.compact
+94968fb8d7aa1021f8d421668f15a06a56757df1288c2dd04ee940035fb83b23 *s0-blind/ride-pickup/holed/ride.compact
+e1322befdbddac345e78fc429fbf479821bbb48a67c51d502439fe67fd6901d4 *s0-blind/ride-pickup/privacy-spec.json
+6fb0015125f69886c089a721c442c8fb29f934ee8ad73c6a0583609bfc1a6f54 *s0-blind/rps-duel/HOLES.md
+61ac6b9204754140429192e12af4033ee42c302a4443cd7d88f84eb9f0ff0156 *s0-blind/rps-duel/fixed/duel.compact
+84ae729b0b4a7fb5bb4c836e508e8998fe64895ef075c8e1e662d6dee7d72049 *s0-blind/rps-duel/holed/duel.compact
+ed6280e019dd4e711e16b4b58fe79676ca7a4e09d9f4e8263b7fe1fe692f34f8 *s0-blind/rps-duel/privacy-spec.json

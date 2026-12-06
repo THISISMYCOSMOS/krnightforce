@@ -1,0 +1,32 @@
+pragma language_version 0.28;
+
+import CompactStandardLibrary;
+
+// The credential's holder field must equal the holder's public key, computed by a
+// circuit the contract does not export; the issuer records the credential first.
+export struct Cred {
+  holder: Bytes<32>,
+  age: Uint<8>
+}
+
+export ledger creds: Set<Bytes<32>>;
+export ledger proofs: Counter;
+
+witness holderKey(): Bytes<32>;
+witness cred(): Cred;
+witness salt(): Bytes<32>;
+
+circuit pk(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "field:pk:"), sk]);
+}
+
+export circuit issue(holder: Bytes<32>, age: Uint<8>, s: Bytes<32>): [] {
+  creds.insert(disclose(persistentCommit<Cred>(Cred { holder: holder, age: age }, s)));
+}
+
+export circuit prove(): [] {
+  const c = cred();
+  assert(c.holder == pk(holderKey()), "not owner");
+  assert(creds.member(disclose(persistentCommit<Cred>(c, salt()))), "not issued");
+  proofs.increment(1);
+}

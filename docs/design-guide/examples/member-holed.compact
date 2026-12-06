@@ -1,0 +1,48 @@
+pragma language_version >= 0.22;
+
+import CompactStandardLibrary;
+
+// Pitfall: the path proves that SOME leaf is in the tree, not that it is the caller's.
+// act() never compares path.leaf with the leaf computed from the caller's secret, so a
+// non-member can submit a registered member's path (leaves are public on the ledger)
+// with any secret. Each new secret also gives a new nullifier, so "once per member"
+// does not hold either.
+export ledger adminKey: Bytes<32>;
+export ledger members: MerkleTree<10, Bytes<32>>;
+export ledger used: Set<Bytes<32>>;
+export ledger actions: Counter;
+
+witness adminSecret(): Bytes<32>;
+witness memberSecret(): Bytes<32>;
+witness memberPath(leaf: Bytes<32>): MerkleTreePath<10, Bytes<32>>;
+
+export pure circuit keyOf(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "club:admin:"), sk]);
+}
+
+export pure circuit leafOf(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "club:member:"), sk]);
+}
+
+circuit nullifierOf(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "club:act:"), sk]);
+}
+
+constructor(admin: Bytes<32>) {
+  adminKey = disclose(admin);
+}
+
+export circuit enroll(leaf: Bytes<32>): [] {
+  assert(keyOf(adminSecret()) == adminKey, "not the admin");
+  members.insert(disclose(leaf));
+}
+
+export circuit act(): [] {
+  const sk = memberSecret();
+  const path = memberPath(leafOf(sk));
+  assert(members.checkRoot(disclose(merkleTreePathRoot<10, Bytes<32>>(path))), "not a member");
+  const n = nullifierOf(sk);
+  assert(!used.member(disclose(n)), "already acted");
+  used.insert(disclose(n));
+  actions.increment(1);
+}

@@ -1,0 +1,19 @@
+pragma language_version 0.28;
+
+import CompactStandardLibrary;
+
+// The reveal needs an amount of at least 1000, and the bid committed to the same amount.
+export ledger bids: Set<Bytes<32>>;
+export ledger top: Uint<64>;
+
+witness salt(): Bytes<32>;
+
+export circuit bid(amount: Uint<64>): [] {
+  bids.insert(disclose(persistentCommit<Uint<64>>(amount, salt())));
+}
+
+export circuit reveal(amount: Uint<64>): [] {
+  assert(amount >= 1000, "below reserve");
+  assert(bids.member(disclose(persistentCommit<Uint<64>>(amount, salt()))), "no bid");
+  top = disclose(amount);
+}

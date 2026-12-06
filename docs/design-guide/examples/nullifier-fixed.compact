@@ -1,0 +1,22 @@
+pragma language_version >= 0.22;
+
+import CompactStandardLibrary;
+
+// Scoped nullifier: one action per member per poll. The nullifier mixes in the
+// poll id, so the same member's nullifiers in two polls look unrelated.
+// Pitfall it avoids: hashing only the secret gives the same tag in every poll,
+// which links all of one member's actions.
+// Membership is left out to keep the example small: on its own, anyone can make up
+// a secret and act. Pair it with a membership proof (Merkle tree) in real use.
+// The poll id comes from the caller here; in real use compare it with the ledger
+// (a registered poll set or an operator-set current round), or the caller can name
+// a new poll for each action.
+export ledger used: Set<Bytes<32>>;
+
+witness member_secret(): Bytes<32>;
+
+export circuit act(poll: Bytes<32>): [] {
+  const n = persistentHash<Vector<3, Bytes<32>>>([pad(32, "example:nullifier:v1"), disclose(poll), member_secret()]);
+  assert(!used.member(disclose(n)), "already acted in this poll");
+  used.insert(disclose(n));
+}

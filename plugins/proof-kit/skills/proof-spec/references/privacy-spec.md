@@ -1,0 +1,51 @@
+# privacy-spec.json
+
+The leakage description of one contract: what it may reveal. The attack engine reads it to know which inputs are hidden and their value ranges. Without it, the engine guesses from names and types, and counts every direct `disclose()` as a declared disclosure.
+
+```json
+{
+  "contract": "src/claims.compact",
+  "hidden": [
+    { "input": "witness:holder_age", "range": "0..120", "why": "personal data", "shareWith": "pharmacy" }
+  ],
+  "mayReveal": [
+    { "circuit": "check", "input": "arg:id", "kind": "value", "why": "public lookup key" },
+    { "circuit": "check", "input": "witness:holder_age", "kind": "fact", "fact": "holder_age >= 18", "why": "only adults are allowed" }
+  ],
+  "acceptedLeakage": [
+    "that check was called, and when"
+  ],
+  "unlinkable": [
+    { "actions": ["vote", "vote"], "why": "same member in two polls" }
+  ],
+  "vouchedBy": [
+    { "input": "witness:holder_age", "by": "issuer", "how": "issuer-only issueCredential" }
+  ]
+}
+```
+
+- `story` (optional, not read by the engine): the plan from skill step 1, for a role-by-step view of the results. `actors`: the roles. `labels`: a short name per input in the user's language. `steps[]`: `actor`, `does` (the step in the user's words, a noun phrase, conditions after a comma), `circuit`, `keeps` (what the step leaves on the ledger, with the field name in parentheses), in the order they happen. Every circuit in `circuit-design.md` appears in one step. `steps[].type` (optional): the sentence type from the plan check (`design-tips.md` Part D1), one of `own-fact`, `membership`, `once`, `total`, `compare`, `time`, `real-world`, `cancel`. `lifecycle` (optional): the five answers of Part D2 in the user's words, keys `ends`, `leaves`, `loses`, `changes`, `rush`; an answer the user did not give is written with "(assumed)" or as `"not handled"`.
+  ```json
+  "story": {
+    "actors": ["발급자", "회원"],
+    "labels": { "witness:birth_year": "생년", "witness:pass_secret": "패스 비밀" },
+    "steps": [
+      { "actor": "발급자", "does": "회원 패스 발급", "circuit": "issue", "keeps": "패스 커밋 (passes)" },
+      { "actor": "회원", "does": "시즌 입장, 2006년 이전 출생 증명, 시즌당 1회", "circuit": "redeem", "keeps": "시즌 사용 태그 (used)", "type": "once" }
+    ],
+    "lifecycle": { "ends": "시즌 종료, 운영자 공개 값", "leaves": "not handled", "loses": "재발급 없음 (assumed)", "changes": "운영자 키 고정", "rush": "입장 시각 집중" }
+  }
+  ```
+- `input`: `witness:<name>` or `arg:<name>`; struct fields as `witness:<name>.<field>`.
+- `range`: `lo..hi` for numbers, or `Boolean`. Used by the recovery attack.
+- `mayReveal.kind`: `value` (the value itself), `fact` (only the condition in `fact`), or `path` (which ledger cell or branch the input selects, A5).
+- `acceptedLeakage`: unavoidable leakage the user accepts, in words (that an action happened, its time, group size). Not checked by the engine; it is part of the description the user agrees to.
+- `unlinkable`: pairs of actions that must not be linkable (checked by A3, planned).
+- `vouchedBy`: who vouches for each input (guide chapter 3). Not checked by the engine.
+- `hidden[].shareWith`: the one party that may see the value ("verifier only"). On the public ledger the value stays hidden and every failure rule applies unchanged; that party gets the opening (value + nonce) off chain and checks it against an on-chain commitment. The engine checks, from its findings, that some circuit puts a nonce-masked or hashed value of the input on chain (`verifierChecks`: `ok` or `missing`). `missing` means the verifier has nothing to check the opening against. It is not a privacy failure and does not change the exit code; it is counted in `summary.verifierMissing`.
+- A finding on a hidden input fails unless `mayReveal` covers it for that circuit.
+- Pass it with `node "${CLAUDE_PLUGIN_ROOT}/engine/proofkit.mjs" attack <dir> --spec <file>`, or put it next to the contract source.
+- `range` is inclusive.
+- **Range and the engine budget.** The recovery attack tries up to 12000 candidates per input by default. A range wider than that (a full date as `yyyymmdd`, an amount in won) is not searched completely. Choose the unit the app needs (birth year, not birth date; amount bands, not exact amounts) and write that unit's range; if the value must stay wide, say in `acceptedLeakage` or to the user that recovery was not fully tried.
+- **Which witnesses to list.** Every witness, including nonces, secrets and Merkle paths, goes under `hidden`; only values with a meaningful small domain get a `range`. A witness revealed as a `fact` or `path` is listed under `hidden` and under `mayReveal`.
+- **Unlinkability that is not a pair of actions** (a voter and their choice) cannot be written in `unlinkable`. Write it as: the choice under `hidden` (or `mayReveal` kind `path` if the design reveals it on purpose), and the remaining link (call times in a small group) in `acceptedLeakage`.

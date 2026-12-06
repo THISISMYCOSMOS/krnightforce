@@ -1,0 +1,1528 @@
+// This file is part of krnightforce.
+// Copyright (C) krnightforce contributors
+// SPDX-License-Identifier: Apache-2.0
+// Licensed under the Apache License, Version 2.0 (the "License");
+// You may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//	https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { readFileSync } from "node:fs";
+import {
+	ArgRef,
+	type Assignment,
+	type CircuitSpec,
+	type Compiled,
+	type InputSpec,
+	type Observation,
+	type Runner,
+	type SetupCall,
+	type Trace,
+	normalize,
+} from "./harness.js";
+import { chooseSetup, unitSeed } from "./setup.js";
+import { type LoadedSpec, covers } from "./spec.js";
+import { typeToString } from "./types.js";
+import {
+	type Entropy,
+	type Leaf,
+	type Value,
+	altSecret,
+	baseLeafValue,
+	candidates,
+	entropyOf,
+	getLeaf,
+	leaves,
+	prng,
+	same,
+	samples,
+	setLeaf,
+	show,
+	transcriptEncoding,
+} from "./values.js";
+
+/**
+ * Verdict for one place where a hidden input changes what an observer sees.
+ * - EXPOSED: the value is copied there verbatim.
+ * - RECOVERABLE: trying candidate values reproduces the observation, so the value can be recovered.
+ * - PARTIAL: different values collide, so a property of the value leaks (e.g. `x > 100`).
+ * - TAG: a deterministic, non-recoverable function of a high-entropy value. Not a failure here,
+ *   but it is the same every time the value is reused, so it can link actions (A3).
+ * - MASKED: the difference also depends on another secret input (a salt or key), so it hides the value.
+ */
+/**
+ * UNBOUND: an input the call does not tie to what it should. T2: one witness read several
+ * times in a call accepts different values per read. T4: a Merkle path witness accepts the
+ * path of another enrolled leaf than the one the call asked for.
+ */
+export type Kind = "EXPOSED" | "RECOVERABLE" | "PARTIAL" | "TAG" | "MASKED" | "UNBOUND";
+/** ledger: constructor state. value/path: circuit transcript. result: return value (not on chain). */
+export type Where = "ledger" | "value" | "path" | "result";
+
+export const FAILURE_KINDS: Kind[] = ["EXPOSED", "RECOVERABLE", "PARTIAL"];
+
+export interface Finding {
+	kind: Kind;
+	where: Where;
+	/** "op 3" (transcript op index), "cell 1" (ledger field index), "shape" or "result". */
+	location: string;
+	attack: "A1" | "A2" | "A5" | "T2" | "T4";
+	/** Only on-chain findings can fail. Return values go to the caller, not the chain. */
+	onChain: boolean;
+	failure: boolean;
+	detail: string;
+	evidence: Record<string, unknown>;
+	/**
+	 * How the differing value was produced: "hash" when every differing value was an
+	 * output of the runtime's hash or commitment functions in that run, "direct" otherwise.
+	 */
+	derived: "hash" | "direct" | null;
+	/**
+	 * Why a finding of a failure kind is not a failure: "declared" (no spec, and the code
+	 * disclosed it directly), "spec" (the leakage description allows it). Null otherwise.
+	 */
+	disclosure: "declared" | "spec" | null;
+	/** Design criteria (plugins/proof-kit/skills/proof-spec/references/criteria.md) a failure breaks. Empty when not a failure. */
+	criteria: number[];
+	/** The recorded runs behind a failure, for `proofkit export`. Only with `AttackOptions.replay`. */
+	replay?: Replay;
+}
+
+/**
+ * What an exported test replays and checks for one failure (see export.ts). The test fails
+ * while the hole is there and passes once the contract is fixed.
+ * - rejects: run 0 (the base run) must succeed and run 1 (the attack) must be rejected.
+ * - notContains: run 0 must not hold `encoding` (the hidden value) at `key`.
+ * - differs: runs 0 and 1 must differ at `key` ("shape" or "op n"; ledger cells for the
+ *   constructor). Used for a collision (two values, one observation) and for a recovery
+ *   (the victim's run, and the attacker's run with the same guess and every other secret
+ *   changed: if they match, the attacker can recompute the observation from guesses).
+ */
+export interface Replay {
+	check:
+		| { kind: "rejects" }
+		| { kind: "notContains"; key: string; encoding: string }
+		| { kind: "differs"; key: string };
+	runs: { label: string; trace: Trace }[];
+	/** Set when the runs could not be recorded as the engine saw them: the failure is not exportable. */
+	unavailable?: string;
+}
+
+/** Assignments behind a failing finding, recorded after the unit when replays are asked for. */
+interface Plan {
+	check: Replay["check"];
+	runs: { label: string; a: Assignment; mode?: "vary" | "fixed" | "follow" }[];
+}
+const plans = new WeakMap<Finding, Plan>();
+
+/** Map a failing finding to the design criteria it breaks. */
+export function criteriaFor(f: Pick<Finding, "kind" | "where" | "failure">): number[] {
+	if (!f.failure) return [];
+	if (f.kind === "UNBOUND") return [10];
+	if (f.where === "path") return [7, 2];
+	if (f.kind === "RECOVERABLE") return [4, 5];
+	if (f.kind === "EXPOSED") return [1, 2];
+	if (f.kind === "PARTIAL") return [6, 2];
+	return [];
+}
+
+export interface InputReport {
+	input: string;
+	type: string;
+	entropy: Entropy;
+	status: "tested" | "untestable";
+	reason?: string;
+	samples: number;
+	findings: Finding[];
+}
+
+export interface UnitReport {
+	/** Circuit name, or "<constructor>". */
+	circuit: string;
+	status: "tested" | "untestable";
+	reason?: string;
+	inputs: InputReport[];
+	runs: number;
+	ms: number;
+}
+
+export interface Report {
+	tool: "proof-kit";
+	version: string;
+	contract: string;
+	source: string | null;
+	compilerVersion: string;
+	runtimeVersion: string;
+	options: { budget: number; seed: number; circuits: string[] };
+	/** The leakage description used, or null (zero-config rule). */
+	spec: string | null;
+	/** How the engine reached a state where calls run (zero-config setup search). */
+	setup: {
+		constructor: string;
+		prefixes: Record<string, string[]>;
+		/** Block times the setup search chose, by circuit, e.g. "bid at 1, reveal at 2". */
+		times: Record<string, string>;
+		witnesses: string[];
+		/** Base arguments the setup search chose for a circuit, shown as values. */
+		args: Record<string, string>;
+		/** Runs the setup search made before the attack. */
+		searchRuns: number;
+	};
+	units: UnitReport[];
+	pureCircuits: string[];
+	/**
+	 * One per hidden input with `shareWith` in the leakage description: "ok" when some
+	 * circuit puts a nonce-masked or hashed value of the input on chain (a MASKED or TAG
+	 * finding), so the named party can check the opening it gets off chain; "missing"
+	 * otherwise. Not privacy failures; counted in `summary.verifierMissing`.
+	 */
+	verifierChecks: VerifierCheck[];
+	/** Names of the unchecked leakage-description entries, e.g. "unlinkable: vote, vote". Empty without a spec. */
+	uncheckedSpec: string[];
+	summary: {
+		failures: number;
+		tested: number;
+		/** Inputs the engine could not test (circuits that failed as a whole are not counted here). */
+		untestable: number;
+		/** Circuits not really attacked: see `untestableCircuit`. */
+		untestableCircuits: number;
+		/** Entries of the leakage description that no attack in this engine evaluates. */
+		unchecked: number;
+		verifierMissing: number;
+		runs: number;
+		ms: number;
+	};
+}
+
+export interface VerifierCheck {
+	input: string;
+	shareWith: string;
+	status: "ok" | "missing";
+	/** Circuits where a commitment or hash of the input lands on chain. */
+	circuits: string[];
+}
+
+/**
+ * A circuit that was not really attacked: the whole unit is untestable (for example its base
+ * run failed), or it has inputs and every one of them is untestable. A circuit with no inputs
+ * that ran is tested, not untestable.
+ */
+export function untestableCircuit(u: UnitReport): boolean {
+	return (
+		u.status === "untestable" ||
+		(u.inputs.length > 0 && u.inputs.every((i) => i.status === "untestable"))
+	);
+}
+
+/**
+ * Entries of the leakage description that no attack here evaluates (only `hidden`, `mayReveal`
+ * and `hidden[].shareWith` are read; see spec.ts). `acceptedLeakage` and `vouchedBy` are
+ * descriptions only, and `unlinkable` needs the linking attack A3, which is not implemented.
+ * One name per entry. No spec gives an empty list.
+ */
+export function uncheckedSpecEntries(spec: LoadedSpec | null): string[] {
+	if (!spec) return [];
+	const s = spec.spec;
+	return [
+		...(s.unlinkable ?? []).map((u) => `unlinkable: ${u.actions.join(", ")}`),
+		...(s.acceptedLeakage ?? []).map((a) => `acceptedLeakage: ${a}`),
+		...(s.vouchedBy ?? []).map((v) => `vouchedBy: ${v.input}`),
+	];
+}
+
+/** Verifier checks from the findings only (execution results), never from the source. */
+export function verifierChecks(units: UnitReport[], spec: LoadedSpec | null): VerifierCheck[] {
+	const out: VerifierCheck[] = [];
+	for (const h of spec?.spec.hidden ?? []) {
+		if (!h.shareWith) continue;
+		const circuits: string[] = [];
+		for (const u of units) {
+			const hit = u.inputs.some(
+				(i) =>
+					(i.input === h.input || i.input.startsWith(`${h.input}.`)) &&
+					i.findings.some((f) => f.onChain && (f.kind === "MASKED" || f.kind === "TAG")),
+			);
+			if (hit) circuits.push(u.circuit);
+		}
+		out.push({
+			input: h.input,
+			shareWith: h.shareWith,
+			status: circuits.length > 0 ? "ok" : "missing",
+			circuits,
+		});
+	}
+	return out;
+}
+
+export interface AttackOptions {
+	/** Max candidates tried per input in the recovery attack (A2). */
+	budget?: number;
+	/** Seed for sampled values. Same seed, same report. */
+	seed?: number;
+	/** Only these circuits (and the constructor if "<constructor>" is listed). */
+	circuits?: string[];
+	/** Leakage description. Without it, direct disclosures count as declared. */
+	spec?: LoadedSpec | null;
+	/**
+	 * Hard cap on runs per unit (setup calls, probes and retries included). Default:
+	 * budget + 2000. Runs past it never happen and are reported as "run cap reached".
+	 */
+	runCap?: number;
+	/** Record the runs behind each failure (`Finding.replay`) for `proofkit export`. */
+	replay?: boolean;
+}
+
+type Opts = {
+	budget: number;
+	seed: number;
+	circuits: string[];
+	spec: LoadedSpec | null;
+	runCap: number;
+	replay: boolean;
+};
+
+export const VERSION = "0.0.1";
+const CTOR = "<constructor>";
+
+interface HiddenLeaf {
+	id: string;
+	spec: InputSpec;
+	/** Index in the circuit's argument list for args. */
+	argIndex: number;
+	leaf: Leaf;
+	label: string;
+	entropy: Entropy;
+}
+
+/** Numeric literals in the source, used as boundary values (e.g. 100 in `x > 100`). */
+function sourceConstants(file: string | null): bigint[] {
+	if (!file) return [];
+	try {
+		const text = readFileSync(file, "utf8").replace(/\/\/.*$/gm, "");
+		const nums = new Set<bigint>();
+		for (const m of text.matchAll(/(?<![\w.<])(\d{1,20})(?![\w.])/g)) {
+			const n = BigInt(m[1]);
+			if (n > 3n) nums.add(n);
+		}
+		return [...nums].slice(0, 32);
+	} catch {
+		return [];
+	}
+}
+
+function withLeaf(a: Assignment, h: HiddenLeaf, v: Value): Assignment {
+	if (h.spec.source === "witness") {
+		return {
+			witnesses: {
+				...a.witnesses,
+				[h.spec.name]: setLeaf(a.witnesses[h.spec.name], h.leaf.path, v),
+			},
+			args: a.args,
+		};
+	}
+	const args = [...a.args];
+	args[h.argIndex] = setLeaf(args[h.argIndex], h.leaf.path, v);
+	return { witnesses: a.witnesses, args };
+}
+
+function leafValue(a: Assignment, h: HiddenLeaf): Value {
+	const root = h.spec.source === "witness" ? a.witnesses[h.spec.name] : a.args[h.argIndex];
+	return getLeaf(root, h.leaf.path);
+}
+
+/** One observable place: an op/cell index, the op-kind sequence, or the return value. */
+function keysOf(base: Observation): string[] {
+	return ["shape", ...base.ops.map((_, i) => `op ${i}`), "result"];
+}
+
+function valueAt(o: Observation, base: Observation, key: string): string {
+	if (key === "shape") return o.shape;
+	if (key === "result") return JSON.stringify(o.result);
+	if (o.shape !== base.shape) return `shape:${o.shape}`;
+	return JSON.stringify(o.ops[Number(key.slice(3))]);
+}
+
+function leafStrings(x: unknown, out: string[] = []): string[] {
+	if (typeof x === "string") out.push(x);
+	else if (Array.isArray(x)) for (const v of x) leafStrings(v, out);
+	else if (x && typeof x === "object") for (const v of Object.values(x)) leafStrings(v, out);
+	return out;
+}
+
+/** Hex strings inside an observed value, for the "copied verbatim" check. */
+function containsEncoding(o: Observation, key: string, enc: string): boolean {
+	const target = key === "result" ? o.result : key === "shape" ? null : o.ops[Number(key.slice(3))];
+	return leafStrings(target).some((s) => s === enc || s === `${enc}n`);
+}
+
+/** Whether a leaf's value appears verbatim in an on-chain place of an observation. */
+function copiedOnChain(h: HiddenLeaf, v: Value, o: Observation): boolean {
+	const enc = transcriptEncoding(h.leaf, v);
+	if (enc === null || enc.length < 2) return false;
+	return o.ops.some((_, i) => containsEncoding(o, `op ${i}`, enc));
+}
+
+export async function attack(c: Compiled, options: AttackOptions = {}): Promise<Report> {
+	const opts: Opts = {
+		budget: options.budget ?? 12000,
+		seed: options.seed ?? 1,
+		circuits: options.circuits ?? [],
+		spec: options.spec ?? null,
+		runCap: options.runCap ?? (options.budget ?? 12000) + 2000,
+		replay: options.replay ?? false,
+	};
+	const started = performance.now();
+	const setup = await chooseSetup(c, opts.seed, {
+		constants: sourceConstants(c.sourceFile),
+		ranges: opts.spec?.ranges,
+	});
+	const runner = setup.runner;
+	const constants = sourceConstants(c.sourceFile);
+	const units: UnitReport[] = [];
+
+	const wanted = (name: string) => opts.circuits.length === 0 || opts.circuits.includes(name);
+	if (wanted(CTOR)) units.push(await attackUnit(c, runner, null, constants, opts, []));
+	for (const circuit of c.circuits) {
+		if (wanted(circuit.name))
+			units.push(
+				await attackUnit(
+					c,
+					runner,
+					circuit,
+					constants,
+					opts,
+					setup.prefixes.get(circuit.name) ?? [],
+					setup.args.get(circuit.name),
+				),
+			);
+	}
+
+	let failures = 0;
+	let tested = 0;
+	let untestable = 0;
+	let untestableCircuits = 0;
+	for (const u of units) {
+		if (untestableCircuit(u)) untestableCircuits++;
+		for (const i of u.inputs) {
+			if (i.status === "tested") tested++;
+			else untestable++;
+			failures += i.findings.filter((f) => f.failure).length;
+		}
+	}
+	const checks = verifierChecks(units, opts.spec);
+	const uncheckedSpec = uncheckedSpecEntries(opts.spec);
+	return {
+		tool: "proof-kit",
+		version: VERSION,
+		contract: c.dir,
+		source: c.sourceFile,
+		compilerVersion: c.compilerVersion,
+		runtimeVersion: c.runtimeVersion,
+		options: { budget: opts.budget, seed: opts.seed, circuits: opts.circuits },
+		spec: opts.spec?.path ?? null,
+		setup: {
+			constructor: setup.constructor,
+			witnesses: [...setup.witnesses, ...setup.overrides],
+			searchRuns: setup.searchRuns,
+			args: Object.fromEntries(
+				[...setup.args].map(([k, v]) => [k, v.map((x) => show(x)).join(", ")]),
+			),
+			prefixes: Object.fromEntries(
+				[...setup.prefixes].map(([k, v]) => [k, v.map((x) => x.circuit)]),
+			),
+			times: setup.times,
+		},
+		units,
+		pureCircuits: c.pureCircuits,
+		verifierChecks: checks,
+		uncheckedSpec,
+		summary: {
+			failures,
+			tested,
+			untestable,
+			untestableCircuits,
+			unchecked: uncheckedSpec.length,
+			verifierMissing: checks.filter((x) => x.status === "missing").length,
+			runs: runner.runs,
+			ms: Math.round(performance.now() - started),
+		},
+	};
+}
+
+async function attackUnit(
+	c: Compiled,
+	runner: Runner,
+	circuit: CircuitSpec | null,
+	constants: bigint[],
+	opts: Opts,
+	prefix: SetupCall[],
+	argBase?: Value[],
+): Promise<UnitReport> {
+	const t0 = performance.now();
+	const runs0 = runner.runs;
+	const name = circuit?.name ?? CTOR;
+	const rnd = prng(unitSeed(opts.seed, name));
+
+	// Base assignment: realistic values for every witness and argument.
+	const base: Assignment = { witnesses: {}, args: [] };
+	for (const w of c.witnesses) base.witnesses[w.name] = runner.defaultWitness(w.name);
+	const hidden: HiddenLeaf[] = [];
+	if (circuit) {
+		circuit.args.forEach((spec, argIndex) => {
+			let v: Value = null;
+			const ls = leaves(spec.type);
+			for (const leaf of ls) {
+				const label = [spec.name, ...leaf.path].join(".");
+				const lv = baseLeafValue(leaf, spec.name, rnd);
+				v = leaf.path.length === 0 ? lv : setLeaf(v ?? skeleton(spec), leaf.path, lv);
+				hidden.push({
+					id: `arg:${label}`,
+					spec,
+					argIndex,
+					leaf,
+					label,
+					entropy: entropyOf(leaf, spec.name),
+				});
+			}
+			base.args.push(v);
+		});
+		// Arguments the setup search chose because the defaults did not run.
+		if (argBase) base.args = [...argBase];
+	}
+
+	// The setup calls stay as found by default: their arguments do not move with the
+	// input being varied, and ArgRefs resolve against the base assignment. Moving them
+	// could hide a leak (a stored threshold that follows the secret it is compared
+	// with). Only when that run fails, the setup calls follow: first arguments that
+	// passed the attacked call's base values (an id registered then looked up), then
+	// ArgRefs resolved against the varied assignment (a key derived from the secret).
+	// Such runs are marked `followed`; the finding's evidence counts them.
+	const hasRefs = prefix.some((p) => p.args.some((x) => x instanceof ArgRef));
+	// Modes: "fixed" keeps the setup calls as found; "follow" lets them move with the
+	// input in one run (an input that cannot vary otherwise); "vary" tries fixed first.
+	// Every run (setup calls, probes, retries) counts against a hard cap per unit.
+	const capRuns = opts.runCap;
+	const cap = runs0 + capRuns;
+	const observe = async (
+		a: Assignment,
+		mode: "vary" | "fixed" | "follow" = "vary",
+		force = false,
+	): Promise<Observation> => {
+		if (runner.runs >= cap && !force) return capped(capRuns);
+		if (!circuit) return runner.observeConstructor(a);
+		const linked = linkPrefix(prefix, base.args, a.args);
+		const follow = async () => {
+			const o = await runner.observeCall(circuit, a, linked, hasRefs ? undefined : base);
+			return o.ok ? { ...o, followed: true } : o;
+		};
+		if (mode === "follow") return follow();
+		const fixed = await runner.observeCall(circuit, a, prefix, base);
+		if (fixed.ok || mode !== "vary" || (linked === prefix && !hasRefs)) return fixed;
+		if (runner.runs >= cap && !force) return fixed;
+		const o = await follow();
+		return o.ok ? o : fixed;
+	};
+	const baseObs = await observe(base);
+	if (!baseObs.ok) {
+		return {
+			circuit: name,
+			status: "untestable",
+			reason: `base run failed: ${baseObs.error}`,
+			inputs: [],
+			runs: runner.runs - runs0,
+			ms: Math.round(performance.now() - t0),
+		};
+	}
+
+	// Witnesses this unit reads. A circuit is attacked on what it reads during the call;
+	// the constructor on what it reads while deploying.
+	const used = circuit ? baseObs.calledInCircuit : baseObs.calledInConstructor;
+	for (const w of c.witnesses) {
+		if (!used.has(w.name)) continue;
+		// A Merkle path looked up in the ledger is plumbing; the leaf it proves is the input.
+		if (c.ledgerPaths.includes(w.name)) continue;
+		for (const leaf of leaves(w.type)) {
+			const label = [w.name, ...leaf.path].join(".");
+			hidden.push({
+				id: `witness:${label}`,
+				spec: w,
+				argIndex: -1,
+				leaf,
+				label,
+				entropy: entropyOf(leaf, w.name),
+			});
+		}
+	}
+
+	// Secrets that can mask a difference: one alternative run per secret leaf.
+	const maskRuns = new Map<string, Observation>();
+	/** The other value each secret leaf took in its mask run (a recovery replay changes them all). */
+	const maskAlts = new Map<string, Value>();
+	for (const h of hidden) {
+		if (h.entropy !== "secret") continue;
+		const alt = altSecret(h.leaf, leafValue(base, h), rnd);
+		maskAlts.set(h.id, alt);
+		// Masking is judged with the setup calls fixed when they can stay fixed: a secret
+		// that only moves the state they build must not count as hiding another input. A
+		// secret the setup must follow (a member key) still masks what it is hashed with.
+		const mo = await observe(withLeaf(base, h, alt));
+		// A secret copied onto the chain is known to every observer, so it masks nothing:
+		// the inputs hashed with it stay open to recovery with it held at its base value.
+		if (mo.ok && copiedOnChain(h, leafValue(base, h), baseObs) && copiedOnChain(h, alt, mo))
+			continue;
+		maskRuns.set(h.id, mo);
+	}
+
+	const inputs: InputReport[] = [];
+	for (const h of hidden) {
+		// An input that can vary with the setup calls fixed is attacked that way only: a
+		// setup call that moved with it would write the varied value to the ledger and the
+		// attacked call would read it back (a false exposure), or hide a comparison with
+		// it. Only an input that cannot vary at all with them fixed (a key the setup must
+		// register, a salary the record must hold) lets them follow.
+		let fixable = prefix.length === 0;
+		const passed: Value[] = [];
+		if (!fixable) {
+			const b = leafValue(base, h);
+			const all = samples(h.leaf, h.label, b, constants, prng(unitSeed(opts.seed, h.id))).filter(
+				(v) => !same(v, b),
+			);
+			// Spread over the samples (low, high, middle...): a check like `s >= stored`
+			// rejects one side only.
+			const n = all.length;
+			const spread = [...new Set([0, n - 1, n >> 1, 1, n - 2, n >> 2])]
+				.filter((i) => i >= 0 && i < n)
+				.map((i) => all[i]);
+			// Plus the source constants +-1 and the spec range bounds: a narrow window around
+			// a stored threshold (`s >= stored && s <= stored + 10`) is reached through them.
+			const t = h.leaf.type;
+			const edges: Value[] = [];
+			if (t.kind === "uint" || t.kind === "field") {
+				const max = t.kind === "uint" ? t.max : null;
+				const range = opts.spec?.ranges.get(h.id);
+				// Values next to the base too: a stored value equal to the base opens a window
+				// just above or below it.
+				// The source constants also act as offsets from such a stored value
+				// (`s <= stored + 10`, `s > stored + 5`).
+				const near =
+					typeof b === "bigint"
+						? [
+								b - 2n,
+								b - 1n,
+								b + 1n,
+								b + 2n,
+								...constants.flatMap((k) => [b + k - 1n, b + k, b + k + 1n, b - k]),
+							]
+						: [];
+				const raw = [...near, ...constants.flatMap((k) => [k - 1n, k, k + 1n]), ...(range ?? [])];
+				for (const v of raw) if (v >= 0n && (max === null || v <= max)) edges.push(v);
+			}
+			const tries: Value[] = [];
+			for (const v of [...spread, ...edges])
+				if (!same(v, b) && !tries.some((x) => same(x, v))) tries.push(v);
+			// Values that ran with the setup fixed also join A1's samples: a narrow window
+			// may hold none of the generic samples.
+			for (const v of tries.slice(0, 40)) {
+				if ((await observe(withLeaf(base, h, v), "fixed")).ok) {
+					fixable = true;
+					passed.push(v);
+					if (passed.length >= 10) break;
+				}
+			}
+		}
+		let followed = 0;
+		const counted = async (a: Assignment) => {
+			const o = await observe(a, fixable ? "fixed" : "follow");
+			if (o.followed) followed++;
+			return o;
+		};
+		// In follow mode the setup calls write values that move with this input (a linked
+		// argument, or a reference computed from this witness). A difference that is exactly
+		// such a value is the setup call's write read back, not a leak of the attacked call.
+		const setupWritten = fixable
+			? undefined
+			: (a: Assignment): Value[] => {
+					const out: Value[] = [];
+					const linked = linkPrefix(prefix, base.args, a.args);
+					prefix.forEach((p, i) => {
+						p.args.forEach((x, j) => {
+							if (x instanceof ArgRef) {
+								if (
+									"witness" in x.from &&
+									h.spec.source === "witness" &&
+									x.from.witness === h.spec.name
+								) {
+									try {
+										out.push(x.from.fn(a.witnesses[h.spec.name]));
+									} catch {
+										// a reference that cannot be computed for this value writes nothing
+									}
+								}
+							} else if (linked[i].args[j] !== x) out.push(linked[i].args[j]);
+						});
+					});
+					return out;
+				};
+		const report = await attackLeaf(
+			h,
+			base,
+			baseObs,
+			counted,
+			maskRuns,
+			hidden,
+			constants,
+			opts,
+			rnd,
+			circuit === null,
+			name,
+			setupWritten,
+			passed,
+		);
+		// Runs that needed the setup calls to move with this input: say so with the finding.
+		// The setup calls then put values derived from the input on chain themselves, and
+		// a read of them back shows up in this call too; the reader should know.
+		if (followed > 0) for (const f of report.findings) f.evidence.setupFollowed = followed;
+		if (opts.replay) {
+			for (const f of report.findings) {
+				const p = plans.get(f);
+				if (!p) continue;
+				// Varied runs ran as `counted` did; the base run as the unit's base run.
+				for (const r of p.runs) r.mode ??= fixable ? "fixed" : "follow";
+				if (f.kind === "RECOVERABLE") {
+					// The attacker's run: the same guess, every other secret changed (those whose
+					// mask run ran). Equal to the victim's run where the guess is all it takes.
+					let guess = base;
+					for (const m of hidden) {
+						const alt = maskAlts.get(m.id);
+						if (m.id === h.id || alt === undefined || !maskRuns.get(m.id)?.ok) continue;
+						guess = withLeaf(guess, m, alt);
+					}
+					p.runs.push({
+						label: "attacker: same guess, other secrets changed",
+						a: guess,
+						mode: "vary",
+					});
+				}
+			}
+		}
+		// Without the hash log a value cannot be traced to a hash, and A2 finds nothing to
+		// recover: no failure here is not a pass.
+		if (!c.hashLogging && report.status === "tested" && report.findings.every((f) => !f.failure)) {
+			report.status = "untestable";
+			report.reason = "hash logging unavailable: compiled runtime import not recognized";
+		}
+		// Findings that rest on the hash log (A1/A2/A3 classification) cannot be trusted
+		// without it: a value read as a direct disclosure may have been a hash.
+		if (!c.hashLogging)
+			report.findings = report.findings.filter((f) => f.failure || f.derived === null);
+		if (!fixable) {
+			const note =
+				"tested with setup calls following this input; leaks through the setup-written value cannot be seen";
+			report.reason = report.reason ? `${report.reason}; ${note}` : note;
+		}
+		inputs.push(report);
+	}
+	if (circuit) await splitWitnessAttack(c, base, baseObs, observe, inputs, rnd, prefix.length > 0);
+	if (circuit) await foreignPathAttack(c, base, baseObs, observe, inputs, rnd);
+	if (opts.replay) {
+		for (const i of inputs) {
+			for (const f of i.findings) {
+				if (f.failure) f.replay = await recordReplay(runner, f, observe);
+			}
+		}
+	}
+	return {
+		circuit: name,
+		status: "tested",
+		inputs,
+		runs: runner.runs - runs0,
+		ms: Math.round(performance.now() - t0),
+	};
+}
+
+/**
+ * T2, split witness. Each call to a witness function inside a circuit is a separate
+ * private input (probe p29). When the attacked call reads a witness more than once,
+ * give one read a different value (first read, or every later read) and run it. If
+ * the call still succeeds, the circuit accepted two values for what the design treats
+ * as one, e.g. the age checked against a credential and the age compared with 18.
+ * Verdict from execution only; a call that rejects every split is not reported.
+ */
+async function splitWitnessAttack(
+	c: Compiled,
+	base: Assignment,
+	baseObs: Observation,
+	observe: (a: Assignment) => Promise<Observation>,
+	inputs: InputReport[],
+	rnd: () => number,
+	hasSetup: boolean,
+): Promise<void> {
+	for (const [key, reads] of Object.entries(baseObs.witnessReads)) {
+		// Reads are counted per witness and arguments: a witness that takes an argument
+		// and is called with different ones is several inputs, not one read twice.
+		if (reads < 2) continue;
+		const name = key.includes("(") ? key.slice(0, key.indexOf("(")) : key;
+		const w = c.witnesses.find((x) => x.name === name);
+		if (!w) continue;
+		const baseValue = base.witnesses[name];
+		// Alternative whole-witness values: change one leaf at a time.
+		const alts: { label: string; value: Value }[] = [];
+		for (const leaf of leaves(w.type)) {
+			const label = [name, ...leaf.path].join(".");
+			const lb = getLeaf(baseValue, leaf.path);
+			const e = entropyOf(leaf, name);
+			const pool =
+				e === "secret"
+					? [altSecret(leaf, lb, rnd)]
+					: [...candidates(leaf, label, 64)].filter((v) => !same(v, lb));
+			// A few spread-out candidates: low, high and middle values reach both sides of a check.
+			const pick =
+				pool.length <= 6
+					? pool
+					: [0, 1, 2, pool.length - 1, pool.length - 2, pool.length >> 1].map((i) => pool[i]);
+			for (const v of pick) {
+				const value =
+					leaf.path.length === 0 ? v : setLeaf(structuredClone(baseValue), leaf.path, v);
+				alts.push({ label, value });
+			}
+		}
+		const accepted: { read: string; label: string; value: string }[] = [];
+		let acceptedRun: Assignment | null = null;
+		let capped = 0;
+		// Without and then with the setup calls reading the split value: an attacker's
+		// earlier state (a ticket bought with one number) can match the unbound read.
+		for (const setupToo of [false, true]) {
+			if (setupToo && (accepted.length > 0 || !hasSetup)) break;
+			for (const at of ["rest", "first"] as const) {
+				for (const alt of alts) {
+					const run: Assignment = {
+						...base,
+						split: { key, value: alt.value, at, setup: setupToo },
+					};
+					const o = await observe(run);
+					if (o.capped) capped++;
+					if (o.ok) {
+						acceptedRun ??= run;
+						accepted.push({
+							read: `${at === "first" ? "read 1" : `reads 2..${reads}`}${setupToo ? " and the setup calls" : ""}`,
+							label: alt.label,
+							value: show(alt.value),
+						});
+						break;
+					}
+				}
+			}
+		}
+		if (accepted.length === 0) {
+			// Split runs refused by the run cap did not happen: no UNBOUND is not a pass.
+			if (capped > 0) {
+				const id = `witness:${name}`;
+				const r = inputs.find((i) => i.input === id || i.input.startsWith(`${id}.`));
+				if (r?.findings.every((f) => !f.failure)) {
+					r.status = "untestable";
+					r.reason = `${r.reason ? `${r.reason}; ` : ""}T2: run cap reached before every split value ran (${capped} refused)`;
+				}
+			}
+			continue;
+		}
+		const finding: Finding = {
+			kind: "UNBOUND",
+			where: "value",
+			location: key === name ? `${reads} reads` : `${reads} reads of ${key}`,
+			attack: "T2",
+			onChain: true,
+			failure: true,
+			detail: `the call reads it ${reads} times and still succeeds when ${accepted[0].read.startsWith("read 1") ? "the first read" : "the later reads"}${accepted[0].read.endsWith("setup calls") ? " and the setup calls" : ""} return ${accepted[0].value} instead of ${show(baseValue)}: each read is a separate input. Read it once and pass the value`,
+			evidence: { reads, accepted },
+			derived: null,
+			disclosure: null,
+			criteria: [10],
+		};
+		if (acceptedRun)
+			plans.set(finding, {
+				check: { kind: "rejects" },
+				runs: [
+					{ label: "base run", a: base, mode: "vary" },
+					{
+						label: `split: ${accepted[0].read} return ${accepted[0].value}`,
+						a: acceptedRun,
+						mode: "vary",
+					},
+				],
+			});
+		const id = `witness:${name}`;
+		let report = inputs.find((i) => i.input === id || i.input.startsWith(`${id}.`));
+		if (!report) {
+			report = {
+				input: id,
+				type: typeToString(w.type),
+				entropy: "guessable",
+				status: "tested",
+				samples: 0,
+				findings: [],
+			};
+			inputs.push(report);
+		}
+		// A1 may have found every whole-value change rejected (one read is bound by a
+		// check): T2 still tested it, so the input counts as tested, with A1's note kept.
+		if (report.status === "untestable") {
+			report.status = "tested";
+			report.reason = `A1: ${report.reason ?? "every varied run failed"}; tested by T2`;
+		}
+		report.findings.push(finding);
+	}
+}
+
+/**
+ * T4, foreign Merkle path. A path witness proves that some leaf is in the tree; the
+ * circuit must check that it is the caller's leaf. The base run enrolled one leaf (the
+ * victim's) through the setup calls. Now change one other witness the call reads (the
+ * caller's secret): the call then asks for the path of a leaf that is not enrolled, and
+ * is answered with the victim's path, as a caller holding someone else's path would. If
+ * the call still succeeds, the path is not tied to the caller. The deployment and setup
+ * calls keep the victim's values. Verdict from execution only; runs where the leaf asked
+ * for did not change (the witness does not feed it) prove nothing and are not reported.
+ */
+async function foreignPathAttack(
+	c: Compiled,
+	base: Assignment,
+	baseObs: Observation,
+	observe: (a: Assignment, mode?: "vary" | "fixed" | "follow") => Promise<Observation>,
+	inputs: InputReport[],
+	rnd: () => number,
+): Promise<void> {
+	const asked = baseObs.pathLeaves ?? {};
+	const paths = Object.keys(asked);
+	if (paths.length === 0) return;
+	const accepted: { label: string; value: Value; run: Assignment }[] = [];
+	let capped = 0;
+	let ran = 0;
+	for (const w of c.witnesses) {
+		if (accepted.length > 0) break;
+		if (c.ledgerPaths.includes(w.name) || !baseObs.calledInCircuit.has(w.name)) continue;
+		const baseValue = base.witnesses[w.name];
+		for (const leaf of leaves(w.type)) {
+			const label = [w.name, ...leaf.path].join(".");
+			const lb = getLeaf(baseValue, leaf.path);
+			const v =
+				entropyOf(leaf, w.name) === "secret"
+					? altSecret(leaf, lb, rnd)
+					: [...candidates(leaf, label, 8)].find((x) => !same(x, lb));
+			if (v === undefined) continue;
+			const value = leaf.path.length === 0 ? v : setLeaf(structuredClone(baseValue), leaf.path, v);
+			const run: Assignment = {
+				...base,
+				witnesses: { ...base.witnesses, [w.name]: value },
+				victim: base.witnesses,
+				foreignPath: asked,
+			};
+			const o = await observe(run, "fixed");
+			if (o.capped) capped++;
+			if (!o.foreignPath) continue;
+			ran++;
+			if (o.ok) {
+				accepted.push({ label, value: v, run });
+				break;
+			}
+		}
+	}
+	for (const pw of paths) {
+		const id = `witness:${pw}`;
+		const w = c.witnesses.find((x) => x.name === pw);
+		if (!w) continue;
+		// The path stays plumbing (no input of its own) unless T4 found something to say:
+		// a failure, or no run at all because of the run cap.
+		let report = inputs.find((i) => i.input === id);
+		if (!report && (accepted.length > 0 || (ran === 0 && capped > 0))) {
+			report = {
+				input: id,
+				type: typeToString(w.type),
+				entropy: "guessable",
+				status: "tested",
+				samples: 0,
+				findings: [],
+			};
+			inputs.push(report);
+		}
+		if (!report) continue;
+		if (accepted.length === 0) {
+			// Foreign-path runs refused by the run cap did not happen: no finding is not a pass.
+			if (ran === 0 && capped > 0) {
+				report.status = "untestable";
+				report.reason = `T4: run cap reached before a foreign-path run (${capped} refused)`;
+			}
+			continue;
+		}
+		const a = accepted[0];
+		const finding: Finding = {
+			kind: "UNBOUND",
+			where: "value",
+			location: "path of another leaf",
+			attack: "T4",
+			onChain: true,
+			failure: true,
+			detail: `with ${a.label} = ${show(a.value)} the call asks for the path of a leaf that is not enrolled; answered with the path of the enrolled leaf, it still succeeds. The path is not tied to the caller: compare path.leaf with the leaf computed in the circuit`,
+			evidence: { changed: a.label, value: show(a.value), enrolledLeaf: show(asked[pw] as Value) },
+			derived: null,
+			disclosure: null,
+			criteria: [10],
+		};
+		plans.set(finding, {
+			check: { kind: "rejects" },
+			runs: [
+				{ label: "base run", a: base, mode: "vary" },
+				{
+					label: `${a.label} changed, answered with the enrolled leaf's path`,
+					a: a.run,
+					mode: "fixed",
+				},
+			],
+		});
+		report.findings.push(finding);
+	}
+}
+
+/** The observation for a run the per-unit run cap did not allow. */
+function capped(limit: number): Observation {
+	return {
+		ok: false,
+		capped: true,
+		error: `run cap reached (${limit} runs)`,
+		ops: [],
+		shape: "",
+		result: null,
+		calledInConstructor: new Set(),
+		calledInCircuit: new Set(),
+		witnessReads: {},
+		hashes: new Set(),
+		targetLog: [],
+	};
+}
+
+function skeleton(spec: InputSpec): Value {
+	return spec.type.kind === "vector" ? [] : {};
+}
+
+async function attackLeaf(
+	h: HiddenLeaf,
+	base: Assignment,
+	baseObs: Observation,
+	observe: (a: Assignment) => Promise<Observation>,
+	maskRuns: Map<string, Observation>,
+	hidden: HiddenLeaf[],
+	constants: bigint[],
+	opts: Opts,
+	rnd: () => number,
+	isConstructor: boolean,
+	unit: string,
+	setupWritten?: (a: Assignment) => Value[],
+	extraSamples: Value[] = [],
+): Promise<InputReport> {
+	const report: InputReport = {
+		input: h.id,
+		type: typeToString(h.leaf.type),
+		entropy: h.entropy,
+		status: "tested",
+		samples: 0,
+		findings: [],
+	};
+	if (h.entropy === "untestable") {
+		report.status = "untestable";
+		report.reason = `cannot build values of type ${report.type}`;
+		return report;
+	}
+
+	// A1: vary only this leaf.
+	const baseValue = leafValue(base, h);
+	// A replayed run of one value of this leaf: the base run itself for the base value.
+	const runOf = (v: Value, label: string): Plan["runs"][number] =>
+		same(v, baseValue) ? { label, a: base, mode: "vary" } : { label, a: withLeaf(base, h, v) };
+	const values = samples(h.leaf, h.label, baseValue, constants, rnd);
+	for (const v of extraSamples) if (!values.some((x) => same(x, v))) values.push(v);
+	const obs: { v: Value; o: Observation }[] = [{ v: baseValue, o: baseObs }];
+	// Runs the per-unit cap refused never happened: they are counted apart from runs the
+	// contract rejected, and a verdict cannot rest on a sample set they cut short.
+	let capDrops = 0;
+	let capReason = "run cap reached";
+	// Set when recovery of a low-entropy value ended without reaching it.
+	let budgetOut = false;
+	for (const v of values.slice(1)) {
+		const o = await observe(withLeaf(base, h, v));
+		if (o.capped) {
+			capDrops++;
+			capReason = o.error ?? capReason;
+		} else if (o.ok) obs.push({ v, o });
+	}
+	report.samples = obs.length;
+	if (obs.length < 2) {
+		report.status = "untestable";
+		report.reason =
+			capDrops > 0
+				? capReason
+				: "every varied run failed (the contract rejects other values; needs a scenario)";
+		return report;
+	}
+
+	const sameShape = obs.filter((x) => x.o.shape === baseObs.shape);
+	const differing: string[] = [];
+	for (const key of keysOf(baseObs)) {
+		const pool = key === "shape" ? obs : sameShape;
+		if (pool.some((x) => valueAt(x.o, baseObs, key) !== valueAt(baseObs, baseObs, key)))
+			differing.push(key);
+	}
+	if (differing.length === 0) {
+		// Nothing moved in the runs that happened, but runs the cap refused might have.
+		if (capDrops > 0) {
+			report.status = "untestable";
+			report.reason = capReason;
+		}
+		return report;
+	}
+
+	const needRecovery: string[] = [];
+	for (const key of differing) {
+		const where: Where = isConstructor
+			? "ledger"
+			: key === "result"
+				? "result"
+				: key === "shape" || isPathOp(baseObs, key)
+					? "path"
+					: "value";
+		const onChain = where !== "result";
+		const location = isConstructor && key.startsWith("op ") ? `cell ${key.slice(3)}` : key;
+		const pool = key === "shape" ? obs : sameShape;
+		const baseAt = valueAt(baseObs, baseObs, key);
+
+		// Masked by another secret?
+		const maskedBy = hidden
+			.filter((m) => m.id !== h.id && maskRuns.has(m.id))
+			.filter((m) => {
+				const mo = maskRuns.get(m.id) as Observation;
+				return mo.ok && valueAt(mo, baseObs, key) !== baseAt;
+			})
+			.map((m) => m.id);
+		const derived = derivedVia(baseObs, pool, key);
+		const wrote =
+			setupWritten !== undefined && writtenBySetup(baseObs, base, h, pool, key, setupWritten);
+		const mk = (kind: Kind, detail: string, evidence: Record<string, unknown>): Finding => ({
+			kind,
+			where,
+			location,
+			attack: where === "path" ? "A5" : kind === "RECOVERABLE" ? "A2" : "A1",
+			onChain,
+			failure: onChain && FAILURE_KINDS.includes(kind),
+			detail,
+			evidence: wrote ? { ...evidence, setupWrote: true } : evidence,
+			derived,
+			disclosure: null,
+			criteria: [],
+		});
+		if (maskedBy.length > 0) {
+			report.findings.push(
+				mk("MASKED", `changes with this input but is masked by ${maskedBy.join(", ")}`, {
+					maskedBy,
+				}),
+			);
+			continue;
+		}
+
+		// Copied verbatim?
+		const verbatim = pool.filter((x) => {
+			const enc =
+				key === "result" && typeof x.v === "bigint" && x.v > 0n
+					? `${x.v}n`
+					: transcriptEncoding(h.leaf, x.v);
+			return enc !== null && enc.length >= 2 && containsEncoding(x.o, key, enc);
+		});
+		if (verbatim.length >= 2) {
+			const f = mk("EXPOSED", "the input appears verbatim", {
+				examples: verbatim.slice(0, 3).map((x) => show(x.v)),
+			});
+			// Replay a varied value rather than the base one: it shows the input itself lands there.
+			const x = verbatim.find((y) => !same(y.v, baseValue)) ?? verbatim[0];
+			const enc =
+				key === "result" && typeof x.v === "bigint" && x.v > 0n
+					? `${x.v}n`
+					: (transcriptEncoding(h.leaf, x.v) as string);
+			plans.set(f, {
+				check: { kind: "notContains", key, encoding: enc },
+				runs: [runOf(x.v, `${h.label} = ${show(x.v)}`)],
+			});
+			report.findings.push(f);
+			continue;
+		}
+
+		// Collisions: different inputs, same observation → a property of the input leaks.
+		const groups = new Map<string, Value[]>();
+		for (const x of pool) {
+			const k = valueAt(x.o, baseObs, key);
+			groups.set(k, [...(groups.get(k) ?? []), x.v]);
+		}
+		if (groups.size < pool.length) {
+			const classes = [...groups.values()].map((vs) => vs.slice(0, 4).map(show));
+			const f = mk(
+				"PARTIAL",
+				`${groups.size} distinct observations for ${pool.length} inputs: a property of the input leaks`,
+				{
+					classes,
+				},
+			);
+			const pair = [...groups.values()].find((vs) => vs.length >= 2) as Value[];
+			plans.set(f, {
+				check: { kind: "differs", key },
+				runs: [
+					runOf(pair[0], `${h.label} = ${show(pair[0])}`),
+					runOf(pair[1], `${h.label} = ${show(pair[1])}`),
+				],
+			});
+			report.findings.push(f);
+			continue;
+		}
+		needRecovery.push(key);
+		report.findings.push(mk("TAG", "pending recovery", {}));
+	}
+
+	// A2: try candidates once for all places that still look one-to-one.
+	if (needRecovery.length > 0) {
+		const {
+			out: recovered,
+			capHit,
+			beyond,
+			tried,
+		} = await recover(
+			h,
+			base,
+			baseObs,
+			observe,
+			needRecovery,
+			opts.budget,
+			values,
+			obs,
+			opts.spec?.ranges.get(h.id),
+		);
+		if (capHit) {
+			capDrops++;
+			capReason = `run cap reached during recovery after ${tried} candidates`;
+		}
+		for (const f of report.findings) {
+			const key = f.location.startsWith("cell ") ? `op ${f.location.slice(5)}` : f.location;
+			if (f.kind !== "TAG" || !needRecovery.includes(key)) continue;
+			const r = recovered.get(key);
+			if (r && !r.exact) {
+				f.kind = "PARTIAL";
+				f.failure = f.onChain;
+				f.detail = `another value (${show(r.value)}) gives the same observation: a property of the input leaks`;
+				f.evidence = { collision: show(r.value), tried: r.tried };
+				plans.set(f, {
+					check: { kind: "differs", key },
+					runs: [
+						runOf(baseValue, `${h.label} = ${show(baseValue)}`),
+						runOf(r.value, `${h.label} = ${show(r.value)}`),
+					],
+				});
+			} else if (r) {
+				f.kind = "RECOVERABLE";
+				f.attack = f.where === "path" ? "A5" : "A2";
+				f.failure = f.onChain;
+				f.detail = `recovered the hidden value ${show(r.value)} after ${r.tried} candidates`;
+				f.evidence = { ...f.evidence, recovered: show(r.value), tried: r.tried };
+				// The attacker's run is added by the caller, which knows the other secrets.
+				plans.set(f, {
+					check: { kind: "differs", key },
+					runs: [runOf(baseValue, `victim: ${h.label} = ${show(baseValue)}`)],
+				});
+			} else {
+				f.detail =
+					h.entropy === "secret"
+						? "one-to-one function of a high-entropy value: not recoverable, but identical whenever the value is reused (A3)"
+						: capHit
+							? `not recovered: run cap reached after ${tried} candidates`
+							: beyond
+								? `not recovered within ${opts.budget} candidates (the value lies beyond them)`
+								: `not recovered within ${opts.budget} candidates`;
+				f.evidence = { ...f.evidence, tried: capHit ? tried : opts.budget };
+				if (h.entropy !== "secret" && !capHit) budgetOut = true;
+			}
+		}
+	}
+	for (const f of report.findings) {
+		decide(f, h.id, unit, opts.spec);
+		if (f.evidence.setupWrote) {
+			// The difference equals a value a following setup call wrote. It may be that
+			// value read back, or a real leak of the same value: the engine cannot tell
+			// which cell wrote it, so the verdict stands and the finding is annotated.
+			f.detail = `${f.detail}; the value equals what a following setup call wrote, so it may be that value read back: check by hand`;
+		}
+		f.criteria = criteriaFor(f);
+	}
+	if (budgetOut && !report.findings.some((f) => f.failure)) {
+		// A low-entropy value the candidates did not reach is not shown to be hidden: a
+		// larger budget may still recover it, so it must not read as proof-only.
+		report.status = "untestable";
+		report.reason = `not recovered within ${opts.budget} candidates: a low-entropy value may still be recoverable with a larger --budget`;
+	}
+	if (capDrops > 0) {
+		if (report.findings.some((f) => f.failure)) {
+			for (const f of report.findings) f.evidence.capped = capDrops;
+		} else {
+			// Not every planned run happened: no failure here is not a pass.
+			report.status = "untestable";
+			report.reason = capReason;
+		}
+	}
+	return report;
+}
+
+/**
+ * Whether, in follow mode, every value that differs at `key` from the base run is one
+ * the following setup calls wrote for that run (an argument linked to the input, or a
+ * reference computed from it).
+ */
+function writtenBySetup(
+	baseObs: Observation,
+	base: Assignment,
+	h: HiddenLeaf,
+	pool: { v: Value; o: Observation }[],
+	key: string,
+	setupWritten: (a: Assignment) => Value[],
+): boolean {
+	if (key === "shape" || key === "result") return false;
+	// The transcript holds values in their ledger encoding; a value written by the setup
+	// call is compared both in that encoding (for this input's type) and normalized.
+	const written = (a: Assignment) => {
+		const out: string[] = [];
+		for (const w of setupWritten(a)) {
+			leafStrings(normalize(w), out);
+			try {
+				const enc = transcriptEncoding(h.leaf, w);
+				if (enc !== null) out.push(enc);
+			} catch {
+				// a value of another type has no encoding as this input
+			}
+		}
+		return out;
+	};
+	const inW = (ws: string[], s: string) =>
+		ws.some((y) => y === s || `${y}n` === s || y === `${s}n`);
+	const baseLeaves = leafStrings(observedAt(baseObs, key));
+	const baseWritten = written(base);
+	let differs = false;
+	for (const x of pool) {
+		const xl = leafStrings(observedAt(x.o, key));
+		const fromBase = baseLeaves.filter((s) => !xl.includes(s));
+		const fromX = xl.filter((s) => !baseLeaves.includes(s));
+		if (fromBase.length + fromX.length === 0) continue;
+		differs = true;
+		const w = written(withLeaf(base, h, x.v));
+		if (!fromX.every((s) => inW(w, s)) || !fromBase.every((s) => inW(baseWritten, s))) return false;
+	}
+	return differs;
+}
+
+/**
+ * The failure rule (docs/design-guide.md chapter 5). With a leakage description, a
+ * failure kind on chain fails unless mayReveal allows it, except that a finding that
+ * came through a hash or commitment always fails. Without one, it fails only
+ * when it came through a hash or commitment, which the compiler trusts to hide;
+ * a direct disclose() is a declared disclosure.
+ */
+function decide(f: Finding, input: string, unit: string, spec: LoadedSpec | null): void {
+	f.disclosure = null;
+	if (!f.onChain || !FAILURE_KINDS.includes(f.kind)) {
+		f.failure = false;
+		return;
+	}
+	if (spec) {
+		if (covers(spec.spec, unit, input, f)) {
+			f.disclosure = "spec";
+			// A value recovered from a hash or commitment fails even when the spec allows it
+			// (plan section 4); the spec mark stays so the report can say so.
+			f.failure = f.derived === "hash";
+		} else {
+			f.failure = true;
+		}
+		return;
+	}
+	if (f.derived === "hash") {
+		f.failure = true;
+		return;
+	}
+	f.failure = false;
+	f.disclosure = "declared";
+}
+
+function observedAt(o: Observation, key: string): unknown {
+	if (key === "result") return o.result;
+	if (key === "shape") return null;
+	return o.ops[Number(key.slice(3))];
+}
+
+/** Strip the "n" suffix normalize() puts on bigints, matching both forms. */
+function inHashes(set: Set<string>, s: string): boolean {
+	return set.has(s);
+}
+
+/** Whether every value that differs between the base run and the samples is a hash or commitment output. */
+function derivedVia(
+	baseObs: Observation,
+	pool: { o: Observation }[],
+	key: string,
+): "hash" | "direct" {
+	if (key === "shape") return "direct";
+	const baseLeaves = leafStrings(observedAt(baseObs, key));
+	let differs = false;
+	for (const x of pool) {
+		const xl = leafStrings(observedAt(x.o, key));
+		const fromBase = baseLeaves.filter((s) => !xl.includes(s));
+		const fromX = xl.filter((s) => !baseLeaves.includes(s));
+		if (fromBase.length + fromX.length === 0) continue;
+		differs = true;
+		if (
+			!fromBase.every((s) => inHashes(baseObs.hashes, s)) ||
+			!fromX.every((s) => inHashes(x.o.hashes, s))
+		) {
+			return "direct";
+		}
+	}
+	return differs ? "hash" : "direct";
+}
+
+/**
+ * Setup calls that passed the same value as the attacked call (e.g. the ID that
+ * `issue` registers and `isAdult` looks up) get the varied value too.
+ */
+function linkPrefix(prefix: SetupCall[], baseArgs: Value[], args: Value[]): SetupCall[] {
+	if (prefix.length === 0) return prefix;
+	let changed = false;
+	const out = prefix.map((p) => ({
+		circuit: p.circuit,
+		args: p.args.map((v) => {
+			const j = baseArgs.findIndex((b) => same(b, v));
+			if (j < 0 || same(args[j], v)) return v;
+			changed = true;
+			return args[j];
+		}),
+	}));
+	return changed ? out : prefix;
+}
+
+/** Values lo..hi (inclusive) from the leakage description, most of the budget at most. */
+function* rangeValues([lo, hi]: [bigint, bigint], budget: number): Generator<Value> {
+	let n = 0;
+	for (let v = lo; v <= hi && n < budget; v++, n++) yield v;
+}
+
+function isPathOp(base: Observation, key: string): boolean {
+	if (!key.startsWith("op ")) return false;
+	const op = base.ops[Number(key.slice(3))] as Record<string, unknown> | undefined;
+	return op !== undefined && "idx" in op;
+}
+
+async function recover(
+	h: HiddenLeaf,
+	base: Assignment,
+	baseObs: Observation,
+	observe: (a: Assignment) => Promise<Observation>,
+	keys: string[],
+	budget: number,
+	sampled: Value[],
+	sampledObs: { v: Value; o: Observation }[],
+	range?: [bigint, bigint],
+): Promise<{
+	out: Map<string, { value: Value; tried: number; exact: boolean }>;
+	capHit: boolean;
+	beyond: boolean;
+	tried: number;
+}> {
+	const out = new Map<string, { value: Value; tried: number; exact: boolean }>();
+	const target = leafValue(base, h);
+	// If the samples already cover the whole domain, the observation pins the value down.
+	if (h.entropy === "enumerable") {
+		const domain = [...candidates(h.leaf, h.label, budget)];
+		if (domain.every((d) => sampled.some((s) => same(s, d)))) {
+			for (const k of keys) out.set(k, { value: target, tried: sampledObs.length, exact: true });
+			return { out, capHit: false, beyond: false, tried: sampledObs.length };
+		}
+	}
+	let tried = 0;
+	const want = new Map(keys.map((k) => [k, valueAt(baseObs, baseObs, k)]));
+	const numeric = h.leaf.type.kind === "uint" || h.leaf.type.kind === "field";
+	const pool = range && numeric ? rangeValues(range, budget) : candidates(h.leaf, h.label, budget);
+	let reached = false;
+	let capHit = false;
+	for (const cand of pool) {
+		tried++;
+		if (same(cand, target)) {
+			// Trying the true value always matches; count it only as a try, the match
+			// below would be trivially true. Keep searching for an earlier collision.
+			for (const k of keys) if (!out.has(k)) out.set(k, { value: cand, tried, exact: true });
+			reached = true;
+			break;
+		}
+		const o = await observe(withLeaf(base, h, cand));
+		if (o.capped) {
+			// The cap refused this and every later candidate: they were not tried.
+			capHit = true;
+			tried--;
+			break;
+		}
+		if (!o.ok) continue;
+		for (const k of keys) {
+			if (!out.has(k) && valueAt(o, baseObs, k) === want.get(k))
+				out.set(k, { value: cand, tried, exact: false });
+		}
+		if (out.size === keys.length) break;
+	}
+	// The base value can lie past the enumerated candidates (the setup search may pick a
+	// threshold from the source, e.g. 5000). Candidates that did not run say nothing about
+	// it: the verdict is "not recovered", with the reason.
+	const beyond = !reached && !capHit && out.size < keys.length;
+	return { out, capHit, beyond, tried };
+}
+
+/**
+ * Record the runs behind a failing finding (its plan) and check that they show the failure
+ * as the engine saw it. A failure whose runs do not is marked unavailable, not exported.
+ */
+async function recordReplay(
+	runner: Runner,
+	f: Finding,
+	observe: (
+		a: Assignment,
+		mode?: "vary" | "fixed" | "follow",
+		force?: boolean,
+	) => Promise<Observation>,
+): Promise<Replay> {
+	const p = plans.get(f);
+	if (!p)
+		return {
+			check: { kind: "rejects" },
+			runs: [],
+			unavailable: `no replay for ${f.attack} ${f.kind}`,
+		};
+	const runs: Replay["runs"] = [];
+	const obs: Observation[] = [];
+	for (const r of p.runs) {
+		const rec = await runner.recordRun(() => observe(r.a, r.mode, true));
+		runs.push({ label: r.label, trace: rec.trace });
+		obs.push(rec.obs);
+	}
+	const out: Replay = { check: p.check, runs };
+	const failedRun = obs.findIndex((o) => !o.ok);
+	if (failedRun >= 0) {
+		out.unavailable = `recorded run "${runs[failedRun].label}" failed: ${obs[failedRun].error}`;
+		return out;
+	}
+	const c = p.check;
+	if (c.kind === "notContains" && !containsEncoding(obs[0], c.key, c.encoding))
+		out.unavailable = `recorded run does not hold the value at ${c.key}`;
+	if (c.kind === "differs" && valueAt(obs[1], obs[0], c.key) !== valueAt(obs[0], obs[0], c.key))
+		out.unavailable = `recorded runs differ at ${c.key}`;
+	return out;
+}

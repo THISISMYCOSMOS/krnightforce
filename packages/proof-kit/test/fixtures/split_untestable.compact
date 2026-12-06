@@ -1,0 +1,22 @@
+pragma language_version >= 0.22;
+
+import CompactStandardLibrary;
+
+// T2 fixture: the first read of year() is bound to a value fixed at deployment, so
+// every whole-value change fails and A1 cannot test it. The second read is unbound:
+// T2 must report it, and the input must count as tested, not untestable. The setup
+// search must also find the base value 1990 among the source's constants.
+export ledger stored: Uint<16>;
+export ledger ok: Counter;
+
+witness year(): Uint<16>;
+
+constructor() {
+  stored = 1990;
+}
+
+export circuit check(): [] {
+  assert(year() == stored, "bad");
+  assert(disclose(year() <= 2006), "young");
+  ok.increment(1);
+}
