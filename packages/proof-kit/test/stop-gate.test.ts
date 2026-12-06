@@ -89,7 +89,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 		writeFileSync(join(bin, "uname"), "#!/usr/bin/env bash\necho Linux\n", exe);
 		writeFileSync(
 			join(bin, "fake-compactc"),
-			'#!/usr/bin/env bash\nname=$(basename "$2" .compact)\n[ -d "$FAKE_BUILDS/$name" ] || { echo "error: cannot compile" >&2; exit 1; }\ncp -r "$FAKE_BUILDS/$name/." "$3/"\n',
+			'#!/usr/bin/env bash\n[ -z "$KILL_HOOK" ] || kill -9 "$PPID"\nname=$(basename "$2" .compact)\n[ -d "$FAKE_BUILDS/$name" ] || { echo "error: cannot compile" >&2; exit 1; }\ncp -r "$FAKE_BUILDS/$name/." "$3/"\n',
 			exe,
 		);
 		// The hook runs the plugin's bundled engine, which loads the project's runtime.
@@ -137,6 +137,27 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(stop()).toEqual({});
 		writeFileSync(join(project, "broken.compact"), "x\n");
 		expect(stop({ stop_hook_active: true })).toEqual({});
+	}, 120_000);
+
+	it("checks a contract again after a run that was cut short (hook timeout)", () => {
+		addContract("member-holed");
+		// The hook is killed mid-check, as Claude Code does when its timeout passes.
+		const killed = spawnSync(bash as string, [hook], {
+			input: JSON.stringify({ hook_event_name: "Stop", stop_hook_active: false, cwd: project }),
+			encoding: "utf8",
+			env: {
+				...process.env,
+				PATH: `${bin}${delimiter}${process.env.PATH}`,
+				COMPACTC: `${slash(bin)}/fake-compactc`,
+				FAKE_BUILDS: builds,
+				CLAUDE_PROJECT_DIR: slash(project),
+				KILL_HOOK: "1",
+			},
+		});
+		expect(killed.stdout.trim()).toBe("");
+		const next = stop();
+		expect(next.decision).toBe("block");
+		expect(next.reason).toContain("member-holed.compact: 1 failure(s)");
 	}, 120_000);
 
 	it("does nothing outside a Midnight project (no compact-runtime)", () => {

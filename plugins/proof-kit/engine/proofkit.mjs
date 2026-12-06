@@ -3,6 +3,7 @@
 
 // src/cli.ts
 import { readFileSync as readFileSync6, writeFileSync as writeFileSync2 } from "node:fs";
+import { resolve as resolve5 } from "node:path";
 
 // src/attack.ts
 import { readFileSync as readFileSync3 } from "node:fs";
@@ -697,6 +698,16 @@ var Runner = class _Runner {
     for (const r of relations) this.defaults[r.target] = r.fn(this.defaults[r.source]);
     for (const w of c.witnesses) {
       witnesses[w.name] = (ctx, ...args) => {
+        const r = answer(ctx, args);
+        if (this.rec && !this.probing) {
+          const call = this.rec.phase;
+          const list = call.witnesses[w.name] ?? [];
+          list.push(r[1]);
+          call.witnesses[w.name] = list;
+        }
+        return r;
+      };
+      const answer = (ctx, args) => {
         (this.phase === "constructor" ? this.calledInConstructor : this.calledInCircuit).add(
           w.name
         );
@@ -757,6 +768,10 @@ var Runner = class _Runner {
   reads = {};
   pathLeaves = {};
   foreignUsed = false;
+  /** Set by `recordRun`: the run being recorded for a replay. */
+  rec = null;
+  /** True while a probe for a setup-call argument runs (not part of the recorded run). */
+  probing = false;
   runs = 0;
   /** Runs across every Runner (calls, constructor observations, probes): search cost. */
   static totalRuns = 0;
@@ -773,6 +788,25 @@ var Runner = class _Runner {
     const r = this.relations.find((x) => x.target === name);
     if (!r || !same(own, this.defaults[name])) return own;
     return r.fn(this.witnessValue(r.source, a));
+  }
+  /**
+   * Run `fn` (one observe call) with recording on, bypassing the deployment and setup-step
+   * caches, and return the observation with the concrete run: constructor arguments,
+   * resolved setup calls and block times, and every value each witness returned, by call.
+   * The last deployment `fn` makes is the one recorded.
+   */
+  async recordRun(fn) {
+    const trace = {
+      deploy: { circuit: "<constructor>", args: [], witnesses: {} },
+      calls: []
+    };
+    this.rec = { trace, phase: trace.deploy };
+    try {
+      const obs = await fn();
+      return { obs, trace };
+    } finally {
+      this.rec = null;
+    }
   }
   defaultWitness(name) {
     return this.defaults[name];
@@ -806,7 +840,7 @@ var Runner = class _Runner {
   }
   async deploy(a) {
     const key2 = this.deployKey(a);
-    const hit = this.cache.deployments.get(key2);
+    const hit = this.rec ? void 0 : this.cache.deployments.get(key2);
     if (hit) return hit;
     this.current = a;
     this.phase = "constructor";
@@ -815,10 +849,17 @@ var Runner = class _Runner {
     const g = globalThis;
     g.__proofkitHashLog = log;
     let out;
+    const ctorArgs = this.ctorArgs(a);
+    if (this.rec) {
+      const ctor = { circuit: "<constructor>", args: ctorArgs, witnesses: {} };
+      this.rec.trace.deploy = ctor;
+      this.rec.trace.calls = [];
+      this.rec.phase = ctor;
+    }
     try {
       const init = await this.contract.initialState(
         this.c.rt.createConstructorContext({}, PK),
-        ...this.ctorArgs(a)
+        ...ctorArgs
       );
       out = {
         ok: true,
@@ -840,7 +881,7 @@ var Runner = class _Runner {
       this.cache.ctorWitnesses = [...out.called].sort();
       this.cache.deployments.clear();
     }
-    this.cache.deployments.set(this.deployKey(a), out);
+    if (!this.rec) this.cache.deployments.set(this.deployKey(a), out);
     return out;
   }
   /** Observe the constructor: the initial public ledger state. */
@@ -906,6 +947,7 @@ var Runner = class _Runner {
         const wasCurrent = this.current;
         this.target = false;
         this.current = a;
+        this.probing = true;
         this.runs++;
         _Runner.totalRuns++;
         try {
@@ -914,6 +956,7 @@ var Runner = class _Runner {
         } finally {
           this.target = wasTarget;
           this.current = wasCurrent;
+          this.probing = false;
           g.__proofkitHashLog = saved;
         }
         probe = plog;
@@ -950,13 +993,18 @@ var Runner = class _Runner {
       try {
         const args = await this.resolveArgs(p.args, refs ?? s, circuit.name, state, stateKey);
         stateKey = `${stateKey}|${p.circuit}(${show(args)})@${p.time}`;
-        const hit = this.cache.steps.get(stateKey);
+        const hit = this.rec ? void 0 : this.cache.steps.get(stateKey);
         if (hit) step = hit;
         else {
           const slog = [];
           g.__proofkitHashLog = slog;
           const sst = { n: 0, timeAt: -1 };
           g.__proofkitSteps = sst;
+          if (this.rec) {
+            const call = { circuit: p.circuit, args, time: p.time, witnesses: {} };
+            this.rec.trace.calls.push(call);
+            this.rec.phase = call;
+          }
           try {
             const r = await this.call(p.circuit, state, args, p.time);
             step = { state: r.context.callContext.currentQueryContext.state, log: slog };
@@ -991,6 +1039,16 @@ var Runner = class _Runner {
     this.target = true;
     const steps = { n: 0, timeAt: -1 };
     g.__proofkitSteps = steps;
+    if (this.rec) {
+      const call = {
+        circuit: circuit.name,
+        args: a.args,
+        time: this.targetTimes.get(circuit.name),
+        witnesses: {}
+      };
+      this.rec.trace.calls.push(call);
+      this.rec.phase = call;
+    }
     try {
       const res = await this.call(circuit.name, state, a.args, this.targetTimes.get(circuit.name));
       const trace = res.context.callProofDataTrace.at(-1);
@@ -1125,17 +1183,17 @@ function derivations(c, t) {
 }
 function ctorPlans(c) {
   const defaults = c.constructorArgs.map((x) => x.value);
-  const plans = [{ label: "defaults", plan: () => defaults }];
+  const plans2 = [{ label: "defaults", plan: () => defaults }];
   const perArg = c.constructorArgs.map((x) => derivations(c, x.type));
   if (perArg.some((d) => d.length > 0)) {
-    plans.push({
+    plans2.push({
       label: perArg.map((d, i) => d[0] ? `arg${i + 1}=${d[0].label}` : null).filter(Boolean).join(", "),
       plan: (a) => defaults.map((v, i) => perArg[i][0] ? perArg[i][0].fn(a) : v)
     });
   }
   perArg.forEach((ds, i) => {
     for (const d of ds) {
-      plans.push({
+      plans2.push({
         label: `arg${i + 1}=${d.label}`,
         plan: (a) => defaults.map((v, j) => j === i ? d.fn(a) : v)
       });
@@ -1148,9 +1206,9 @@ function ctorPlans(c) {
       n += 10n;
       return n;
     });
-    if (n >= 20n) plans.splice(1, 0, { label: "deadlines in order", plan: () => ordered });
+    if (n >= 20n) plans2.splice(1, 0, { label: "deadlines in order", plan: () => ordered });
   }
-  return plans.slice(0, 48);
+  return plans2.slice(0, 48);
 }
 function timeCandidates(c, runner) {
   if (!c.usesBlockTime) return [];
@@ -1350,10 +1408,10 @@ async function follows(S, a, before, r) {
   }
   return true;
 }
-async function attempt(S, plans, relations, overrides) {
+async function attempt(S, plans2, relations, overrides) {
   const { c } = S;
   let best = null;
-  for (const p of plans) {
+  for (const p of plans2) {
     const runner = new Runner(c, p.plan, relations, overrides);
     const ok = /* @__PURE__ */ new Set();
     if ((await runner.observeConstructor({ witnesses: {}, args: [] })).ok) ok.add("<constructor>");
@@ -1849,6 +1907,7 @@ function covers(spec, circuit, input, f) {
 
 // src/attack.ts
 var FAILURE_KINDS = ["EXPOSED", "RECOVERABLE", "PARTIAL"];
+var plans = /* @__PURE__ */ new WeakMap();
 function criteriaFor(f) {
   if (!f.failure) return [];
   if (f.kind === "UNBOUND") return [10];
@@ -1954,7 +2013,8 @@ async function attack(c, options = {}) {
     seed: options.seed ?? 1,
     circuits: options.circuits ?? [],
     spec: options.spec ?? null,
-    runCap: options.runCap ?? (options.budget ?? 12e3) + 2e3
+    runCap: options.runCap ?? (options.budget ?? 12e3) + 2e3,
+    replay: options.replay ?? false
   };
   const started = performance.now();
   const setup = await chooseSetup(c, opts.seed, {
@@ -2063,8 +2123,8 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
   const hasRefs = prefix.some((p) => p.args.some((x) => x instanceof ArgRef));
   const capRuns = opts.runCap;
   const cap = runs0 + capRuns;
-  const observe = async (a, mode = "vary") => {
-    if (runner.runs >= cap) return capped(capRuns);
+  const observe = async (a, mode = "vary", force = false) => {
+    if (runner.runs >= cap && !force) return capped(capRuns);
     if (!circuit) return runner.observeConstructor(a);
     const linked = linkPrefix(prefix, base.args, a.args);
     const follow = async () => {
@@ -2074,7 +2134,7 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
     if (mode === "follow") return follow();
     const fixed = await runner.observeCall(circuit, a, prefix, base);
     if (fixed.ok || mode !== "vary" || linked === prefix && !hasRefs) return fixed;
-    if (runner.runs >= cap) return fixed;
+    if (runner.runs >= cap && !force) return fixed;
     const o = await follow();
     return o.ok ? o : fixed;
   };
@@ -2106,9 +2166,11 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
     }
   }
   const maskRuns = /* @__PURE__ */ new Map();
+  const maskAlts = /* @__PURE__ */ new Map();
   for (const h of hidden) {
     if (h.entropy !== "secret") continue;
     const alt = altSecret(h.leaf, leafValue(base, h), rnd);
+    maskAlts.set(h.id, alt);
     const mo = await observe(withLeaf(base, h, alt));
     if (mo.ok && copiedOnChain(h, leafValue(base, h), baseObs) && copiedOnChain(h, alt, mo))
       continue;
@@ -2190,6 +2252,26 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
       passed
     );
     if (followed > 0) for (const f of report.findings) f.evidence.setupFollowed = followed;
+    if (opts.replay) {
+      for (const f of report.findings) {
+        const p = plans.get(f);
+        if (!p) continue;
+        for (const r of p.runs) r.mode ??= fixable ? "fixed" : "follow";
+        if (f.kind === "RECOVERABLE") {
+          let guess = base;
+          for (const m of hidden) {
+            const alt = maskAlts.get(m.id);
+            if (m.id === h.id || alt === void 0 || !maskRuns.get(m.id)?.ok) continue;
+            guess = withLeaf(guess, m, alt);
+          }
+          p.runs.push({
+            label: "attacker: same guess, other secrets changed",
+            a: guess,
+            mode: "vary"
+          });
+        }
+      }
+    }
     if (!c.hashLogging && report.status === "tested" && report.findings.every((f) => !f.failure)) {
       report.status = "untestable";
       report.reason = "hash logging unavailable: compiled runtime import not recognized";
@@ -2204,6 +2286,13 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
   }
   if (circuit) await splitWitnessAttack(c, base, baseObs, observe, inputs, rnd, prefix.length > 0);
   if (circuit) await foreignPathAttack(c, base, baseObs, observe, inputs, rnd);
+  if (opts.replay) {
+    for (const i of inputs) {
+      for (const f of i.findings) {
+        if (f.failure) f.replay = await recordReplay(runner, f, observe);
+      }
+    }
+  }
   return {
     circuit: name,
     status: "tested",
@@ -2232,17 +2321,20 @@ async function splitWitnessAttack(c, base, baseObs, observe, inputs, rnd, hasSet
       }
     }
     const accepted = [];
+    let acceptedRun = null;
     let capped2 = 0;
     for (const setupToo of [false, true]) {
       if (setupToo && (accepted.length > 0 || !hasSetup)) break;
       for (const at2 of ["rest", "first"]) {
         for (const alt of alts) {
-          const o = await observe({
+          const run = {
             ...base,
             split: { key: key2, value: alt.value, at: at2, setup: setupToo }
-          });
+          };
+          const o = await observe(run);
           if (o.capped) capped2++;
           if (o.ok) {
+            acceptedRun ??= run;
             accepted.push({
               read: `${at2 === "first" ? "read 1" : `reads 2..${reads}`}${setupToo ? " and the setup calls" : ""}`,
               label: alt.label,
@@ -2277,6 +2369,18 @@ async function splitWitnessAttack(c, base, baseObs, observe, inputs, rnd, hasSet
       disclosure: null,
       criteria: [10]
     };
+    if (acceptedRun)
+      plans.set(finding, {
+        check: { kind: "rejects" },
+        runs: [
+          { label: "base run", a: base, mode: "vary" },
+          {
+            label: `split: ${accepted[0].read} return ${accepted[0].value}`,
+            a: acceptedRun,
+            mode: "vary"
+          }
+        ]
+      });
     const id = `witness:${name}`;
     let report = inputs.find((i) => i.input === id || i.input.startsWith(`${id}.`));
     if (!report) {
@@ -2314,20 +2418,18 @@ async function foreignPathAttack(c, base, baseObs, observe, inputs, rnd) {
       const v = entropyOf(leaf, w.name) === "secret" ? altSecret(leaf, lb, rnd) : [...candidates(leaf, label2, 8)].find((x) => !same(x, lb));
       if (v === void 0) continue;
       const value = leaf.path.length === 0 ? v : setLeaf(structuredClone(baseValue), leaf.path, v);
-      const o = await observe(
-        {
-          ...base,
-          witnesses: { ...base.witnesses, [w.name]: value },
-          victim: base.witnesses,
-          foreignPath: asked
-        },
-        "fixed"
-      );
+      const run = {
+        ...base,
+        witnesses: { ...base.witnesses, [w.name]: value },
+        victim: base.witnesses,
+        foreignPath: asked
+      };
+      const o = await observe(run, "fixed");
       if (o.capped) capped2++;
       if (!o.foreignPath) continue;
       ran++;
       if (o.ok) {
-        accepted.push({ label: label2, value: v });
+        accepted.push({ label: label2, value: v, run });
         break;
       }
     }
@@ -2357,7 +2459,7 @@ async function foreignPathAttack(c, base, baseObs, observe, inputs, rnd) {
       continue;
     }
     const a = accepted[0];
-    report.findings.push({
+    const finding = {
       kind: "UNBOUND",
       where: "value",
       location: "path of another leaf",
@@ -2369,7 +2471,19 @@ async function foreignPathAttack(c, base, baseObs, observe, inputs, rnd) {
       derived: null,
       disclosure: null,
       criteria: [10]
+    };
+    plans.set(finding, {
+      check: { kind: "rejects" },
+      runs: [
+        { label: "base run", a: base, mode: "vary" },
+        {
+          label: `${a.label} changed, answered with the enrolled leaf's path`,
+          a: a.run,
+          mode: "fixed"
+        }
+      ]
     });
+    report.findings.push(finding);
   }
 }
 function capped(limit) {
@@ -2405,11 +2519,13 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
     return report;
   }
   const baseValue = leafValue(base, h);
+  const runOf = (v, label2) => same(v, baseValue) ? { label: label2, a: base, mode: "vary" } : { label: label2, a: withLeaf(base, h, v) };
   const values = samples(h.leaf, h.label, baseValue, constants, rnd);
   for (const v of extraSamples) if (!values.some((x) => same(x, v))) values.push(v);
   const obs = [{ v: baseValue, o: baseObs }];
   let capDrops = 0;
   let capReason = "run cap reached";
+  let budgetOut = false;
   for (const v of values.slice(1)) {
     const o = await observe(withLeaf(base, h, v));
     if (o.capped) {
@@ -2476,11 +2592,16 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
       return enc !== null && enc.length >= 2 && containsEncoding(x.o, key2, enc);
     });
     if (verbatim.length >= 2) {
-      report.findings.push(
-        mk("EXPOSED", "the input appears verbatim", {
-          examples: verbatim.slice(0, 3).map((x) => show(x.v))
-        })
-      );
+      const f = mk("EXPOSED", "the input appears verbatim", {
+        examples: verbatim.slice(0, 3).map((x2) => show(x2.v))
+      });
+      const x = verbatim.find((y) => !same(y.v, baseValue)) ?? verbatim[0];
+      const enc = key2 === "result" && typeof x.v === "bigint" && x.v > 0n ? `${x.v}n` : transcriptEncoding(h.leaf, x.v);
+      plans.set(f, {
+        check: { kind: "notContains", key: key2, encoding: enc },
+        runs: [runOf(x.v, `${h.label} = ${show(x.v)}`)]
+      });
+      report.findings.push(f);
       continue;
     }
     const groups = /* @__PURE__ */ new Map();
@@ -2490,15 +2611,22 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
     }
     if (groups.size < pool.length) {
       const classes = [...groups.values()].map((vs) => vs.slice(0, 4).map(show));
-      report.findings.push(
-        mk(
-          "PARTIAL",
-          `${groups.size} distinct observations for ${pool.length} inputs: a property of the input leaks`,
-          {
-            classes
-          }
-        )
+      const f = mk(
+        "PARTIAL",
+        `${groups.size} distinct observations for ${pool.length} inputs: a property of the input leaks`,
+        {
+          classes
+        }
       );
+      const pair = [...groups.values()].find((vs) => vs.length >= 2);
+      plans.set(f, {
+        check: { kind: "differs", key: key2 },
+        runs: [
+          runOf(pair[0], `${h.label} = ${show(pair[0])}`),
+          runOf(pair[1], `${h.label} = ${show(pair[1])}`)
+        ]
+      });
+      report.findings.push(f);
       continue;
     }
     needRecovery.push(key2);
@@ -2534,15 +2662,27 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
         f.failure = f.onChain;
         f.detail = `another value (${show(r.value)}) gives the same observation: a property of the input leaks`;
         f.evidence = { collision: show(r.value), tried: r.tried };
+        plans.set(f, {
+          check: { kind: "differs", key: key2 },
+          runs: [
+            runOf(baseValue, `${h.label} = ${show(baseValue)}`),
+            runOf(r.value, `${h.label} = ${show(r.value)}`)
+          ]
+        });
       } else if (r) {
         f.kind = "RECOVERABLE";
         f.attack = f.where === "path" ? "A5" : "A2";
         f.failure = f.onChain;
         f.detail = `recovered the hidden value ${show(r.value)} after ${r.tried} candidates`;
         f.evidence = { ...f.evidence, recovered: show(r.value), tried: r.tried };
+        plans.set(f, {
+          check: { kind: "differs", key: key2 },
+          runs: [runOf(baseValue, `victim: ${h.label} = ${show(baseValue)}`)]
+        });
       } else {
         f.detail = h.entropy === "secret" ? "one-to-one function of a high-entropy value: not recoverable, but identical whenever the value is reused (A3)" : capHit ? `not recovered: run cap reached after ${tried} candidates` : beyond ? `not recovered within ${opts.budget} candidates (the value lies beyond them)` : `not recovered within ${opts.budget} candidates`;
         f.evidence = { ...f.evidence, tried: capHit ? tried : opts.budget };
+        if (h.entropy !== "secret" && !capHit) budgetOut = true;
       }
     }
   }
@@ -2552,6 +2692,10 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
       f.detail = `${f.detail}; the value equals what a following setup call wrote, so it may be that value read back: check by hand`;
     }
     f.criteria = criteriaFor(f);
+  }
+  if (budgetOut && !report.findings.some((f) => f.failure)) {
+    report.status = "untestable";
+    report.reason = `not recovered within ${opts.budget} candidates: a low-entropy value may still be recoverable with a larger --budget`;
   }
   if (capDrops > 0) {
     if (report.findings.some((f) => f.failure)) {
@@ -2700,6 +2844,34 @@ async function recover(h, base, baseObs, observe, keys, budget, sampled, sampled
   const beyond = !reached && !capHit && out.size < keys.length;
   return { out, capHit, beyond, tried };
 }
+async function recordReplay(runner, f, observe) {
+  const p = plans.get(f);
+  if (!p)
+    return {
+      check: { kind: "rejects" },
+      runs: [],
+      unavailable: `no replay for ${f.attack} ${f.kind}`
+    };
+  const runs = [];
+  const obs = [];
+  for (const r of p.runs) {
+    const rec = await runner.recordRun(() => observe(r.a, r.mode, true));
+    runs.push({ label: r.label, trace: rec.trace });
+    obs.push(rec.obs);
+  }
+  const out = { check: p.check, runs };
+  const failedRun = obs.findIndex((o) => !o.ok);
+  if (failedRun >= 0) {
+    out.unavailable = `recorded run "${runs[failedRun].label}" failed: ${obs[failedRun].error}`;
+    return out;
+  }
+  const c = p.check;
+  if (c.kind === "notContains" && !containsEncoding(obs[0], c.key, c.encoding))
+    out.unavailable = `recorded run does not hold the value at ${c.key}`;
+  if (c.kind === "differs" && valueAt(obs[1], obs[0], c.key) !== valueAt(obs[0], obs[0], c.key))
+    out.unavailable = `recorded runs differ at ${c.key}`;
+  return out;
+}
 
 // src/bench.ts
 import { execFileSync, spawn } from "node:child_process";
@@ -2771,7 +2943,7 @@ async function runScenarios(opts) {
   const scenarios = [];
   const tmp = mkdtempSync(join3(tmpdir2(), "proofkit-scenarios-"));
   try {
-    const plans = [];
+    const plans2 = [];
     for (const id of ids) {
       const dir = join3(root, id);
       const plan = { id, tasks: [] };
@@ -2787,9 +2959,9 @@ async function runScenarios(opts) {
       } catch (e) {
         plan.error = firstLine(e);
       }
-      plans.push(plan);
+      plans2.push(plan);
     }
-    const tasks = plans.flatMap((p) => p.tasks);
+    const tasks = plans2.flatMap((p) => p.tasks);
     const done = await inPool(tasks, opts.jobs ?? defaultJobs(), async (t) => {
       const reportFile = join3(tmp, `${t.id}__${t.c.variant}.json`);
       const t0 = performance.now();
@@ -2814,7 +2986,7 @@ async function runScenarios(opts) {
       }
     });
     let k = 0;
-    for (const plan of plans) {
+    for (const plan of plans2) {
       const result = { id: plan.id, contracts: [], ms: {} };
       for (const t of plan.tasks) {
         const d = done[k++];
@@ -3317,6 +3489,240 @@ function compareJson(c) {
   };
 }
 
+// src/export.ts
+import { dirname as dirname2, join as join5, relative as relative2, sep } from "node:path";
+var REPLAY_JS = `function proofkitReplay(rt, Contract, witnessNames) {
+	const PK = "0".repeat(64);
+	const dec = (x) => {
+		if (Array.isArray(x)) return x.map(dec);
+		if (x && typeof x === "object") {
+			if ("$bytes" in x) return Uint8Array.from(x.$bytes.match(/../g) ?? [], (h) => parseInt(h, 16));
+			if ("$big" in x) return BigInt(x.$big);
+			if ("$undef" in x) return undefined;
+			return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, dec(v)]));
+		}
+		return x;
+	};
+	const norm = (v) => {
+		if (v instanceof Uint8Array) return Array.from(v, (b) => b.toString(16).padStart(2, "0")).join("");
+		if (typeof v === "bigint") return v + "n";
+		if (Array.isArray(v)) return v.map(norm);
+		if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, norm(x)]));
+		return v;
+	};
+	const strings = (x, out = []) => {
+		if (typeof x === "string") out.push(x);
+		else if (Array.isArray(x)) for (const v of x) strings(v, out);
+		else if (x && typeof x === "object") for (const v of Object.values(x)) strings(v, out);
+		return out;
+	};
+	const message = (e) => String((e && e.message) || e).split("\\n")[0];
+	// One recorded run: deploy, setup calls, attacked call (the last call; none for the constructor).
+	async function run(encoded) {
+		const trace = dec(encoded);
+		const phases = [trace.deploy, ...trace.calls];
+		let phase = 0;
+		let used = {};
+		const witnesses = {};
+		for (const name of witnessNames) {
+			witnesses[name] = (ctx) => {
+				const i = used[name] ?? 0;
+				used[name] = i + 1;
+				const list = phases[phase].witnesses[name];
+				if (list && list.length) return [ctx.privateState, list[Math.min(i, list.length - 1)]];
+				// Not read in this call when recorded: the value it had last.
+				for (let p = phase - 1; p >= 0; p--) {
+					const l = phases[p].witnesses[name];
+					if (l && l.length) return [ctx.privateState, l[l.length - 1]];
+				}
+				throw new Error("witness " + name + " was not read when this run was recorded");
+			};
+		}
+		let contract;
+		try {
+			contract = new Contract(witnesses);
+		} catch (e) {
+			return { setupError: message(e) };
+		}
+		let state;
+		try {
+			const init = await contract.initialState(rt.createConstructorContext({}, PK), ...trace.deploy.args);
+			state = init.currentContractState.data;
+		} catch (e) {
+			if (trace.calls.length === 0) return { ok: false, error: message(e) };
+			return { setupError: "constructor: " + message(e) };
+		}
+		if (trace.calls.length === 0) {
+			const enc = norm(state.state.encode());
+			const ops = Array.isArray(enc.content) ? enc.content : [enc];
+			return { ok: true, ops, shape: ops.map((o) => (o && o.tag) ?? "?").join(",") };
+		}
+		for (let i = 0; i < trace.calls.length; i++) {
+			const c = trace.calls[i];
+			phase = i + 1;
+			used = {};
+			const ctx = rt.createCircuitContext({
+				circuitId: c.circuit,
+				contractAddress: rt.DUMMY_ADDRESS,
+				coinPublicKeyOrZswapState: PK,
+				contractState: state,
+				privateState: {},
+				time: c.time,
+			});
+			let r;
+			try {
+				r = await contract.circuits[c.circuit](ctx, ...c.args);
+			} catch (e) {
+				if (i < trace.calls.length - 1) return { setupError: "setup call " + c.circuit + ": " + message(e) };
+				return { ok: false, error: message(e) };
+			}
+			if (i < trace.calls.length - 1) {
+				state = r.context.callContext.currentQueryContext.state;
+				continue;
+			}
+			const ops = norm(r.context.callProofDataTrace.at(-1).publicTranscript);
+			return { ok: true, ops, shape: ops.map((o) => Object.keys(o)[0]).join(",") };
+		}
+	}
+	const at = (o, base, key) => {
+		if (key === "shape") return o.shape;
+		if (o.shape !== base.shape) return "shape:" + o.shape;
+		return JSON.stringify(o.ops[Number(key.slice(3))]);
+	};
+	// Whether the hole the engine found is still there. Every run but the attack must succeed.
+	async function check(replay) {
+		const out = [];
+		for (const [i, r] of replay.runs.entries()) {
+			const o = await run(r.trace);
+			if (o.setupError) return { setupError: r.label + ": " + o.setupError };
+			const attack = replay.check.kind === "rejects" && i === 1;
+			if (!o.ok && !attack) return { setupError: r.label + ": " + o.error };
+			out.push(o);
+		}
+		const c = replay.check;
+		if (c.kind === "rejects") return { hole: out[1].ok };
+		if (c.kind === "notContains") {
+			const v = c.key === "shape" ? null : out[0].ops[Number(c.key.slice(3))];
+			return { hole: strings(v).some((s) => s === c.encoding || s === c.encoding + "n") };
+		}
+		return { hole: at(out[1], out[0], c.key) === at(out[0], out[0], c.key) };
+	}
+	return { run, check };
+}`;
+function encodeValue(v) {
+  if (v instanceof Uint8Array) return { $bytes: Buffer.from(v).toString("hex") };
+  if (typeof v === "bigint") return { $big: v.toString() };
+  if (v === void 0) return { $undef: 1 };
+  if (Array.isArray(v)) return v.map(encodeValue);
+  if (v && typeof v === "object") {
+    const proto = Object.getPrototypeOf(v);
+    if (proto !== Object.prototype && proto !== null)
+      throw new Error(`cannot write a value of class ${proto?.constructor?.name ?? "?"}`);
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, encodeValue(x)]));
+  }
+  return v;
+}
+function encodeTrace(t) {
+  const call = (c) => ({
+    circuit: c.circuit,
+    args: encodeValue(c.args),
+    ...c.time === void 0 ? {} : { time: c.time },
+    witnesses: encodeValue(c.witnesses)
+  });
+  return { deploy: call(t.deploy), calls: t.calls.map(call) };
+}
+function loadReplay(c) {
+  const make = new Function(`${REPLAY_JS}
+return proofkitReplay;`)();
+  return make(
+    c.rt,
+    c.Contract,
+    c.witnesses.map((w) => w.name)
+  );
+}
+function importPath(fromFile, compiledDir) {
+  const p = relative2(dirname2(fromFile), join5(compiledDir, "contract", "index.js")).split(sep).join("/");
+  return p.startsWith(".") ? p : `./${p}`;
+}
+async function exportTests(c, report, outFile) {
+  const replay = loadReplay(c);
+  const failures = [];
+  const kept = [];
+  for (const u of report.units) {
+    for (const i of u.inputs) {
+      for (const f of i.findings) {
+        if (!f.failure) continue;
+        const e = { circuit: u.circuit, input: i.input, finding: f };
+        failures.push(e);
+        const r = f.replay;
+        if (!r) {
+          e.skipped = "no recorded runs (attack without replay)";
+          continue;
+        }
+        if (r.unavailable) {
+          e.skipped = r.unavailable;
+          continue;
+        }
+        let data;
+        try {
+          data = {
+            check: r.check,
+            runs: r.runs.map((x) => ({ label: x.label, trace: encodeTrace(x.trace) }))
+          };
+        } catch (err) {
+          e.skipped = err.message;
+          continue;
+        }
+        data = JSON.parse(JSON.stringify(data));
+        const res = await replay.check(data);
+        if (res.setupError) e.skipped = `replay did not run: ${res.setupError}`;
+        else if (!res.hole) e.skipped = "replay did not show the hole";
+        else kept.push({ f: e, data });
+      }
+    }
+  }
+  if (kept.length === 0) return { text: null, failures };
+  const contract = report.source ?? report.contract;
+  const name = contract.split(/[\\/]/).pop() ?? "contract";
+  const tests = kept.map(({ f }, k) => {
+    const d = f.finding;
+    const title = `${f.circuit} ${f.input} [${d.attack}] ${d.kind.toLowerCase()} at ${d.location}`;
+    const why = `${title}: ${d.detail} (criteria ${d.criteria.join(", ")})`;
+    return `	it(${JSON.stringify(title)}, async () => {
+		const r = await replay.check(FAILURES[${k}]);
+		expect(r.setupError, "the recorded setup no longer runs: the contract changed since export; run proofkit export again").toBeUndefined();
+		expect(r.hole, ${JSON.stringify(why)}).toBe(false);
+	}, 120_000);`;
+  }).join("\n\n");
+  const text = `// @ts-nocheck
+// Generated by proof-kit ${report.version} (\`proofkit export\`) from ${name}
+// (compiler ${report.compilerVersion}, runtime ${report.runtimeVersion}, seed ${report.options.seed}).
+// Each test replays the runs behind one failure of \`proofkit attack\` with the Compact runtime
+// and the compiled contract only. It fails while the hole is there and passes once the
+// contract rejects the attack or hides the value. If a test says the recorded setup no
+// longer runs, the contract changed: run \`proofkit export\` again.
+import * as rt from "@midnight-ntwrk/compact-runtime";
+import { describe, expect, it } from "vitest";
+import { Contract } from ${JSON.stringify(importPath(outFile, c.dir))};
+
+${REPLAY_JS}
+
+const WITNESSES = ${JSON.stringify(c.witnesses.map((w) => w.name))};
+const replay = proofkitReplay(rt, Contract, WITNESSES);
+
+const FAILURES = ${JSON.stringify(
+    kept.map((k) => k.data),
+    null,
+    1
+  )};
+
+describe(${JSON.stringify(`proof-kit: ${name}`)}, () => {
+${tests}
+});
+`;
+  return { text, failures };
+}
+
 // src/format.ts
 var LABEL = {
   EXPOSED: "FAIL exposed",
@@ -3391,6 +3797,9 @@ var USAGE = `usage: proofkit attack <compiled-dir> [--source <file.compact>] [--
                          [--spec <privacy-spec.json> | --no-spec]
                          [--budget <n>] [--seed <n>] [--circuit <name>]...
 
+       proofkit export <compiled-dir> [--out <file.test.ts>] [--source <file.compact>]
+                       [--spec <privacy-spec.json> | --no-spec] [--budget <n>] [--seed <n>]
+
        proofkit map <report.json | compiled-dir> [<report.json | compiled-dir>]
                     [--title <a> [--title <b>]] [--heading <h>] [--spec <file> | --no-spec] [--out <file.md>]
 
@@ -3409,6 +3818,9 @@ only (each contract runs in its own process, 180 s limit unless --timeout); per-
 holed and a fixed version side by side. A compiled-dir is attacked first.
 \`compare\` attacks two options at one design decision with the same spec and lists every input
 whose map color differs (exit 0 when it ran, 2 on usage or compile error; failures do not change it).
+\`export\` attacks the contract and writes each failure as a vitest test (default
+proof-attack.test.ts) that replays it with the Compact runtime alone: it fails while the hole is
+there. Exit 0 when every failure was written (or there was none), 1 when some could not be.
 <compiled-dir> is the output directory given to \`compact compile\` (it holds contract/ and compiler/).
 Exit code of attack: 0 no failures and every input tested, 1 failures found, 2 usage or load error,
 3 no failures but some inputs untestable (not checked, so not a pass).`;
@@ -3417,6 +3829,7 @@ async function main(argv) {
   if (cmd === "map" && dir) return mapMain([dir, ...rest]);
   if (cmd === "bench") return benchMain(argv.slice(1));
   if (cmd === "compare") return compareMain(argv.slice(1));
+  if (cmd === "export") return exportMain(argv.slice(1));
   if (cmd !== "attack" || !dir) {
     process.stderr.write(`${USAGE}
 `);
@@ -3477,6 +3890,60 @@ ${USAGE}
 `);
   if (report.summary.failures > 0) return 1;
   return report.summary.untestable > 0 || report.summary.untestableCircuits > 0 ? 3 : 0;
+}
+var EOL = "\n";
+async function exportMain(args) {
+  let dir;
+  let source;
+  let specPath;
+  let noSpec = false;
+  let out = "proof-attack.test.ts";
+  let budget;
+  let seed;
+  const withValue = ["--out", "--source", "--spec", "--budget", "--seed"];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (withValue.includes(a) && (args[i + 1] === void 0 || args[i + 1].startsWith("--"))) {
+      process.stderr.write(`${a} needs a value${EOL}${USAGE}${EOL}`);
+      return 2;
+    }
+    if (a === "--out") out = args[++i];
+    else if (a === "--source") source = args[++i];
+    else if (a === "--spec") specPath = args[++i];
+    else if (a === "--no-spec") noSpec = true;
+    else if (a === "--budget") budget = Number(args[++i]);
+    else if (a === "--seed") seed = Number(args[++i]);
+    else if (a.startsWith("--") || dir !== void 0) {
+      process.stderr.write(`unknown option ${a}${EOL}${USAGE}${EOL}`);
+      return 2;
+    } else dir = a;
+  }
+  if (!dir) {
+    process.stderr.write(`${USAGE}${EOL}`);
+    return 2;
+  }
+  let compiled;
+  let spec = null;
+  try {
+    compiled = await loadCompiled(dir, source);
+    const p = noSpec ? null : specPath ?? findSpec(compiled.sourceFile);
+    spec = p ? loadSpec(p) : null;
+  } catch (e) {
+    process.stderr.write(`cannot load ${dir}: ${e.message}${EOL}`);
+    return 2;
+  }
+  const report = await attack(compiled, { spec, budget, seed, replay: true });
+  const res = await exportTests(compiled, report, resolve5(out));
+  const written = res.failures.filter((f) => !f.skipped);
+  if (res.text !== null) writeFileSync2(out, res.text);
+  const lines = res.failures.length === 0 ? ["no failures: nothing to export"] : [
+    `${written.length} of ${res.failures.length} failure(s) written${res.text !== null ? ` to ${out}` : ""}`
+  ];
+  for (const f of res.failures)
+    if (f.skipped)
+      lines.push(`  not written: ${f.circuit} ${f.input} [${f.finding.attack}]: ${f.skipped}`);
+  process.stdout.write(`${lines.join(EOL)}${EOL}`);
+  return written.length === res.failures.length ? 0 : 1;
 }
 async function benchMain(args) {
   let scenarios = "bench/scenarios";

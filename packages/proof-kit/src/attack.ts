@@ -1050,6 +1050,8 @@ async function attackLeaf(
 	// contract rejected, and a verdict cannot rest on a sample set they cut short.
 	let capDrops = 0;
 	let capReason = "run cap reached";
+	// Set when recovery of a low-entropy value ended without reaching it.
+	let budgetOut = false;
 	for (const v of values.slice(1)) {
 		const o = await observe(withLeaf(base, h, v));
 		if (o.capped) {
@@ -1245,6 +1247,7 @@ async function attackLeaf(
 								? `not recovered within ${opts.budget} candidates (the value lies beyond them)`
 								: `not recovered within ${opts.budget} candidates`;
 				f.evidence = { ...f.evidence, tried: capHit ? tried : opts.budget };
+				if (h.entropy !== "secret" && !capHit) budgetOut = true;
 			}
 		}
 	}
@@ -1257,6 +1260,12 @@ async function attackLeaf(
 			f.detail = `${f.detail}; the value equals what a following setup call wrote, so it may be that value read back: check by hand`;
 		}
 		f.criteria = criteriaFor(f);
+	}
+	if (budgetOut && !report.findings.some((f) => f.failure)) {
+		// A low-entropy value the candidates did not reach is not shown to be hidden: a
+		// larger budget may still recover it, so it must not read as proof-only.
+		report.status = "untestable";
+		report.reason = `not recovered within ${opts.budget} candidates: a low-entropy value may still be recoverable with a larger --budget`;
 	}
 	if (capDrops > 0) {
 		if (report.findings.some((f) => f.failure)) {

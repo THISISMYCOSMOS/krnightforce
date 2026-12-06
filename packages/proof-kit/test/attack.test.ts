@@ -379,6 +379,12 @@ describe("verdicts rest on runs that happened", () => {
 		const f = findings(small, "record", "witness:points").find((x) => x.location === "op 1");
 		expect(f).toMatchObject({ kind: "TAG", failure: false });
 		expect(f?.detail).toContain("lies beyond them");
+		// Not reached is not shown hidden: the input is untestable, never proof-only.
+		const pts = small.units
+			.find((u) => u.circuit === "record")
+			?.inputs.find((i) => i.input === "witness:points");
+		expect(pts).toMatchObject({ status: "untestable" });
+		expect(pts?.reason).toMatch(/not recovered within 1000 candidates/);
 		const big = await attack(await loadCompiled(fixture("a2_threshold")), { budget: 6000 });
 		const g = findings(big, "record", "witness:points").find((x) => x.attack === "A2");
 		expect(g).toMatchObject({ kind: "RECOVERABLE", failure: true });

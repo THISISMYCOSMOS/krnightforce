@@ -6,7 +6,9 @@ version: 0.0.1
 
 # Proof Kit: privacy map
 
-The map shows each hidden input, the circuits that use it, and what each circuit leaves on chain. Every color is copied from the proof-kit engine report (`proofkit attack --json`). You run the command and explain the picture; you never color anything yourself.
+> Paths under `docs/`, `bench/` and `packages/` in this skill and its `references/` name files in the [krnightforce repository](https://github.com/THISISMYCOSMOS/krnightforce). They are not shipped with the plugin and are not in the user's project; do not search for them. Everything the steps need is in `references/`.
+
+The map shows each hidden input, the circuits that use it, and what each circuit leaves on chain. Every color is copied from the proof-kit engine report (`attack --json`). You run the command and explain the picture; you never color anything yourself.
 
 ## When NOT to use
 
@@ -47,4 +49,4 @@ A compiled directory is attacked first (with `--spec`, or `privacy-spec.json` ne
 
 Go from left to right: the red inputs first (which circuit, which attack, the criterion from `proof:proof-attack`), then gray, then the rest by count. When comparing two versions, say which nodes changed color and which change in the contract caused it; for the fix itself, use `proof:proof-spec`.
 
-Example: `docs/design-guide/map-health-credential.md`.
+Example (Korean, repository only): [map-health-credential.md](https://github.com/THISISMYCOSMOS/krnightforce/blob/main/docs/design-guide/map-health-credential.md).

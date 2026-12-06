@@ -9,7 +9,7 @@ Draw the privacy map from attack results. Load the `proof:proof-map` skill first
 
 ## Step 1: Get results
 
-Use the latest engine JSON (`proofkit attack ... --json`). If there are no results, run `/proof:attack` first. The map is drawn only from results; never color a node from reading the code.
+Use the latest engine JSON (`attack ... --json`). If there are no results, run `/proof:attack` first. The map is drawn only from results; never color a node from reading the code.
 
 ## Step 2: Render
 
@@ -21,4 +21,4 @@ Colors: hidden, proof-only, public, at risk, and gray for "시험 못 함" (unte
 
 ## Step 3: README (planned)
 
-Insert or update the `## Privacy` section in the project README with the map, the intended-disclosure list (from `proofkit accept` reasons), and the out-of-scope note. Show the diff to the user before writing.
+Insert or update the `## Privacy` section in the project README with the map, the intended-disclosure list (from the reasons in `privacy-spec.json`), and the out-of-scope note. Show the diff to the user before writing.

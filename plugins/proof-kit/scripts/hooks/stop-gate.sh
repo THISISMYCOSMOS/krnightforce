@@ -102,18 +102,22 @@ compile() {
 
 PROBLEMS=""
 CONTRACTS=$(changed_contracts)
-touch "$STATE/last-run"
+# Without git, last-run marks what was checked; it moves only once every file was, so a
+# run cut short leaves the remaining files changed for the next stop.
+touch "$STATE/run-start"
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	hash=$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex"))' "$f")
 	if grep -qxF "$hash $f" "$STATE/checked"; then
 		continue
 	fi
-	printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
+	# Recorded only once the check has finished, so a run cut short (hook timeout) is
+	# checked again at the next stop instead of passing from then on.
 	out="$STATE/build/$(printf '%s' "${f%.compact}" | tr '/ ' '__')"
 	rm -rf "$out"
 	if ! compile "$f" "$out" >/dev/null 2>"$STATE/compile.err"; then
 		PROBLEMS+="- $f: does not compile, so it was not tested ($(head -n 1 "$STATE/compile.err"))"$'\n'
+		printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
 		continue
 	fi
 	set +e
@@ -133,11 +137,13 @@ process.stdout.write(`${s.failures} failure(s), ${s.untestable} untestable input
 		PROBLEMS+="- $f: the engine could not run (exit $code: $(head -n 1 "$STATE/attack.err"))"$'\n'
 		;;
 	esac
+	printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
 done <<<"$CONTRACTS"
+mv "$STATE/run-start" "$STATE/last-run"
 
 if [ -n "$PROBLEMS" ]; then
 	REASON="proof-kit: changed contracts are not clean.
-${PROBLEMS}Run \`proofkit attack <compiled-dir> --source <file>\` on each, fix the failures or tell the user why they stay. An untestable input was not checked, so it is not a pass; say so instead of calling the contract safe."
+${PROBLEMS}Run /proof:attack on each, fix the failures or tell the user why they stay. An untestable input was not checked, so it is not a pass; say so instead of calling the contract safe."
 	node -e 'process.stdout.write(JSON.stringify({ decision: "block", reason: process.argv[1] }))' "$REASON"
 fi
 exit 0

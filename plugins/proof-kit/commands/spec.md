@@ -7,7 +7,7 @@ argument-hint: "[path/to/contract.compact]"
 
 Write a privacy spec for a Compact contract. Load the `proof:proof-spec` skill first and follow it.
 
-> Status: the design guide (`docs/design-guide.md`) and the `proof:proof-spec` skill exist. The engine reads `privacy-spec.json` (`--spec`).
+> Status: the design guide ([docs/design-guide.md](https://github.com/THISISMYCOSMOS/krnightforce/blob/main/docs/design-guide.md), repository only) and the `proof:proof-spec` skill exist. The engine reads `privacy-spec.json` (`--spec`).
 
 ## Steps
 

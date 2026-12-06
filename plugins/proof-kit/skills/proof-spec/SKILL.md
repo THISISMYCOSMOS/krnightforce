@@ -1,12 +1,14 @@
 ---
 name: proof:proof-spec
-description: Use when designing a Compact (Midnight) contract's privacy before or while writing it. Judges what to hide, show or share with one verifier and waits for the user's OK (gate) before circuit design; then designs, writes a compilable skeleton, compares two designs at a fork by running them (proofkit compare), and runs attack tests. Also use when an attack test failed and the user needs the broken criterion and fix. Produces a design proposal, a per-circuit design table (circuit-design.md) and privacy-spec.json.
+description: Use when designing a Compact (Midnight) contract's privacy before or while writing it. Judges what to hide, show or share with one verifier and waits for the user's OK (gate) before circuit design; then designs, writes a compilable skeleton, compares two designs at a fork by running them (the engine's compare), and runs attack tests. Also use when an attack test failed and the user needs the broken criterion and fix. Produces a design proposal, a per-circuit design table (circuit-design.md) and privacy-spec.json.
 version: 0.0.2
 ---
 
 # Proof Kit: privacy design
 
-A contract is two things (Kachina): what it does, and what it reveals. You help the user design both, against the twelve criteria in `references/criteria.md`, and write down what it reveals as a leakage description the user agrees to. `/proof:attack` then checks the contract against it. The human guide is `docs/design-guide.md`.
+> Paths under `docs/`, `bench/` and `packages/` in this skill and its `references/` name files in the [krnightforce repository](https://github.com/THISISMYCOSMOS/krnightforce). They are not shipped with the plugin and are not in the user's project; do not search for them. Everything the steps need is in `references/`.
+
+A contract is two things (Kachina): what it does, and what it reveals. You help the user design both, against the twelve criteria in `references/criteria.md`, and write down what it reveals as a leakage description the user agrees to. `/proof:attack` then checks the contract against it. The human guide is [docs/design-guide.md](https://github.com/THISISMYCOSMOS/krnightforce/blob/main/docs/design-guide.md) in the repository; it is not shipped with the plugin, and everything this skill needs is in `references/`.
 
 ## When NOT to use
 
@@ -26,9 +28,9 @@ A contract is two things (Kachina): what it does, and what it reveals. You help 
 7. **Read each secret witness once** per circuit and reuse the local; two calls are two independent inputs (probe p29).
 8. **Recompute results in the circuit.** Committing to a value computed elsewhere fixes it but proves nothing.
 9. **Say what the proof does not guarantee** (real-world truth of inputs, completeness of submission, deletion) before designing circuits. First-time builders often assume a proof covers these.
-10. **Bind every witness.** An input nothing constrains is the most common real circuit bug (`docs/evidence.md`). For each witness, name what binds it in the `bound by` column of `circuit-design.md` before writing the skeleton. An empty cell is a design gap: stop and ask.
+10. **Bind every witness.** An input nothing constrains is the most common real circuit bug ([evidence](https://github.com/THISISMYCOSMOS/krnightforce/blob/main/docs/evidence.md)). For each witness, name what binds it in the `bound by` column of `circuit-design.md` before writing the skeleton. An empty cell is a design gap: stop and ask.
 
-Lessons from a real build (Korean): `docs/design-guide/lessons-first-build.md`.
+Lessons from a real build (Korean, repository only): [lessons-first-build.md](https://github.com/THISISMYCOSMOS/krnightforce/blob/main/docs/design-guide/lessons-first-build.md).
 
 ## Talking to a first-time builder
 
@@ -63,7 +65,7 @@ Ask "Is this right?" Once the user agrees, keep the plan as the `story` of `priv
 
 **Step 4. Skeleton.** Write a compilable Compact skeleton from `circuit-design.md`: ledger fields, witnesses, circuits and the hiding building blocks, following the rules in `references/skeleton.md`. Compile it with `compact compile --skip-zk`. A compile error is fixed before going on.
 
-**Step 5. Attack and map.** Run `/proof:attack` (engine: `proofkit attack <dir> --spec privacy-spec.json`), then `/proof:map`. For each failure, name the criterion from its `criteria` field and the matching pattern from `references/patterns.md` (pitfall first, then the fix), fix it, and rerun until the tests pass.
+**Step 5. Attack and map.** Run `/proof:attack` (engine: `node "${CLAUDE_PLUGIN_ROOT}/engine/proofkit.mjs" attack <dir> --spec privacy-spec.json`), then `/proof:map`. For each failure, name the criterion from its `criteria` field and the matching pattern from `references/patterns.md` (pitfall first, then the fix), fix it, and rerun until the tests pass.
 
 ## Fork comparison
 
@@ -72,13 +74,13 @@ Used during steps 3 and 4. A fork is a point where two reasonable designs reveal
 1. Write both options as small compilable variants (`A.compact`, `B.compact`).
 2. Run:
    ```
-   proofkit compare A.compact B.compact --spec privacy-spec.json --title "<option A>" --title "<option B>"
+   node "${CLAUDE_PLUGIN_ROOT}/engine/proofkit.mjs" compare A.compact B.compact --spec privacy-spec.json --title "<option A>" --title "<option B>"
    ```
 3. Show the user the "what differs" table and the two maps.
 4. Let the user choose. Recommend one, with a reason.
 
 Only ask about forks that change what is revealed or who vouches. Do not ask about choices that change neither. The verdicts come from the engine run, never from your reading of the code.
 
-If `compact` or `proofkit` is not available, say so, show both options with what each is designed to reveal, mark the comparison "not run", and recommend one. Do not present a verdict.
+If `compact` is not available or the engine cannot run, say so, show both options with what each is designed to reveal, mark the comparison "not run", and recommend one. Do not present a verdict.
 
-Worked examples of the flow: `docs/design-guide/walkthrough-health-credential.md`; from a one-line request, with step 1 planning the situation: `docs/design-guide/walkthrough-car-club.md`, `docs/design-guide/walkthrough-scholarship.md`.
+Worked examples of the flow (Korean, repository only; the steps above do not depend on them): [walkthrough-health-credential.md](https://github.com/THISISMYCOSMOS/krnightforce/blob/main/docs/design-guide/walkthrough-health-credential.md); from a one-line request, with step 1 planning the situation: [walkthrough-car-club.md](https://github.com/THISISMYCOSMOS/krnightforce/blob/main/docs/design-guide/walkthrough-car-club.md), [walkthrough-scholarship.md](https://github.com/THISISMYCOSMOS/krnightforce/blob/main/docs/design-guide/walkthrough-scholarship.md).
