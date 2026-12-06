@@ -403,6 +403,15 @@ describe("verdicts rest on runs that happened", () => {
 		expect(salt?.reason).not.toMatch(/needs a scenario/);
 	}, 120_000);
 
+	it("reports an input as untestable when the cap cut its samples short and the runs so far agree", async () => {
+		const r = await attack(await loadCompiled(fixture("red_fixed")), { runCap: 3 });
+		const num = r.units
+			.find((u) => u.circuit === "threshold")
+			?.inputs.find((i) => i.input === "witness:secret_num");
+		expect(num).toMatchObject({ status: "untestable", findings: [] });
+		expect(num?.reason).toMatch(/run cap reached/);
+	}, 120_000);
+
 	it("finds a leak inside a narrow window above a stored value", async () => {
 		const r = await run("setup_window");
 		const fs = findings(r, "window", "witness:score");

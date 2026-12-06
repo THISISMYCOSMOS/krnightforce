@@ -2422,7 +2422,13 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
     if (pool.some((x) => valueAt(x.o, baseObs, key2) !== valueAt(baseObs, baseObs, key2)))
       differing.push(key2);
   }
-  if (differing.length === 0) return report;
+  if (differing.length === 0) {
+    if (capDrops > 0) {
+      report.status = "untestable";
+      report.reason = capReason;
+    }
+    return report;
+  }
   const needRecovery = [];
   for (const key2 of differing) {
     const where = isConstructor ? "ledger" : key2 === "result" ? "result" : key2 === "shape" || isPathOp(baseObs, key2) ? "path" : "value";

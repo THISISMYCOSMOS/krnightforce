@@ -966,7 +966,14 @@ async function attackLeaf(
 		if (pool.some((x) => valueAt(x.o, baseObs, key) !== valueAt(baseObs, baseObs, key)))
 			differing.push(key);
 	}
-	if (differing.length === 0) return report;
+	if (differing.length === 0) {
+		// Nothing moved in the runs that happened, but runs the cap refused might have.
+		if (capDrops > 0) {
+			report.status = "untestable";
+			report.reason = capReason;
+		}
+		return report;
+	}
 
 	const needRecovery: string[] = [];
 	for (const key of differing) {
