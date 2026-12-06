@@ -1,10 +1,10 @@
 # Bench
 
-`proofkit bench` (planned; see `docs/plan.md` section 9) measures whether the engine is good enough to propose upstream (midnight-expert). It is run locally; the report `bench-report.md` goes into the PR description.
+`proofkit bench` (see `docs/plan.md` section 9) measures whether the engine is good enough to propose upstream (midnight-expert). It is run locally; the report `bench-report.md` goes into the PR description.
 
 ## What lives here
 
-- `scenarios/`: self-written contract pairs (a holed version and a fixed version) with answer keys. Public.
+- `scenarios/`: self-written contract pairs (a holed version and a fixed version) with answer keys. Public. 8 pairs as of 2026-12-06; criterion 1 below targets 10+.
 - `schema/answer-key.schema.json`: the answer-key format.
 
 **Answer keys for third-party repositories are NOT stored in this public repository.** Unseen-repo answer keys and any finding about someone else's code are kept privately; authors are told first, and reports never name their repositories.
