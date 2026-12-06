@@ -13,8 +13,8 @@ Write a privacy spec for a Compact contract. Load the `proof:proof-spec` skill f
 
 The step numbers are the skill's (`SKILL.md`, "Flow").
 
-1. Plan: restate the app, list the circuits, and check the plan for conflicts (skill step 1).
+1. Plan: restate the app, list the circuits, run the plan check (skill `references/design-tips.md`, Part D: a type per plan sentence, five lifecycle questions), and check the plan for conflicts (skill step 1).
 2. Data inventory with a proposal per item, then the gate: wait for the user's OK before any circuit design (skill step 2).
-3. Ask the open questions, give the design proposal, and after the user agrees to part 2 write `privacy-spec.json` and `circuit-design.md` next to the contract (skill step 3). Stop and ask about every empty `bound by`.
+3. Ask the open questions, give the design proposal, and after the user agrees to part 2 write `privacy-spec.json` and `circuit-design.md` next to the contract (skill step 3). Stop and ask about every empty `bound by` and every empty recovery cell in `## Kept by the user`. Then run the design check (skill `references/design-tips.md`, Part B) and show the tested and untested items with their fixes.
 4. Write and compile the skeleton (skill step 4).
-5. Run `/proof:attack`, then `/proof:map`. For each failure, apply the matching fix pattern from the skill's `references/patterns.md` (pitfall first), then rerun (skill step 5).
+5. Run `/proof:attack`, then `/proof:map`. For each failure, apply the matching fix pattern from the skill's `references/patterns.md` (pitfall first), then rerun (skill step 5). When the run passes, still list the untested items from the design check.

@@ -15,7 +15,7 @@ Example: `redeem` in `split-witness/fixed/pass.compact`; helpers in `club.compac
 
 ## 2. Commitments with a fresh nonce
 
-The nonce is a witness the user keeps, one per value. Never a constant, never derived from the secret.
+The nonce is a witness the user keeps, one per value. Never a constant, never derived from the secret. On the DApp side, generate it once, store it in private state and have the witness return the stored value; a witness that draws a new random value on every call gives each call site a different one (official guide, "Manage private state with witnesses"). It is a row of `## Kept by the user`.
 
 ```
 sealed_bid = persistentCommit<Uint<16>>(bid_amount(), bid_nonce());

@@ -12,6 +12,7 @@ The design proposal (`design-output.md`) is read once in chat. This file keeps t
 6. **Keep it in step with the spec.** When the design changes (a fork comparison, a fix after a failing test), update this table and `privacy-spec.json` together. Every `hidden` row should have a matching `hidden` entry in the spec, and every `fact`, `path` or `public` row a `mayReveal` entry for that circuit. A `fact` or `path` witness is also listed under `hidden` (only the fact or the branch may leave, not the value), with its `range`. A `public` arg needs only the `mayReveal` entry.
 7. **Helper witnesses get rows too.** Nonces, secrets and Merkle paths are witnesses: give each a row and a `bound by`. Typical cells: a nonce is `free: fresh random per value, kept by <who>`; a secret behind a stored key is `stored key: <field>`; a member secret is `ledger: <tree> root, leaf = leafOf(secret)`; a path is `ledger: <tree> root, leaf = leafOf(secret)` (T4 checks this one). They go under `hidden` in the spec without a `range`.
 8. **`pattern` for a fact row** is the building block that binds the value, usually `commit` (the fact is checked against a stored commitment). There is no `fact` pattern.
+9. **What the user keeps.** Every `secret-key` witness, every nonce and every secret that feeds a nullifier gets a row under `## Kept by the user`: when it is created, which circuits need it, what the user can no longer do if it is lost, and how it is recovered. `none` is a valid recovery, written with the consequence the user accepts (`none: the bid is void`). An empty recovery cell is a design gap (rule 4). `design-tips.md` Part D3.
 
 ## Format
 
@@ -30,6 +31,10 @@ The design proposal (`design-output.md`) is read once in chat. This file keeps t
 | field | type | written by | holds | reader learns |
 | --- | --- | --- | --- | --- |
 
+## Kept by the user
+| value | created at | needed by | if lost | recovery |
+| --- | --- | --- | --- | --- |
+
 ## Design gaps
 - none
 ```
@@ -44,6 +49,8 @@ Column values:
 | `pattern` | `commit`, `nullifier`, `merkle-member`, `secret-key` (a key hash is stored; the caller proves it knows the secret), `none`, or `other: <name>` |
 | `bound by` | e.g. `issuer: issuer_commit`, `ledger: credentials[id]`, `stored key: adminKeyHash`, `free: the voter's own choice` |
 | `holds` | `value`, `commitment`, `nullifier`, `key-hash`, `merkle-tree`, `counter`, `set-of-ids`, or `other: <what>` |
+| `if lost` | what the user can no longer do, in the app's words: "cannot enter", "cannot open the bid" |
+| `recovery` | `reissue: <who, and what happens to the old entry>`, `backup: <where>`, or `none: <what the user accepts>` |
 | `reader learns` | every ledger field is public; say in words what anyone reading it learns, e.g. "which credential ids belong to adults" |
 
 ## Example
