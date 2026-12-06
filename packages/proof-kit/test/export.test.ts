@@ -15,7 +15,7 @@
 
 // D4: failures exported as vitest files reproduce in a separate vitest run that loads only
 // the Compact runtime and the compiled contract (not this package).
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -66,19 +66,24 @@ interface VitestJson {
 	}[];
 }
 
-/** Run vitest in a child process on the exported files only, with no config of this package. */
-function runExported(): VitestJson {
-	const json = join(outDir, "result.json");
-	spawnSync(
-		process.execPath,
-		[vitest, "run", "--root", outDir, "--reporter=json", `--outputFile=${json}`],
-		{
-			encoding: "utf8",
-			timeout: 300_000,
-		},
-	);
-	return JSON.parse(readFileSync(json, "utf8")) as VitestJson;
+/**
+ * Run vitest in a child process on the given folder only, with no config of this package.
+ * Asynchronous on purpose: a synchronous spawn blocks this worker for minutes, and vitest's
+ * worker RPC then times out ("Timeout calling onTaskUpdate") and fails the run.
+ */
+function runVitest(root: string): Promise<VitestJson> {
+	const json = join(root, "result.json");
+	return new Promise((done) => {
+		execFile(
+			process.execPath,
+			[vitest, "run", "--root", root, "--reporter=json", `--outputFile=${json}`],
+			{ encoding: "utf8", timeout: 300_000 },
+			() => done(JSON.parse(readFileSync(json, "utf8")) as VitestJson),
+		);
+	});
 }
+
+const runExported = (): Promise<VitestJson> => runVitest(outDir);
 
 const inlineSpec = (): LoadedSpec => ({
 	path: "inline",
@@ -104,7 +109,7 @@ describe("proofkit export (D4)", () => {
 				loadSpec(join(scenario, "privacy-spec.json")),
 			),
 		); // A1 exposed
-		result = runExported();
+		result = await runExported();
 	}, 600_000);
 
 	afterAll(() => {
@@ -155,7 +160,7 @@ describe("proofkit export (D4)", () => {
 		expect(fixed.file).toBeNull();
 	}, 120_000);
 
-	it("passes once the contract binds the Merkle path (holed export run against the fixed build)", () => {
+	it("passes once the contract binds the Merkle path (holed export run against the fixed build)", async () => {
 		const holed = exported.find((e) => e.name === "examples/member-holed")?.file as string;
 		const swapDir = join(outDir, "swap");
 		mkdirSync(swapDir, { recursive: true });
@@ -165,16 +170,7 @@ describe("proofkit export (D4)", () => {
 		);
 		expect(text).toContain("member-fixed");
 		writeFileSync(join(swapDir, "member.test.ts"), text);
-		const json = join(swapDir, "result.json");
-		spawnSync(
-			process.execPath,
-			[vitest, "run", "--root", swapDir, "--reporter=json", `--outputFile=${json}`],
-			{
-				encoding: "utf8",
-				timeout: 300_000,
-			},
-		);
-		const r = JSON.parse(readFileSync(json, "utf8")) as VitestJson;
+		const r = await runVitest(swapDir);
 		expect([r.numPassedTests, r.numFailedTests]).toEqual([1, 0]);
 	}, 300_000);
 });
