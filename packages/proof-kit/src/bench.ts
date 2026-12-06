@@ -442,7 +442,9 @@ export async function inPool<T, R>(
 function cliArgs(): string[] {
 	const here = fileURLToPath(import.meta.url);
 	const fromSrc = here.endsWith(".ts");
-	const cli = join(here, "..", fromSrc ? "cli.ts" : "cli.js");
+	// Bundled into one file (the plugin's engine/proofkit.mjs), this file is the CLI itself.
+	const bundled = !fromSrc && !here.endsWith("bench.js");
+	const cli = bundled ? here : join(here, "..", fromSrc ? "cli.ts" : "cli.js");
 	const args = [...process.execArgv];
 	if (fromSrc && !args.some((a) => a.includes("tsx"))) {
 		args.push("--import", pathToFileURL(createRequire(import.meta.url).resolve("tsx/esm")).href);

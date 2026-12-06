@@ -29,7 +29,7 @@ The proof-kit engine runs a compiled Compact contract in the local simulator and
 
 ```bash
 compact compile --skip-zk <contract.compact> <out-dir>
-npx --no-install proofkit attack <out-dir> --source <contract.compact> --json
+node "${CLAUDE_PLUGIN_ROOT}/engine/proofkit.mjs" attack <out-dir> --source <contract.compact> --json
 ```
 
 ## Reading the JSON

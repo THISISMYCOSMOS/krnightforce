@@ -22,8 +22,8 @@ set -euo pipefail
 # Changed means: modified or untracked in git (outside git, newer than the last run).
 # Each file content is attacked once: its hash goes to .proofkit-cache/stop-gate/checked,
 # so the same result never blocks twice and a reattempt (stop_hook_active) is never
-# blocked. Exits 0 without blocking on native Windows shells or when the engine is not
-# installed in the project (node_modules/.bin/proofkit).
+# blocked. Exits 0 without blocking on native Windows shells or when the project has no
+# @midnight-ntwrk/compact-runtime (not a Midnight project), which the bundled engine needs.
 
 # shellcheck source=SCRIPTDIR/_common.sh
 source "$(dirname "$0")/_common.sh"
@@ -53,9 +53,7 @@ PROJECT_ROOT="${CLAUDE_PROJECT_DIR:-$CWD}"
 if [ "$STOP_HOOK_ACTIVE" = "true" ]; then
 	exit 0
 fi
-if ! pk_engine_available "$PROJECT_ROOT"; then
-	exit 0
-fi
+ENGINE=$(pk_engine_cmd "$PROJECT_ROOT") || exit 0
 cd "$PROJECT_ROOT"
 
 STATE=.proofkit-cache/stop-gate
@@ -119,7 +117,7 @@ while IFS= read -r f; do
 		continue
 	fi
 	set +e
-	"$PROJECT_ROOT/node_modules/.bin/proofkit" attack "$out" --source "$f" --json --out "$STATE/report.json" 2>"$STATE/attack.err"
+	node "$ENGINE" attack "$out" --source "$f" --json --out "$STATE/report.json" 2>"$STATE/attack.err"
 	code=$?
 	set -e
 	case "$code" in

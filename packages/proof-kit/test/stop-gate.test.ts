@@ -14,12 +14,19 @@
 // limitations under the License.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cliCommand } from "./cli-command.js";
 
 /**
  * The plugin's Stop hook against a throwaway git project. The compiler is faked: it copies
@@ -77,18 +84,20 @@ describe.skipIf(!bash)("Stop hook", () => {
 		project = mkdtempSync(join(tmpdir(), "proofkit-stop-"));
 		bin = join(project, ".fakebin");
 		mkdirSync(bin);
-		writeFileSync(join(bin, "uname"), "#!/usr/bin/env bash\necho Linux\n");
+		// Executable on Linux and macOS too; Git Bash on Windows ignores the mode.
+		const exe = { mode: 0o755 };
+		writeFileSync(join(bin, "uname"), "#!/usr/bin/env bash\necho Linux\n", exe);
 		writeFileSync(
 			join(bin, "fake-compactc"),
 			'#!/usr/bin/env bash\nname=$(basename "$2" .compact)\n[ -d "$FAKE_BUILDS/$name" ] || { echo "error: cannot compile" >&2; exit 1; }\ncp -r "$FAKE_BUILDS/$name/." "$3/"\n',
+			exe,
 		);
-		mkdirSync(join(project, "node_modules", ".bin"), { recursive: true });
-		const cli = cliCommand()
-			.map((a) => `"${slash(a)}"`)
-			.join(" ");
-		writeFileSync(
-			join(project, "node_modules", ".bin", "proofkit"),
-			`#!/usr/bin/env bash\nexec ${cli} "$@"\n`,
+		// The hook runs the plugin's bundled engine, which loads the project's runtime.
+		mkdirSync(join(project, "node_modules", "@midnight-ntwrk"), { recursive: true });
+		symlinkSync(
+			fileURLToPath(new URL("../node_modules/@midnight-ntwrk/compact-runtime", import.meta.url)),
+			join(project, "node_modules", "@midnight-ntwrk", "compact-runtime"),
+			"junction",
 		);
 		writeFileSync(join(project, ".gitignore"), "node_modules/\n.fakebin/\n.proofkit-cache/\n");
 		git("init", "-q");
@@ -128,5 +137,11 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(stop()).toEqual({});
 		writeFileSync(join(project, "broken.compact"), "x\n");
 		expect(stop({ stop_hook_active: true })).toEqual({});
+	}, 120_000);
+
+	it("does nothing outside a Midnight project (no compact-runtime)", () => {
+		rmSync(join(project, "node_modules"), { recursive: true });
+		addContract("member-holed");
+		expect(stop()).toEqual({});
 	}, 120_000);
 });

@@ -143,7 +143,7 @@
   - CLI `proofkit attack`
   - 시험 49개 통과
 - 레포 뼈대: 플러그인, CI(컴파일러 0.36.0을 GitHub API 없이 직접 받음), bench 형식
-- 설계 가이드([design-guide.md](design-guide.md)), 패턴 예제(`docs/design-guide/examples/`), 컴파일러 실험 40개(p01~p29와 변형. p29·p29b는 실행 실험)
+- 설계 가이드([design-guide.md](design-guide.md)), 패턴 예제(`docs/design-guide/examples/`), 컴파일러 실험 41개(p01~p30과 변형. p29·p29b는 실행 실험)
 - 회로 설계(`/proof:spec`)
   - 설계 기준 12개(판정 / 안내 구분)
   - 사용자 흐름 1~5단계와 설계안 형식(다섯 부분)
@@ -275,6 +275,7 @@
 | 12/04 | 공격 T4(남의 Merkle 경로) 추가: 경로 witness에 다른 등록 leaf의 경로를 줘도 통과하면 실패(`UNBOUND`, 기준 10). 11/19에 뺀 T1~T3과는 별개로, 장부에서 답하는 경로 witness에만 적용(커밋 2f77700) | 사용자 요청("엔진이 잡게 하기"). 기준선 원본 투표·헬스장의 #7 구멍을 잡고 고친 판은 통과. 3판의 "엔진 수정은 두 가지만"과 어긋났고 결정 기록이 늦었음. 4판 J1 지원 범위에 넣음 |
 | 12/04 | 완료 기준 4판 승인: 반드시 15개(S0, J1, J2·J4, J3, J3b, J5·R2, J6, D3, D4, U4, U5, G1, G2, G3, H1–H5), 마감 12/13. D1 감사 비교와 A3 최소판은 나중에. 작업 규칙: 작업마다 기준 ID를 밝히고, ID가 없는 작업은 사용자 승인과 이 표의 기록을 먼저 함 | 사용자 승인. 3판 이후 기준 밖 작업이 이어졌다는 사용자 지적. Fable 검토 반영 |
 | 12/06 | `/proof:spec` 첫 사용자 보강(G1·G2 전제): 게이트는 "누가 봐도 되나"만 묻고 장치는 쉬운 말로 설명, 1단계 충돌 확인 4가지, 모르면 추천안 + 확인 필요 표시, 패턴 2개(공개 합계, 보증자 분리), 뼈대 규칙 11(Merkle), 설계표 `path`. 기준 밖 항목으로 `privacy-spec.json`에 선택 항목 `story`(역할·단계, 엔진은 읽지 않음)를 둠 | 사용자 승인. 처음 쓰는 사람 입장으로 두 기획(기준선 주제 1·3)을 따라가 보니 게이트가 형식뿐이고 `commands/spec.md` 단계가 스킬과 어긋남. story는 지도 기획 구조도(시안)와 잇기 위함 |
+| 12/06 | 설치 단순화: 엔진을 플러그인에 한 파일로 동봉(`plugins/proof-kit/engine/proofkit.mjs`, `npm run bundle`로 생성, `node`로 실행). `@midnight-ntwrk/compact-runtime`만 사용자 프로젝트에서 읽음. Stop 훅과 `/proof:attack`·`/proof:map`이 이 파일을 부름. main 병합 후 설치는 Claude Code 안 `/plugin` 두 줄. 플러그인 `bin/`은 claude.ai가 거부해 쓰지 않음 | 사용자 승인("둘다하자"). 설치에 `npm install <레포>/packages/proof-kit` 단계가 있어 처음 쓰는 사람이 막힘. U4·U5 재확인: Stop 훅 시험 5/5, 전체 86개 통과(1개 건너뜀), 설치된 플러그인 캐시에서 새 프로젝트 차단 확인 |
 
 ## 14. 미결정
 

@@ -35,9 +35,9 @@ The map shows each hidden input, the circuits that use it, and what each circuit
 
 ```bash
 # one contract
-npx --no-install proofkit map <compiled-dir | report.json> --out privacy-map.md
+node "${CLAUDE_PLUGIN_ROOT}/engine/proofkit.mjs" map <compiled-dir | report.json> --out privacy-map.md
 # holed and fixed side by side (same leakage description for both)
-npx --no-install proofkit map <holed-dir> <fixed-dir> --spec privacy-spec.json \
+node "${CLAUDE_PLUGIN_ROOT}/engine/proofkit.mjs" map <holed-dir> <fixed-dir> --spec privacy-spec.json \
   --title "구멍 판" --title "고친 판" --out privacy-map.md
 ```
 

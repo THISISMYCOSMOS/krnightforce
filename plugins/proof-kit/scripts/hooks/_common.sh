@@ -16,8 +16,10 @@
 
 # Sourced helper for proof-kit hooks.
 #   pk_windows_notice   prints a WSL notice and returns 0 on native Windows shells.
-#   pk_engine_available returns 0 when the proof-kit engine CLI is resolvable
-#                       from the project (npx --no-install proofkit).
+#   pk_engine_cmd       prints the engine bundled with the plugin (engine/proofkit.mjs, run
+#                       with node). Returns 1 when node is missing or the project has no
+#                       @midnight-ntwrk/compact-runtime, which the engine loads from there.
+#   pk_engine_available returns 0 when pk_engine_cmd finds the engine.
 
 pk_windows_notice() {
 	case "$(uname -s 2>/dev/null)" in
@@ -29,9 +31,17 @@ pk_windows_notice() {
 	return 1
 }
 
-pk_engine_available() {
+PK_PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+
+pk_engine_cmd() {
 	local root="$1"
 	[ -n "$root" ] || return 1
 	command -v node >/dev/null 2>&1 || return 1
-	[ -e "$root/node_modules/.bin/proofkit" ]
+	[ -e "$PK_PLUGIN_ROOT/engine/proofkit.mjs" ] || return 1
+	[ -d "$root/node_modules/@midnight-ntwrk/compact-runtime" ] || return 1
+	printf '%s\n' "$PK_PLUGIN_ROOT/engine/proofkit.mjs"
+}
+
+pk_engine_available() {
+	pk_engine_cmd "$1" >/dev/null
 }

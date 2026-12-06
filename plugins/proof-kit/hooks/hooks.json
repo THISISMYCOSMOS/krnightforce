@@ -6,7 +6,7 @@
 				"hooks": [
 					{
 						"type": "command",
-						"command": "bash ${CLAUDE_PLUGIN_ROOT}/scripts/hooks/post-compile-summary.sh",
+						"command": "bash \"${CLAUDE_PLUGIN_ROOT}\"/scripts/hooks/post-compile-summary.sh",
 						"timeout": 60
 					}
 				]
@@ -18,7 +18,7 @@
 				"hooks": [
 					{
 						"type": "command",
-						"command": "bash ${CLAUDE_PLUGIN_ROOT}/scripts/hooks/stop-gate.sh",
+						"command": "bash \"${CLAUDE_PLUGIN_ROOT}\"/scripts/hooks/stop-gate.sh",
 						"timeout": 300
 					}
 				]

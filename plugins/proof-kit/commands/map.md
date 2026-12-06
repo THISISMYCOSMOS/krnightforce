@@ -9,12 +9,12 @@ Draw the privacy map from attack results. Load the `proof:proof-map` skill first
 
 ## Step 1: Get results
 
-Use the latest engine JSON (`npx --no-install proofkit attack ... --json`). If there are no results, run `/proof:attack` first. The map is drawn only from results; never color a node from reading the code.
+Use the latest engine JSON (`proofkit attack ... --json`). If there are no results, run `/proof:attack` first. The map is drawn only from results; never color a node from reading the code.
 
 ## Step 2: Render
 
 ```bash
-npx --no-install proofkit map <out-dir | report.json> [<fixed-out-dir | report.json>] [--spec privacy-spec.json] --out privacy-map.md
+node "${CLAUDE_PLUGIN_ROOT}/engine/proofkit.mjs" map <out-dir | report.json> [<fixed-out-dir | report.json>] [--spec privacy-spec.json] --out privacy-map.md
 ```
 
 Colors: hidden, proof-only, public, at risk, and gray for "시험 못 함" (untestable).
