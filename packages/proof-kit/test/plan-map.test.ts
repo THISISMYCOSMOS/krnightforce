@@ -45,6 +45,7 @@ const planMap = (await import(
 	view: (spec: Spec | null, report: unknown, title: string, source?: string) => View;
 	render: (spec: Spec | null, views: View[]) => string;
 	promises: (spec: Spec) => { input: string; places: Set<string> }[];
+	resultFor: (report: unknown, input: string) => unknown;
 };
 
 const specFile = fileURLToPath(
@@ -65,6 +66,28 @@ describe("plan map", () => {
 		expect(where["witness:pass_secret"]).toBe("device");
 		expect(where["witness:birth_year"]).toBe("fact");
 		expect(where["arg:season"]).toBe("public");
+	});
+
+	it("links a parent value's difference to the leaf the engine reported", () => {
+		const report = {
+			spec: "privacy-spec.json",
+			units: [
+				{
+					circuit: "join",
+					status: "tested",
+					inputs: [
+						{
+							input: "witness:profile.age",
+							status: "tested",
+							findings: [{ kind: "EXPOSED", where: "value", onChain: true, failure: true }],
+						},
+					],
+				},
+			],
+		};
+		const r = planMap.resultFor(report, "witness:profile") as { st: string; id?: string };
+		expect(r.st).toBe("diff");
+		expect(r.id).toBe("witness:profile.age");
 	});
 
 	it("keeps a path-only promise apart from a public value", () => {

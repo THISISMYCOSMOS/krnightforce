@@ -186,6 +186,17 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(stop()).toEqual({});
 	}, 120_000);
 
+	it("says a contract beside a changed spec was skipped too (no compact-runtime)", () => {
+		addContract("member-holed");
+		git("add", "-A");
+		git("commit", "-q", "-m", "x");
+		rmSync(join(project, "node_modules"), { recursive: true });
+		writeFileSync(join(project, "privacy-spec.json"), JSON.stringify({ hidden: [] }));
+		const r = stop();
+		expect(r.decision).toBeUndefined();
+		expect(r.systemMessage).toContain("1 changed contract(s) were not checked");
+	}, 120_000);
+
 	it("says when a contract was judged without a spec", () => {
 		addContract("member-holed");
 		const r = stop();

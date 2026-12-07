@@ -92,7 +92,10 @@ export function resultFor(report, input, places = new Set()) {
 			: { st: "none", text: "결과 없음" };
 	}
 	const findings = entries.flatMap((e) => e.i.findings ?? []);
-	if (findings.some((f) => f.failure)) return { st: "diff", text: "약속과 다름" };
+	// The detail item is keyed by the input the engine reported (a leaf such as
+	// witness:profile.age), so link to that, not to the spec's parent name.
+	const failed = entries.find((e) => (e.i.findings ?? []).some((f) => f.failure));
+	if (failed) return { st: "diff", text: "약속과 다름", id: failed.i.input };
 	if (entries.some((e) => e.i.status === "untestable")) return { st: "untested", text: "미시험" };
 	if (findings.some((f) => f.evidence?.entropyAssumed))
 		return { st: "untested", text: "미시험 (복원 시도 없음)" };
@@ -307,7 +310,7 @@ const V=${data};
 const e=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 let cur=0;
 function item(x){return '<div class="it"'+(x.id?' id="d-'+e(x.id)+'"':'')+'><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.step&&x.step!==x.name?' <span class="sub">· '+e(x.step)+'</span>':'')+'<br>'+e(x.meaning)+'</span><span class="chev">›</span></button><div class="det"><dl>'+(x.next?'<dt>다음 행동</dt><dd>'+e(x.next)+'</dd>':'')+'<dt>엔진 근거</dt><dd class="m">'+e(x.evidence)+'</dd></dl></div></div>'}
-function val(x){const extra=[x.facts.length?'조건: '+x.facts.join(', '):'',x.share?x.share+' 공유':''].filter(Boolean).join(' · ');return '<div class="v"><span>'+e(x.label)+' <code>'+e(x.input)+'</code>'+(extra?'<br><span class="sub">'+e(extra)+'</span>':'')+'</span>'+(x.result.st==="diff"?'<a class="r diff" href="#d-'+e(x.input)+'">'+e(x.result.text)+'</a>':'<span class="r '+x.result.st+'">'+e(x.result.text)+'</span>')+'</div>'}
+function val(x){const extra=[x.facts.length?'조건: '+x.facts.join(', '):'',x.share?x.share+' 공유':''].filter(Boolean).join(' · ');return '<div class="v"><span>'+e(x.label)+' <code>'+e(x.input)+'</code>'+(extra?'<br><span class="sub">'+e(extra)+'</span>':'')+'</span>'+(x.result.st==="diff"?'<a class="r diff" href="#d-'+e(x.result.id||x.input)+'">'+e(x.result.text)+'</a>':'<span class="r '+x.result.st+'">'+e(x.result.text)+'</span>')+'</div>'}
 function draw(){
  const v=V[cur],c=v.counts;
  document.getElementById("name").textContent=v.contract.split(/[\\/]/).pop();document.getElementById("path").textContent=v.contract;

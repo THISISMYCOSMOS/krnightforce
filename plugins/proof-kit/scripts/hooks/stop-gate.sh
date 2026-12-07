@@ -123,6 +123,17 @@ changed_specs() {
 	fi
 }
 
+# Contracts beside a changed spec: they are judged again under the new (or no) spec.
+spec_neighbors() {
+	local s c
+	while IFS= read -r s; do
+		[ -n "$s" ] || continue
+		for c in "$(dirname "$s")"/*.compact; do
+			if [ -f "$c" ]; then printf '%s\n' "${c#./}"; fi
+		done
+	done <<<"$(changed_specs)"
+}
+
 sha() {
 	node -e '
 const fs = require("fs");
@@ -134,11 +145,11 @@ process.stdout.write(h.digest("hex"));' "$@"
 # Say why changed contracts were not checked, once per set of contents, without blocking.
 skip_notice() {
 	local why="$1" contracts key
-	contracts=$(changed_contracts)
+	contracts=$({ changed_contracts; spec_neighbors; } | grep . | sort -u || true)
 	[ -n "$contracts" ] || exit 0
 	mkdir -p "$STATE"
 	touch "$STATE/checked"
-	key="skip $(printf '%s\n' "$contracts" | while IFS= read -r f; do sha "$f"; echo " $f"; done | sha /dev/stdin)"
+	key="skip $(printf '%s\n' "$contracts" | while IFS= read -r f; do sha "$f" "$(dirname "$f")/privacy-spec.json"; echo " $f"; done | sha /dev/stdin)"
 	grep -qxF "$key" "$STATE/checked" && exit 0
 	printf '%s\n' "$key" >>"$STATE/checked"
 	local n

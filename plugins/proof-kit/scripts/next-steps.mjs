@@ -389,7 +389,9 @@ export function classify(report, { spec } = {}) {
 	for (const u of report.units ?? [])
 		for (const i of u.inputs ?? [])
 			if (
-				(i.findings ?? []).some((f) => f.onChain && f.kind === "TAG" && !f.evidence?.entropyAssumed)
+				// A tag with assumed entropy was not tried for recovery, but it is still the same
+				// on every call with the same value, so it is still a linking clue.
+				(i.findings ?? []).some((f) => f.onChain && f.kind === "TAG")
 			) {
 				const name = i.input.replace(/\..*$/, "");
 				if (!tags.has(name)) tags.set(name, []);

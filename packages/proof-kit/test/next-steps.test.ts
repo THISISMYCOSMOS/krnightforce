@@ -207,6 +207,12 @@ describe("next-steps guide", () => {
 		expect(nextSteps.guideText({ spec, units: [tag("vote")] }, { hook: true })).toContain(
 			"[link-clue] vote",
 		);
+		// A tag not tried for recovery (entropy assumed from the name) still links calls.
+		const assumed = tag("vote");
+		assumed.inputs[0].findings[0].evidence = { entropyAssumed: true } as never;
+		expect(classifyReport({ spec, units: [assumed] }).some((i) => i.row === "link-clue")).toBe(
+			true,
+		);
 		const plain = classifyReport({ spec: "privacy-spec.json", units: [tag("vote")] });
 		expect(plain.some((i) => i.row === "link-clue")).toBe(false);
 		expect(plain.some((i) => i.row === "public-declared")).toBe(true);
