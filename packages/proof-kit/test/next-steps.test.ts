@@ -13,17 +13,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
-import { type Answer, attack, loadCompiled, loadSpec } from "../src/index.js";
+import { describe, expect, it } from "vitest";
 
 /**
  * Completion criterion X2: every result the engine reports gets a plain meaning and a next
- * action. The plugin's next-steps script sorts a report into rows; here every compiled
- * fixture, bench scenario and design-guide example is attacked and no item may be left
- * without a row. The rows and the skill's reference table must list the same ids.
+ * action. The plugin's next-steps script sorts a report into rows. Here the rows are checked
+ * against the skill's reference table and against hand-made findings; bench.test.ts checks
+ * that no item of a real bench report is left without a row (no second attack run here).
  */
 type Item = { row: string | null; circuit: string | null; input: string | null; reason?: string };
 type Guide = Record<string, { meaning: string; next: string }>;
@@ -34,16 +32,12 @@ const nextSteps = (await import(
 const { GUIDE, describe: describeItem } = nextSteps;
 const classifyReport = nextSteps.classify;
 
-const managed = fileURLToPath(new URL("./fixtures/managed/", import.meta.url));
-const scenarios = fileURLToPath(new URL("../../../bench/scenarios/", import.meta.url));
 const reference = fileURLToPath(
 	new URL(
 		"../../../plugins/proof-kit/skills/proof-attack/references/next-steps.md",
 		import.meta.url,
 	),
 );
-
-const seen = new Map<string, number>();
 
 describe("next-steps guide", () => {
 	it("the script and the skill reference list the same rows", () => {
@@ -107,56 +101,5 @@ describe("next-steps guide", () => {
 		expect(items).toHaveLength(1);
 		expect(items[0].row).toBeNull();
 		expect(describeItem(items[0])).toContain("[no guide row]");
-	});
-});
-
-function targets(): { name: string; dir: string; spec: string | null }[] {
-	const out: { name: string; dir: string; spec: string | null }[] = [];
-	// Compiled by `npm run fixtures` (CI does it first); without them only the table tests run.
-	if (!existsSync(managed)) return out;
-	for (const d of readdirSync(managed, { withFileTypes: true })) {
-		if (!d.isDirectory() || d.name === "scenarios" || d.name === "examples") continue;
-		out.push({ name: d.name, dir: join(managed, d.name), spec: null });
-	}
-	for (const name of readdirSync(scenarios, { withFileTypes: true }).filter((d) =>
-		d.isDirectory(),
-	)) {
-		const answer = JSON.parse(
-			readFileSync(join(scenarios, name.name, "answer.json"), "utf8"),
-		) as Answer;
-		for (const c of answer.contracts)
-			out.push({
-				name: `scenarios/${name.name} ${c.variant}`,
-				dir: join(managed, "scenarios", `${name.name}__${c.variant}`),
-				spec: answer.spec ? join(scenarios, name.name, answer.spec) : null,
-			});
-	}
-	const examples = join(managed, "examples");
-	if (existsSync(examples))
-		for (const d of readdirSync(examples))
-			out.push({ name: `examples/${d}`, dir: join(examples, d), spec: null });
-	return out;
-}
-
-describe("X2: every reported item has a guide row", () => {
-	const all = targets();
-	if (all.length === 0) it.skip("needs compiled fixtures (npm run fixtures)", () => {});
-	for (const t of all) {
-		it(t.name, async () => {
-			const r = await attack(await loadCompiled(t.dir), { spec: t.spec ? loadSpec(t.spec) : null });
-			const items = classifyReport(JSON.parse(JSON.stringify(r)));
-			for (const i of items) seen.set(i.row ?? "(none)", (seen.get(i.row ?? "(none)") ?? 0) + 1);
-			const missing = items.filter((i) => i.row === null);
-			expect(missing, "items with no guide row").toEqual([]);
-		}, 120_000);
-	}
-	afterAll(() => {
-		// Which rows the corpus exercised, for the X2 record.
-		console.log(
-			`next-steps rows seen: ${[...seen]
-				.map(([k, v]) => `${k} ${v}`)
-				.sort()
-				.join(", ")}`,
-		);
 	});
 });
