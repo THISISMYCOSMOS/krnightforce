@@ -2688,7 +2688,7 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
           runs: [runOf(baseValue, `victim: ${h.label} = ${show(baseValue)}`)]
         });
       } else {
-        const assumed = h.entropy === "secret" && entropyAssumed(h.leaf, h.spec.name);
+        const assumed = h.entropy === "secret" && tried === 0 && entropyAssumed(h.leaf, h.spec.name);
         if (assumed) f.evidence = { ...f.evidence, entropyAssumed: true };
         f.detail = assumed ? "one-to-one function of a value assumed high-entropy from its name and type: no candidates tried. If the real value is guessable (a plate, an email, a short id) it can be recovered; identical whenever the value is reused (A3)" : h.entropy === "secret" ? "one-to-one function of a high-entropy value: not recoverable, but identical whenever the value is reused (A3)" : capHit ? `not recovered: run cap reached after ${tried} candidates` : beyond ? `not recovered within ${opts.budget} candidates (the value lies beyond them)` : `not recovered within ${opts.budget} candidates`;
         f.evidence = { ...f.evidence, tried: capHit ? tried : opts.budget };

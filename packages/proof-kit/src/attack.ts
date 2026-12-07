@@ -1249,7 +1249,9 @@ async function attackLeaf(
 			} else {
 				// High entropy taken from the type alone (no secret word in the name): no candidate
 				// was tried, so this is not shown to be hidden. Marked for the report and the map.
-				const assumed = h.entropy === "secret" && entropyAssumed(h.leaf, h.spec.name);
+				// With a numeric range in the spec, recovery did run on such a value (`tried` > 0).
+				const assumed =
+					h.entropy === "secret" && tried === 0 && entropyAssumed(h.leaf, h.spec.name);
 				if (assumed) f.evidence = { ...f.evidence, entropyAssumed: true };
 				f.detail = assumed
 					? "one-to-one function of a value assumed high-entropy from its name and type: no candidates tried. If the real value is guessable (a plate, an email, a short id) it can be recovered; identical whenever the value is reused (A3)"
