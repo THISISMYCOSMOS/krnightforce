@@ -70,18 +70,95 @@ export function findSpec(sourceFile: string | null): string | null {
 	return existsSync(p) ? p : null;
 }
 
-/** Whether `mayReveal` allows this finding. A struct field is covered by its parent input. */
+/**
+ * A `mayReveal` fact the engine can check: one comparison of the input with an integer,
+ * `<name> <op> <n>` or `<n> <op> <name>`, or a range `<n> <op> <name> <op> <n>`, with
+ * <, <=, >, >=, == (or =), !=. `<name>` is the input without `witness:`/`arg:`, or its
+ * last field. Anything else (a sentence, another variable) gives null: the engine cannot
+ * check that fact, so it still allows any PARTIAL finding and lists the entry as unchecked.
+ */
+export function parseFact(
+	fact: string | undefined,
+	input: string,
+): ((v: bigint) => boolean) | null {
+	if (!fact) return null;
+	const label = input.replace(/^(witness|arg):/, "");
+	const names = new Set([label, label.split(".").at(-1) as string]);
+	const num = String.raw`(-?\d+)`;
+	const op = String.raw`(<=|>=|==|!=|<|>|=)`;
+	const id = String.raw`([A-Za-z_][\w.]*)`;
+	const ops: Record<string, (a: bigint, b: bigint) => boolean> = {
+		"<": (a, b) => a < b,
+		"<=": (a, b) => a <= b,
+		">": (a, b) => a > b,
+		">=": (a, b) => a >= b,
+		"==": (a, b) => a === b,
+		"=": (a, b) => a === b,
+		"!=": (a, b) => a !== b,
+	};
+	const cmp = (a: bigint, o: string, b: bigint): boolean => ops[o](a, b);
+	const t = fact.trim();
+	let m = new RegExp(String.raw`^${num}\s*${op}\s*${id}\s*${op}\s*${num}$`).exec(t);
+	if (m && names.has(m[3])) {
+		const [lo, o1, o2, hi] = [BigInt(m[1]), m[2], m[4], BigInt(m[5])];
+		return (v) => cmp(lo, o1, v) && cmp(v, o2, hi);
+	}
+	m = new RegExp(String.raw`^${id}\s*${op}\s*${num}$`).exec(t);
+	if (m && names.has(m[1])) {
+		const [o, n] = [m[2], BigInt(m[3])];
+		return (v) => cmp(v, o, n);
+	}
+	m = new RegExp(String.raw`^${num}\s*${op}\s*${id}$`).exec(t);
+	if (m && names.has(m[3])) {
+		const [n, o] = [BigInt(m[1]), m[2]];
+		return (v) => cmp(n, o, v);
+	}
+	return null;
+}
+
+/**
+ * Whether a PARTIAL observation reveals no more than a checkable fact: every two
+ * sampled values on the same side of the fact gave the same observation. `samples` are
+ * the (value, observation) pairs behind the finding. Values that are not integers cannot
+ * be checked, so the fact is taken as written.
+ */
+export function factHolds(
+	pred: (v: bigint) => boolean,
+	samples: { v: unknown; k: string }[],
+): boolean {
+	const seen = new Map<boolean, string>();
+	for (const { v, k } of samples) {
+		if (typeof v !== "bigint") return true;
+		const side = pred(v);
+		const prev = seen.get(side);
+		if (prev === undefined) seen.set(side, k);
+		else if (prev !== k) return false;
+	}
+	return true;
+}
+
+/**
+ * Whether `mayReveal` allows this finding. A struct field is covered by its parent input.
+ * A `fact` entry allows a PARTIAL finding only when the observation tells no more than the
+ * fact (`factHolds`), when the fact can be checked (`parseFact`) and the finding's samples
+ * are given.
+ */
 export function covers(
 	spec: PrivacySpec,
 	circuit: string,
 	input: string,
 	f: { kind: string; where: string },
+	samples?: { v: unknown; k: string }[],
 ): boolean {
 	return (spec.mayReveal ?? []).some((m) => {
 		if (m.circuit !== circuit) return false;
 		if (m.input !== input && !input.startsWith(`${m.input}.`)) return false;
 		if (m.kind === "value") return f.kind === "EXPOSED" || f.kind === "RECOVERABLE";
-		if (m.kind === "fact") return f.kind === "PARTIAL";
+		if (m.kind === "fact") {
+			if (f.kind !== "PARTIAL") return false;
+			const pred = parseFact(m.fact, input);
+			return pred === null || samples === undefined || factHolds(pred, samples);
+		}
 		return f.where === "path";
 	});
 }

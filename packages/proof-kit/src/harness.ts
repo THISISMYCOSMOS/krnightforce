@@ -54,6 +54,12 @@ export interface Compiled {
 	 * are setup plumbing, not attacked inputs.
 	 */
 	ledgerPaths: string[];
+	/**
+	 * Of `ledgerPaths`, the witnesses that return a `MerkleTreePath` without a leaf
+	 * argument. The runner answers them with the path of a leaf an earlier call in the run
+	 * passed in (the latest that a ledger tree holds), as the user who enrolled it would.
+	 */
+	freePaths?: string[];
 	/** Whether a circuit reads the block time (blockTimeLt and friends). */
 	usesBlockTime: boolean;
 	/** False when the compiled runtime import was not recognized: hash outputs are not logged, so verdicts that need that log are unavailable. */
@@ -320,13 +326,13 @@ export async function loadCompiled(dir: string, sourceFile?: string): Promise<Co
 		name: w.name,
 		type: fromInfo(w["result type"]),
 	}));
+	const isPath = (w: Any) =>
+		w["result type"]?.["type-name"] === "Struct" && w["result type"]?.name === "MerkleTreePath";
+	const freePaths: string[] = (info.witnesses ?? [])
+		.filter((w: Any) => isPath(w) && (w.arguments ?? []).length === 0)
+		.map((w: Any) => w.name as string);
 	const ledgerPaths: string[] = (info.witnesses ?? [])
-		.filter(
-			(w: Any) =>
-				w["result type"]?.["type-name"] === "Struct" &&
-				w["result type"]?.name === "MerkleTreePath" &&
-				(w.arguments ?? []).length >= 1,
-		)
+		.filter((w: Any) => isPath(w))
 		.map((w: Any) => w.name as string);
 	const circuits: CircuitSpec[] = [];
 	const pureCircuits: string[] = [];
@@ -365,6 +371,7 @@ export async function loadCompiled(dir: string, sourceFile?: string): Promise<Co
 		pureFns,
 		constructorArgs: [],
 		ledgerPaths,
+		freePaths,
 		hashLogging: inst.logging,
 		usesBlockTime: /blockTime(?:Lt|Gt|Lte|Gte)/.test(readFileSync(indexJs, "utf8")),
 		rt,
@@ -454,6 +461,8 @@ export class Runner {
 	private reads: Record<string, number> = {};
 	private pathLeaves: Record<string, unknown> = {};
 	private foreignUsed = false;
+	/** Values the calls before the current one passed in, for `Compiled.freePaths`. */
+	private pathCandidates: unknown[] = [];
 	/** Set by `recordRun`: the run being recorded for a replay. */
 	private rec: { trace: Trace; phase: TraceCall } | null = null;
 	/** True while a probe for a setup-call argument runs (not part of the recorded run). */
@@ -504,6 +513,19 @@ export class Runner {
 				);
 				const a = this.current;
 				let v = this.witnessValue(w.name, a);
+				if (c.freePaths?.includes(w.name) && args.length === 0) {
+					// No leaf asked for: the path of the latest leaf an earlier call passed in.
+					for (const leaf of [...this.pathCandidates].reverse()) {
+						const p = pathFromLedger(ctx.ledger, leaf);
+						if (p === undefined) continue;
+						if (this.target) {
+							if (!(w.name in this.pathLeaves)) this.pathLeaves[w.name] = leaf;
+							// The foreign-path attack: the caller changed, the path stays the victim's.
+							if (a.foreignPath?.[w.name] !== undefined) this.foreignUsed = true;
+						}
+						return [ctx.privateState, p];
+					}
+				}
 				if (c.ledgerPaths.includes(w.name) && args.length > 0) {
 					if (this.target && !(w.name in this.pathLeaves)) this.pathLeaves[w.name] = args[0];
 					const p = pathFromLedger(ctx.ledger, args[0]);
@@ -795,11 +817,13 @@ export class Runner {
 		g.__proofkitHashLog = log;
 		let state = d.state;
 		let stateKey = prefix.length > 0 ? `${this.deployKey(s)}#${this.witnessKey(s)}` : "";
+		this.pathCandidates = [];
 		for (const p of prefix) {
 			let step: Step;
 			try {
 				const args = await this.resolveArgs(p.args, refs ?? s, circuit.name, state, stateKey);
 				stateKey = `${stateKey}|${p.circuit}(${show(args)})@${p.time}`;
+				pathLeavesOf(args, this.pathCandidates);
 				const hit = this.rec ? undefined : this.cache.steps.get(stateKey);
 				if (hit) step = hit;
 				else {
@@ -890,6 +914,13 @@ export class Runner {
 			g.__proofkitSteps = undefined;
 		}
 	}
+}
+
+/** Byte-string and number leaves of call arguments, in order: candidate Merkle leaves. */
+function pathLeavesOf(v: unknown, out: unknown[]): void {
+	if (v instanceof Uint8Array || typeof v === "bigint") out.push(v);
+	else if (Array.isArray(v)) for (const x of v) pathLeavesOf(x, out);
+	else if (v && typeof v === "object") for (const x of Object.values(v)) pathLeavesOf(x, out);
 }
 
 /**

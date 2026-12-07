@@ -1,0 +1,21 @@
+pragma language_version >= 0.22;
+
+import CompactStandardLibrary;
+
+// J1 fixture: the zone is range-checked, then picks which counter moves. The spec's
+// fact "zone < 100" does not allow telling the two halves apart; "zone < 50" does.
+
+export ledger north: Counter;
+export ledger south: Counter;
+
+witness zone(): Uint<8>;
+
+export circuit enter(): [] {
+  const z = zone();
+  assert(z < 100, "unknown zone");
+  if (disclose(z < 50)) {
+    north.increment(1);
+  } else {
+    south.increment(1);
+  }
+}
