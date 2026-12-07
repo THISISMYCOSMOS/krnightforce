@@ -27,7 +27,7 @@ import {
 	normalize,
 } from "./harness.js";
 import { chooseSetup, unitSeed } from "./setup.js";
-import { type LoadedSpec, covers, parseFact } from "./spec.js";
+import { type LoadedSpec, covers, parseFact, unreadFacts } from "./spec.js";
 import { typeToString } from "./types.js";
 import {
 	type Entropy,
@@ -242,7 +242,7 @@ export function uncheckedSpecEntries(spec: LoadedSpec | null): string[] {
 		...(s.unlinkable ?? []).map((u) => `unlinkable: ${u.actions.join(", ")}`),
 		...(s.acceptedLeakage ?? []).map((a) => `acceptedLeakage: ${a}`),
 		...(s.vouchedBy ?? []).map((v) => `vouchedBy: ${v.input}`),
-		// A fact the engine cannot read allows any PARTIAL finding on its input unchecked.
+		// A fact the engine cannot read is not checked, and allows nothing.
 		...(s.mayReveal ?? [])
 			.filter((m) => m.kind === "fact" && parseFact(m.fact, m.input) === null)
 			.map((m) => `mayReveal fact: ${m.circuit} ${m.input} "${m.fact ?? ""}"`),
@@ -938,10 +938,13 @@ async function foreignPathAttack(
 	let ran = 0;
 	// A path witness without a leaf argument asks for no leaf, so a run cannot show that the
 	// changed witness feeds the leaf. Every other witness the call reads is changed in turn
-	// instead: the path is untied only if the call accepts the victim's path for all of them
-	// (one that is rejected is what ties the path to the caller).
+	// instead. A change the call rejects with the victim's path ties the path to the caller
+	// only when the same change runs once the caller enrolls its own leaf (the setup calls
+	// follow the changed value): a rejection for another reason (a check of that witness
+	// alone) says nothing about the path. The path is untied when some change is accepted
+	// with the victim's path and no change ties it.
 	const free = paths.some((p) => c.freePaths?.includes(p));
-	let rejected = 0;
+	let tied = 0;
 	for (const w of c.witnesses) {
 		if (accepted.length > 0 && !free) break;
 		if (c.ledgerPaths.includes(w.name) || !baseObs.calledInCircuit.has(w.name)) continue;
@@ -968,10 +971,14 @@ async function foreignPathAttack(
 			if (o.ok) {
 				accepted.push({ label, value: v, run });
 				if (!free) break;
-			} else if (!o.capped) rejected++;
+			} else if (free && !o.capped) {
+				const own = await observe({ ...base, witnesses: run.witnesses }, "follow");
+				// A control run the cap refused cannot clear the path: count it as tying.
+				if (own.ok || own.capped) tied++;
+			}
 		}
 	}
-	if (free && rejected > 0) accepted.length = 0;
+	if (free && tied > 0) accepted.length = 0;
 	for (const pw of paths) {
 		const id = `witness:${pw}`;
 		const w = c.witnesses.find((x) => x.name === pw);
@@ -1422,6 +1429,9 @@ function decide(
 			f.failure = f.derived === "hash";
 		} else {
 			f.failure = true;
+			const unread = f.kind === "PARTIAL" ? unreadFacts(spec.spec, unit, input) : [];
+			if (unread.length > 0)
+				f.detail = `${f.detail}; the spec's fact ${unread.map((x) => `"${x}"`).join(", ")} cannot be checked by this engine, so it does not allow this`;
 		}
 		return;
 	}

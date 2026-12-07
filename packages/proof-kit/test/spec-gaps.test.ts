@@ -87,6 +87,10 @@ describe("J1: a fact allows only what it says", () => {
 		const splits = [...follows, { v: 2n, k: "b" }];
 		expect(covers(s, "c", "witness:z", partial, follows)).toBe(true);
 		expect(covers(s, "c", "witness:z", partial, splits)).toBe(false);
+		const sentence: PrivacySpec = {
+			mayReveal: [{ circuit: "c", input: "witness:z", kind: "fact", fact: "a valid zone" }],
+		};
+		expect(covers(sentence, "c", "witness:z", partial, follows)).toBe(false);
 	});
 
 	it("fails which half of the zones moves a counter when the fact only says zone < 100", async () => {
@@ -101,7 +105,7 @@ describe("J1: a fact allows only what it says", () => {
 		expect(failures(await attack(c, { spec: exact }))).toEqual([]);
 	}, 120_000);
 
-	it("lists a fact it cannot read as unchecked", async () => {
+	it("allows nothing with a fact it cannot read, and lists it as unchecked", async () => {
 		const c = await loadCompiled(fixture("fact_zone"));
 		const r = await attack(c, {
 			spec: spec({
@@ -111,7 +115,12 @@ describe("J1: a fact allows only what it says", () => {
 			}),
 		});
 		expect(r.uncheckedSpec).toContain('mayReveal fact: enter witness:zone "a valid zone"');
-		expect(failures(r)).toEqual([]);
+		expect(failures(r)).toEqual(["enter witness:zone PARTIAL"]);
+		const f = r.units
+			.find((u) => u.circuit === "enter")
+			?.inputs.flatMap((i) => i.findings)
+			.find((x) => x.failure);
+		expect(f?.detail).toContain('"a valid zone" cannot be checked by this engine');
 	}, 120_000);
 });
 
@@ -136,5 +145,16 @@ describe("J3: values public before the call", () => {
 		expect(failures(fixed)).toEqual([]);
 		const holed = await attack(await loadCompiled(fixture("free_path_holed")), { spec: spec({}) });
 		expect(failures(holed)).toEqual(["claim witness:memberPath UNBOUND"]);
+	}, 120_000);
+
+	it("does not take a rejection by a check of another witness as the path being tied", async () => {
+		const holed = await attack(await loadCompiled(fixture("free_path_extra_check")), {
+			spec: spec({}),
+		});
+		expect(failures(holed)).toEqual(["claim witness:memberPath UNBOUND"]);
+		const fixed = await attack(await loadCompiled(fixture("free_path_extra_check_fixed")), {
+			spec: spec({}),
+		});
+		expect(failures(fixed)).toEqual([]);
 	}, 120_000);
 });
