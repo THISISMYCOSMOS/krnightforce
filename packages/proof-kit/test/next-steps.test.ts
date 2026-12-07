@@ -231,6 +231,45 @@ describe("next-steps guide", () => {
 		expect(nextSteps.guideText(report, { hook: true })).toBe("");
 	});
 
+	it("never describes a path-only permission as revealing the value", () => {
+		const dir = mkdtempSync(join(tmpdir(), "next-steps-"));
+		const spec = join(dir, "privacy-spec.json");
+		writeFileSync(
+			spec,
+			JSON.stringify({ mayReveal: [{ circuit: "vote", input: "witness:choice", kind: "path" }] }),
+		);
+		const items = classifyReport({
+			spec,
+			units: [
+				{
+					circuit: "vote",
+					status: "tested",
+					inputs: [
+						{
+							input: "witness:choice",
+							status: "tested",
+							findings: [
+								{
+									kind: "PARTIAL",
+									where: "path",
+									onChain: true,
+									failure: false,
+									derived: "direct",
+									disclosure: "spec",
+									detail: "counter differs",
+									evidence: {},
+								},
+							],
+						},
+					],
+				},
+			],
+		}) as (Item & { says?: string })[];
+		const says = items.find((i) => i.row === "public-spec")?.says ?? "";
+		expect(says).toContain("which ledger cell or branch it selects");
+		expect(says).not.toContain("the value itself");
+	});
+
 	it("every row has Korean text for the plan map", () => {
 		for (const [id, g] of Object.entries(
 			GUIDE as Record<string, { ko?: { meaning: string; next: string } }>,
