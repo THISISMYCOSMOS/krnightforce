@@ -35,6 +35,11 @@ import {
  * and intended disclosures are never failures. The rules live in
  * checkAgainstAnswer (src/bench.ts), shared with `proofkit bench`.
  */
+// A plain JavaScript module shipped with the plugin, loaded by URL so TypeScript does not resolve it.
+const { classify } = (await import(
+	new URL("../../../plugins/proof-kit/scripts/next-steps.mjs", import.meta.url).href
+)) as { classify: (r: unknown) => { row: string | null }[] };
+
 const scenarios = fileURLToPath(new URL("../../../bench/scenarios/", import.meta.url));
 const managed = fileURLToPath(new URL("./fixtures/managed/scenarios/", import.meta.url));
 const fixtures = fileURLToPath(new URL("./fixtures/managed/", import.meta.url));
@@ -58,6 +63,9 @@ describe("bench scenarios match their answer keys", () => {
 				expect(check.wrongDisclosures, "intended disclosures reported as failures").toBe(0);
 				expect(check.untestableUnits, "untestable circuits").toBe(0);
 				expect(check.met).toBe(true);
+				// X2: every item of the report has a meaning and a next action.
+				const unguided = classify(JSON.parse(JSON.stringify(r))).filter((i) => i.row === null);
+				expect(unguided, "report items with no next-steps row").toEqual([]);
 			}, 120_000);
 		}
 	}

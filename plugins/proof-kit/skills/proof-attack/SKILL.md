@@ -45,14 +45,15 @@ The report has `units` (one per circuit, plus `<constructor>`). Each unit has `s
 - `derived` (`hash` / `direct`), `disclosure` (`declared` / `spec` / null)
 - `onChain`, `failure`, `criteria` (design criteria a failure breaks), `detail`, `evidence`
 
-Only `failure: true` counts. See `references/verdicts.md`.
+Only `failure: true` counts. See `references/verdicts.md` for how the engine decides, and `references/next-steps.md` for what each result means to the user.
 
-Report in this order:
+Report in this order, and give every item its meaning and next action from `scripts/next-steps.mjs` (see `references/next-steps.md`):
 
 1. Failures: circuit, input, kind, where/location, detail.
 2. Untestable units and inputs, with the engine's reason.
-3. Passes: counts only.
-4. Files written: `proof-attack.test.ts` from `export` (planned: `attack-plan.md`, `privacy-baseline.json`).
+3. Notes that need a person (assumed entropy, setup-follow, unchecked spec entries, missing verifier checks).
+4. Passes: counts only, with the untested count next to them.
+5. Files written: `proof-attack.test.ts` from `export` (planned: `attack-plan.md`, `privacy-baseline.json`).
 
 > Status: the engine writes the JSON and text report, reads `privacy-spec.json` (`--spec`) and writes the replay test (`export`) today. The attack plan, baseline and `accept` are planned (see [docs/plan.md](https://github.com/THISISMYCOSMOS/krnightforce/blob/main/docs/plan.md)).
 

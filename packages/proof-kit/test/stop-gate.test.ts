@@ -110,6 +110,9 @@ describe.skipIf(!bash)("Stop hook", () => {
 		const first = stop();
 		expect(first.decision).toBe("block");
 		expect(first.reason).toContain("member-holed.compact: 1 failure(s)");
+		// X2: each item says what it means and what to do next.
+		expect(first.reason).toContain("[fail-foreign-path]");
+		expect(first.reason).toMatch(/Means: .+\n\s+Next: .+Membership in a group/);
 		// The same content is not reported twice, so the hook never loops on a known result.
 		expect(stop()).toEqual({});
 	}, 120_000);
@@ -119,6 +122,9 @@ describe.skipIf(!bash)("Stop hook", () => {
 		const r = stop();
 		expect(r.decision).toBe("block");
 		expect(r.reason).toContain("issuer-fixed.compact: 0 failure(s), 1 untestable input(s)");
+		expect(r.reason).toMatch(/\[untestable-[a-z-]+\]/);
+		expect(r.reason).not.toContain("[no guide row]");
+		expect(r.reason).toMatch(/Next: .+/);
 	}, 120_000);
 
 	it("blocks when a changed contract does not compile, since it was not tested", () => {
@@ -126,6 +132,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 		const r = stop();
 		expect(r.decision).toBe("block");
 		expect(r.reason).toContain("broken.compact: does not compile");
+		expect(r.reason).toContain("Next: fix the compile error");
 	}, 120_000);
 
 	it("lets a clean contract, a committed contract and a reattempt through", () => {

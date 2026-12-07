@@ -28,7 +28,7 @@ If compilation fails, report the compiler error and stop. Do not guess what the 
 ## Step 3: Run the engine
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/engine/proofkit.mjs" attack <out-dir> --source <contract.compact> --json
+node "${CLAUDE_PLUGIN_ROOT}/engine/proofkit.mjs" attack <out-dir> --source <contract.compact> --json --out <out-dir>/report.json
 ```
 
 This is the engine bundled with the plugin; no npm install is needed. It loads the contract's runtime from the project, so if it reports `Cannot find module '@midnight-ntwrk/compact-runtime'`, tell the user to run `npm install @midnight-ntwrk/compact-runtime` in the project and stop. Do not run attacks by hand and do not judge results yourself.
@@ -45,10 +45,20 @@ It reruns the attack and writes one vitest test per failure that replays it with
 
 ## Step 5: Report
 
-Read the JSON. Report exactly what it says:
+Save the JSON from Step 3 (`--out <out-dir>/report.json`, or the JSON it printed) and sort it into meanings and next actions:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/next-steps.mjs" <out-dir>/report.json
+```
+
+Report exactly what the engine says, in this order, and for every item give the meaning and the next action from that output (rules in the skill's `references/next-steps.md`):
 
 - failures (`EXPOSED`, `RECOVERABLE`, `PARTIAL`, `UNBOUND`) with circuit, hidden input, kind, where/location and detail
-- `UNTESTABLE` circuits with the engine's reason
+- `UNTESTABLE` circuits and inputs with the engine's reason
+- notes that need a person (assumed entropy, setup-follow, unchecked spec entries, missing verifier checks)
+- passes as counts only, with the untested count next to them: a run with no failures is "not reproduced by this attack list", never "safe"
 - the list of files written (`proof-attack.test.ts` if Step 4 ran)
+
+End with one line: the single next step you recommend first (the first failure's next action, or the first untestable item's when there are no failures).
 
 Never add findings the engine did not report, never call something "suspected", and never upgrade or downgrade a verdict. For fixes, use the `proof:proof-spec` skill (fix patterns, pitfalls first).
