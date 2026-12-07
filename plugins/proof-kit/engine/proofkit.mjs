@@ -240,6 +240,7 @@ var SECRET_TERMS = [
   "seed",
   "entropy"
 ];
+var NAMED_SECRET_TERMS = [...SECRET_TERMS, "secret", "secrets", "private", "priv"];
 function nameTokens(label2) {
   return label2.split(/[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])/).filter((t) => t.length > 0).map((t) => t.toLowerCase());
 }
@@ -278,6 +279,10 @@ function entropyOf(leaf, name) {
     case "contract":
       return "untestable";
   }
+}
+function entropyAssumed(leaf, name) {
+  if (entropyOf(leaf, name) !== "secret") return false;
+  return !hasTerm([name, ...leaf.path].join("."), NAMED_SECRET_TERMS);
 }
 function prng(seed) {
   let a = seed >>> 0;
@@ -2044,12 +2049,14 @@ async function attack(c, options = {}) {
   let tested = 0;
   let untestable = 0;
   let untestableCircuits = 0;
+  let assumed = 0;
   for (const u of units) {
     if (untestableCircuit(u)) untestableCircuits++;
     for (const i of u.inputs) {
       if (i.status === "tested") tested++;
       else untestable++;
       failures += i.findings.filter((f) => f.failure).length;
+      if (i.findings.some((f) => f.kind === "TAG" && f.evidence.entropyAssumed === true)) assumed++;
     }
   }
   const checks = verifierChecks(units, opts.spec);
@@ -2084,6 +2091,7 @@ async function attack(c, options = {}) {
       tested,
       untestable,
       untestableCircuits,
+      assumed,
       unchecked: uncheckedSpec.length,
       verifierMissing: checks.filter((x) => x.status === "missing").length,
       runs: runner.runs,
@@ -2680,7 +2688,9 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
           runs: [runOf(baseValue, `victim: ${h.label} = ${show(baseValue)}`)]
         });
       } else {
-        f.detail = h.entropy === "secret" ? "one-to-one function of a high-entropy value: not recoverable, but identical whenever the value is reused (A3)" : capHit ? `not recovered: run cap reached after ${tried} candidates` : beyond ? `not recovered within ${opts.budget} candidates (the value lies beyond them)` : `not recovered within ${opts.budget} candidates`;
+        const assumed = h.entropy === "secret" && entropyAssumed(h.leaf, h.spec.name);
+        if (assumed) f.evidence = { ...f.evidence, entropyAssumed: true };
+        f.detail = assumed ? "one-to-one function of a value assumed high-entropy from its name and type: no candidates tried. If the real value is guessable (a plate, an email, a short id) it can be recovered; identical whenever the value is reused (A3)" : h.entropy === "secret" ? "one-to-one function of a high-entropy value: not recoverable, but identical whenever the value is reused (A3)" : capHit ? `not recovered: run cap reached after ${tried} candidates` : beyond ? `not recovered within ${opts.budget} candidates (the value lies beyond them)` : `not recovered within ${opts.budget} candidates`;
         f.evidence = { ...f.evidence, tried: capHit ? tried : opts.budget };
         if (h.entropy !== "secret" && !capHit) budgetOut = true;
       }
@@ -3267,6 +3277,11 @@ function classify(input) {
     const how = disclosed.some((f) => f.disclosure === "spec") ? "\uB204\uCD9C \uC124\uBA85\uC774 \uD5C8\uC6A9" : "disclose \uC120\uC5B8";
     return { cls: "public", why: `${how}: ${pick(disclosed)}` };
   }
+  const assumed = input.findings.filter(
+    (f) => f.onChain && f.kind === "TAG" && f.evidence.entropyAssumed === true
+  );
+  if (assumed.length > 0)
+    return { cls: "untested", why: "\uC774\uB984\xB7\uD0C0\uC785\uC73C\uB85C \uC5D4\uD2B8\uB85C\uD53C \uCD94\uC815: \uD6C4\uBCF4 \uB300\uC785 \uC548 \uD568" };
   const masked = input.findings.filter(
     (f) => f.onChain && (f.kind === "MASKED" || f.kind === "TAG")
   );
@@ -3765,7 +3780,7 @@ function formatText(r) {
         continue;
       }
       for (const f of i.findings) {
-        const label2 = !f.onChain ? `caller-visible ${f.kind.toLowerCase()}` : f.disclosure === "declared" ? `public (declared by disclose) ${f.kind.toLowerCase()}` : f.disclosure === "spec" ? f.failure ? `${LABEL[f.kind]} (allowed by spec, but recovered from a hash)` : `public (allowed by spec) ${f.kind.toLowerCase()}` : f.evidence.setupWrote ? `${LABEL[f.kind]} (equals a setup-written value: check)` : LABEL[f.kind];
+        const label2 = !f.onChain ? `caller-visible ${f.kind.toLowerCase()}` : f.disclosure === "declared" ? `public (declared by disclose) ${f.kind.toLowerCase()}` : f.disclosure === "spec" ? f.failure ? `${LABEL[f.kind]} (allowed by spec, but recovered from a hash)` : `public (allowed by spec) ${f.kind.toLowerCase()}` : f.evidence.setupWrote ? `${LABEL[f.kind]} (equals a setup-written value: check)` : f.kind === "TAG" && f.evidence.entropyAssumed === true ? "tag (entropy assumed from the name: not tried)" : LABEL[f.kind];
         const where = f.kind === "UNBOUND" ? f.location : f.onChain ? `${f.where} ${f.location}` : "return value (goes to the caller, not on chain)";
         const crit = f.criteria.length > 0 ? ` (criteria ${f.criteria.join(", ")})` : "";
         lines.push(
@@ -3788,6 +3803,10 @@ pure circuits (no transaction, not attacked): ${r.pureCircuits.join(", ")}`);
     `
 ${s.failures} failure(s); untestable: ${s.untestable} input(s), ${s.untestableCircuits} whole circuit(s); ${s.unchecked} spec entry(ies) not checkable by this engine${r.uncheckedSpec?.length ? ` (${r.uncheckedSpec.join("; ")})` : ""}; ${s.tested} input(s) tested; ${s.runs} runs in ${s.ms} ms`
   );
+  if ((s.assumed ?? 0) > 0)
+    lines.push(
+      `${s.assumed} input(s) with a tag of a value assumed high-entropy from its name: recovery not tried (not shown as proof-only on the map)`
+    );
   lines.push("Pass means: not reproduced by this attack list. It does not mean safe.");
   return lines.join("\n");
 }

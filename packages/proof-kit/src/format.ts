@@ -66,7 +66,9 @@ export function formatText(r: Report): string {
 								: `public (allowed by spec) ${f.kind.toLowerCase()}`
 							: f.evidence.setupWrote
 								? `${LABEL[f.kind]} (equals a setup-written value: check)`
-								: LABEL[f.kind];
+								: f.kind === "TAG" && f.evidence.entropyAssumed === true
+									? "tag (entropy assumed from the name: not tried)"
+									: LABEL[f.kind];
 				const where =
 					f.kind === "UNBOUND"
 						? f.location
@@ -94,6 +96,10 @@ export function formatText(r: Report): string {
 	lines.push(
 		`\n${s.failures} failure(s); untestable: ${s.untestable} input(s), ${s.untestableCircuits} whole circuit(s); ${s.unchecked} spec entry(ies) not checkable by this engine${r.uncheckedSpec?.length ? ` (${r.uncheckedSpec.join("; ")})` : ""}; ${s.tested} input(s) tested; ${s.runs} runs in ${s.ms} ms`,
 	);
+	if ((s.assumed ?? 0) > 0)
+		lines.push(
+			`${s.assumed} input(s) with a tag of a value assumed high-entropy from its name: recovery not tried (not shown as proof-only on the map)`,
+		);
 	lines.push("Pass means: not reproduced by this attack list. It does not mean safe.");
 	return lines.join("\n");
 }

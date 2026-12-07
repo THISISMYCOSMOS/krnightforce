@@ -86,6 +86,13 @@ const SECRET_TERMS = [
 	"entropy",
 ];
 
+/**
+ * Name tokens that say a value is meant to be a secret without saying it is random
+ * (`owner_secret`, `privateId`). Together with SECRET_TERMS they tell a value the author
+ * named as a secret from one the engine only assumes to be high-entropy.
+ */
+const NAMED_SECRET_TERMS = [...SECRET_TERMS, "secret", "secrets", "private", "priv"];
+
 /** Split `localSecretKey`, `pin_salt`, `w.age` into lower-case tokens. */
 export function nameTokens(label: string): string[] {
 	return label
@@ -130,6 +137,17 @@ export function entropyOf(leaf: Leaf, name: string): Entropy {
 		case "contract":
 			return "untestable";
 	}
+}
+
+/**
+ * Whether a leaf counts as a high-entropy secret only by default: a `Bytes` or `Field`
+ * whose name carries neither a secret word nor a low-entropy word (`plate`, `email`,
+ * `id`). The engine does not try candidates for it, so a one-to-one function of it on
+ * chain was not attacked: the report must not show it as proof-only.
+ */
+export function entropyAssumed(leaf: Leaf, name: string): boolean {
+	if (entropyOf(leaf, name) !== "secret") return false;
+	return !hasTerm([name, ...leaf.path].join("."), NAMED_SECRET_TERMS);
 }
 
 /** Small deterministic PRNG (mulberry32) so three runs give identical results. */
