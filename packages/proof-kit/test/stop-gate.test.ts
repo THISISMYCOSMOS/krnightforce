@@ -58,7 +58,11 @@ function addContract(name: string): void {
 	copyFileSync(join(sources, `${name}.compact`), join(project, `${name}.compact`));
 }
 
-function stop(input: Record<string, unknown> = {}): { decision?: string; reason?: string } {
+function stop(input: Record<string, unknown> = {}): {
+	decision?: string;
+	reason?: string;
+	systemMessage?: string;
+} {
 	const r = spawnSync(bash as string, [hook], {
 		input: JSON.stringify({
 			hook_event_name: "Stop",
@@ -137,7 +141,10 @@ describe.skipIf(!bash)("Stop hook", () => {
 
 	it("lets a clean contract, a committed contract and a reattempt through", () => {
 		addContract("member-fixed");
-		expect(stop()).toEqual({});
+		// Not blocked; the user is told it was judged without a spec.
+		const clean = stop();
+		expect(clean.decision).toBeUndefined();
+		expect(clean.systemMessage).toContain("[no-spec]");
 		addContract("member-holed");
 		git("add", "-A");
 		git("commit", "-q", "-m", "x");
@@ -167,9 +174,52 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(next.reason).toContain("member-holed.compact: 1 failure(s)");
 	}, 120_000);
 
-	it("does nothing outside a Midnight project (no compact-runtime)", () => {
+	it("says once, without blocking, why changed contracts were skipped (no compact-runtime)", () => {
 		rmSync(join(project, "node_modules"), { recursive: true });
+		const quiet = stop();
+		expect(quiet).toEqual({});
 		addContract("member-holed");
+		const r = stop();
+		expect(r.decision).toBeUndefined();
+		expect(r.systemMessage).toContain("1 changed contract(s) were not checked");
+		expect(r.systemMessage).toContain("npm install @midnight-ntwrk/compact-runtime");
+		expect(stop()).toEqual({});
+	}, 120_000);
+
+	it("says when a contract was judged without a spec", () => {
+		addContract("member-holed");
+		const r = stop();
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain("[no-spec]");
+	}, 120_000);
+
+	it("checks the contract again when the spec beside it changes, and shows the lines it allows", () => {
+		addContract("member-holed");
+		git("add", "-A");
+		git("commit", "-q", "-m", "x");
+		expect(stop()).toEqual({});
+		writeFileSync(
+			join(project, "privacy-spec.json"),
+			JSON.stringify({
+				hidden: [],
+				mayReveal: [
+					{
+						circuit: "act",
+						input: "witness:memberSecret",
+						kind: "fact",
+						fact: "is a member",
+						why: "test",
+					},
+				],
+			}),
+		);
+		const r = stop();
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain("member-holed.compact: 1 failure(s)");
+		expect(r.reason).toContain("privacy-spec.json changed and allows more");
+		expect(r.reason).toContain('+ act · witness:memberSecret · fact · "is a member" · (why: test)');
+		expect(r.reason).not.toContain("[no-spec]");
+		// The same spec and contract are not reported twice.
 		expect(stop()).toEqual({});
 	}, 120_000);
 });

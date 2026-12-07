@@ -15,6 +15,9 @@ Rules when you tell the user:
 - Give the next action as written. Pattern names in quotes are sections of `proof:proof-spec` `references/patterns.md`.
 - Never change a verdict here: the row only explains what the engine already decided.
 - For an untestable item the text output adds `Reason:` with the engine's own reason; pass it on.
+- When the output starts with `no-spec`, say first that the run was judged without the user's promise.
+- For every allowed disclosure (`public-spec`) the output shows `Spec says:` and `Engine saw:`. Read both to the user and ask whether what the engine saw is no more than the spec says: the engine does not read the fact sentence.
+- Korean text for each row (`ko`) is in the script; the plan map uses it.
 
 | Row | Means | Next |
 | --- | --- | --- |
@@ -27,7 +30,8 @@ Rules when you tell the user:
 | `fail-split-read` | {circuit} reads {input} more than once, so a user can pass the check with one value and use a different one. | Apply "Read a secret witness once": read it into a local value once, then check and use that value. |
 | `fail-foreign-path` | {circuit} accepts the Merkle path of another member's leaf, so a caller can act as a member without being one. | Apply "Membership in a group": compute the leaf in the circuit from the caller's own secret and check the path against that leaf. |
 | `public-declared` | {circuit} puts {input} (or a fact about it) on chain on purpose (the code discloses it), and no privacy-spec.json says whether that is intended. | Write privacy-spec.json with /proof:spec so the engine can tell an intended disclosure from a leak. |
-| `public-spec` | {circuit} puts {input} on chain, and privacy-spec.json `mayReveal` allows it. | Nothing, unless the reason in the spec no longer holds. |
+| `public-spec` | {circuit} puts {input} (or a fact about it) on chain, and privacy-spec.json `mayReveal` allows it. The engine does not read the spec's fact sentence, so what the spec says and what the engine saw are shown side by side. | Check that the engine saw no more than the spec says. If it shows more (the whole value, or another property), narrow the spec or fix the contract. |
+| `no-spec` | This run used no privacy-spec.json (none was given and none sits next to the contract), so it was judged without your promise: every value the code discloses directly passes as declared. | Pass the spec with `--spec <path>` (or put privacy-spec.json next to the contract) and run again. |
 | `untestable-circuit` | {circuit} could not be run from the engine's setup, so nothing in it was tested. This is not a pass. | Read the error in the reason. Usually the circuit needs an earlier call or a second user. Check its inputs by hand with the design check (proof:proof-spec, design-tips Part B) and say so in the report. |
 | `untestable-type` | The engine cannot build values of the type of {input} in {circuit}, so it was not varied. This is not a pass. | Check this input by hand with the design check (proof:proof-spec, design-tips Part B) and list it as untested. |
 | `untestable-rejected` | {circuit} rejects every other value of {input}, so the engine could not vary it. A check may bind it, but that was not shown. This is not a pass. | Find the check that rejects other values and confirm it ties the input to something the contract or an issuer vouches for (bound by, in circuit-design.md). |

@@ -124,11 +124,23 @@ export const GUIDE = {
 		},
 	},
 	"public-spec": {
-		meaning: "{circuit} puts {input} on chain, and privacy-spec.json `mayReveal` allows it.",
-		next: "Nothing, unless the reason in the spec no longer holds.",
+		meaning:
+			"{circuit} puts {input} (or a fact about it) on chain, and privacy-spec.json `mayReveal` allows it. The engine does not read the spec's fact sentence, so what the spec says and what the engine saw are shown side by side.",
+		next: "Check that the engine saw no more than the spec says. If it shows more (the whole value, or another property), narrow the spec or fix the contract.",
 		ko: {
-			meaning: "{circuit} 단계가 {input} 값을 공개. 프라이버시 명세 mayReveal에서 허용",
-			next: "명세에 적은 이유가 그대로면 조치 없음",
+			meaning:
+				"{circuit} 단계가 {input} 값(또는 그 사실)을 공개하고 privacy-spec.json mayReveal이 허용. 엔진은 명세의 fact 문장을 읽지 않으므로 명세 문장과 엔진 관찰을 나란히 표시",
+			next: "엔진이 본 것이 명세 문장보다 많지 않은지 확인. 더 많이 드러나면(값 전체, 다른 성질) 명세를 좁히거나 계약 수정",
+		},
+	},
+	"no-spec": {
+		meaning:
+			"This run used no privacy-spec.json (none was given and none sits next to the contract), so it was judged without your promise: every value the code discloses directly passes as declared.",
+		next: "Pass the spec with `--spec <path>` (or put privacy-spec.json next to the contract) and run again.",
+		ko: {
+			meaning:
+				"이번 실행은 privacy-spec.json 없이 판정(지정 없음, 계약 옆에도 없음). 내 약속 없이 판정해 코드가 직접 공개한 값은 모두 선언된 공개로 통과",
+			next: "--spec <경로>로 명세를 넘기거나 계약 옆에 privacy-spec.json을 두고 다시 실행",
 		},
 	},
 	"untestable-circuit": {
@@ -313,6 +325,8 @@ function findingRow(f) {
 export function classify(report) {
 	const items = [];
 	const add = (row, circuit, input, extra = {}) => items.push({ row, circuit, input, ...extra });
+	if (report.units && !report.spec) add("no-spec", null, null);
+	const allowed = specEntries(report.spec);
 	for (const u of report.units ?? []) {
 		if (u.status === "untestable") {
 			add(/^base run failed/.test(u.reason ?? "") ? "untestable-circuit" : null, u.circuit, null, {
@@ -331,7 +345,15 @@ export function classify(report) {
 			}
 			for (const f of i.findings ?? []) {
 				const row = findingRow(f);
-				if (row !== undefined)
+				if (row === "public-spec")
+					add(row, u.circuit, i.input, {
+						kind: f.kind,
+						where: f.where,
+						detail: f.detail,
+						says: allowed(u.circuit, i.input),
+						saw: `${f.kind} at ${f.where}${f.location ? ` (${f.location})` : ""}: ${f.detail}`,
+					});
+				else if (row !== undefined)
 					add(row, u.circuit, i.input, { kind: f.kind, where: f.where, detail: f.detail });
 				if (f.evidence?.setupWrote) add("note-setup-wrote", u.circuit, i.input, { kind: f.kind });
 			}
@@ -341,6 +363,34 @@ export function classify(report) {
 		if (v.status === "missing") add("verifier-missing", null, v.input, { party: v.shareWith });
 	for (const s of report.uncheckedSpec ?? []) add("unchecked-spec", null, s);
 	return items;
+}
+
+/**
+ * The spec's own words for an allowed disclosure: a lookup by circuit and input over the
+ * `mayReveal` entries of the spec the report names. Empty when the file cannot be read.
+ */
+function specEntries(path) {
+	let spec = null;
+	try {
+		spec = path ? JSON.parse(readFileSync(path, "utf8")) : null;
+	} catch {}
+	return (circuit, input) =>
+		(spec?.mayReveal ?? [])
+			.filter(
+				(m) =>
+					(!m.circuit || m.circuit === circuit) &&
+					(m.input === input || input.startsWith(`${m.input}.`)),
+			)
+			.map((m) =>
+				[
+					m.kind ?? "value",
+					m.kind === "fact" ? `"${m.fact ?? ""}"` : "the value itself",
+					m.why && `(why: ${m.why})`,
+				]
+					.filter(Boolean)
+					.join(" "),
+			)
+			.join("; ") || "(no matching mayReveal entry found)";
 }
 
 export function fill(text, item) {
@@ -356,17 +406,29 @@ export function describe(item) {
 	if (!item.row) return `- [no guide row] ${where}${item.reason ? ` (${item.reason})` : ""}`;
 	const g = GUIDE[item.row];
 	const reason = item.reason && /^untestable/.test(item.row) ? `\n  Reason: ${item.reason}` : "";
-	return `- [${item.row}] ${where}\n  Means: ${fill(g.meaning, item)}${reason}\n  Next: ${fill(g.next, item)}`;
+	const side = item.says ? `\n  Spec says: ${item.says}\n  Engine saw: ${item.saw}` : "";
+	return `- [${item.row}] ${where}\n  Means: ${fill(g.meaning, item)}${reason}${side}\n  Next: ${fill(g.next, item)}`;
 }
 
-/** Items sorted failures first, then untestable, then notes. */
-export function guideText(report, { failuresOnly = false } = {}) {
-	const order = (row) =>
-		row === null ? 0 : row.startsWith("fail-") ? 1 : row.startsWith("untestable") ? 2 : 3;
+/**
+ * Items sorted: no spec first, then failures, untestable, allowed disclosures and notes.
+ * `hook` keeps what the Stop hook shows: no spec, failures, untestable and allowed
+ * disclosures (the spec's words next to what the engine saw).
+ */
+export function guideText(report, { hook = false } = {}) {
+	const rank = (row) =>
+		row === "no-spec"
+			? 0
+			: row === null || row.startsWith("fail-")
+				? 1
+				: row.startsWith("untestable")
+					? 2
+					: row === "public-spec"
+						? 3
+						: 4;
 	const items = classify(report)
-		.filter((i) => !failuresOnly || i.row === null || /^(fail-|untestable)/.test(i.row))
-		.filter((i) => i.row !== "public-spec")
-		.sort((a, b) => order(a.row) - order(b.row));
+		.filter((i) => !hook || i.row === null || /^(no-spec|fail-|untestable|public-spec)/.test(i.row))
+		.sort((a, b) => rank(a.row) - rank(b.row));
 	return items.map(describe).join("\n");
 }
 
@@ -374,14 +436,14 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
 	const args = process.argv.slice(2);
 	const file = args.find((a) => !a.startsWith("--"));
 	if (!file) {
-		process.stderr.write("usage: next-steps.mjs <report.json> [--json] [--failures-only]\n");
+		process.stderr.write("usage: next-steps.mjs <report.json> [--json] [--hook]\n");
 		process.exit(2);
 	}
 	const report = JSON.parse(readFileSync(file, "utf8"));
 	const items = classify(report);
 	if (args.includes("--json")) process.stdout.write(`${JSON.stringify(items, null, 2)}\n`);
 	else {
-		const text = guideText(report, { failuresOnly: args.includes("--failures-only") });
+		const text = guideText(report, { hook: args.includes("--hook") });
 		if (text) process.stdout.write(`${text}\n`);
 	}
 	process.exit(items.some((i) => i.row === null) ? 4 : 0);
