@@ -222,4 +222,31 @@ describe.skipIf(!bash)("Stop hook", () => {
 		// The same spec and contract are not reported twice.
 		expect(stop()).toEqual({});
 	}, 120_000);
+
+	it("checks the contract beside a changed spec again after a run that was cut short", () => {
+		addContract("member-holed");
+		git("add", "-A");
+		git("commit", "-q", "-m", "x");
+		expect(stop()).toEqual({});
+		writeFileSync(
+			join(project, "privacy-spec.json"),
+			JSON.stringify({ hidden: [{ input: "witness:memberSecret" }], mayReveal: [] }),
+		);
+		const killed = spawnSync(bash as string, [hook], {
+			input: JSON.stringify({ hook_event_name: "Stop", stop_hook_active: false, cwd: project }),
+			encoding: "utf8",
+			env: {
+				...process.env,
+				PATH: `${bin}${delimiter}${process.env.PATH}`,
+				COMPACTC: `${slash(bin)}/fake-compactc`,
+				FAKE_BUILDS: builds,
+				CLAUDE_PROJECT_DIR: slash(project),
+				KILL_HOOK: "1",
+			},
+		});
+		expect(killed.stdout.trim()).toBe("");
+		const next = stop();
+		expect(next.decision).toBe("block");
+		expect(next.reason).toContain("member-holed.compact: 1 failure(s)");
+	}, 120_000);
 });

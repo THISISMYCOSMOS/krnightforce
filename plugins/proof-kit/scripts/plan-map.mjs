@@ -153,6 +153,19 @@ export function view(spec, report, title, source = null) {
 		})),
 		unlisted: extra.map((x) => value(x, null)),
 		quiet: items.filter((it) => it.row === "note-no-hidden").map((it) => stepOf(spec, it.circuit)),
+		// Not failures, but the engine does not read the spec's sentence: show the spec's
+		// words next to what the run saw, so an allowed line never hides a larger leak.
+		noSpec: items.some((it) => it.row === "no-spec") ? ko({ row: "no-spec" }, "meaning") : null,
+		checks: items
+			.filter((it) => it.row === "public-spec")
+			.map((it) => ({
+				id: `c-${it.input}`,
+				name: labelOf(spec, it.input ?? ""),
+				step: stepOf(spec, it.circuit),
+				meaning: `명세: ${it.says ?? "(문장 없음)"} · 실제 기록: ${it.kind}, ${it.detail ?? ""}`,
+				next: ko(it, "next"),
+				evidence: it.saw ?? evidence(it),
+			})),
 		diffs: items
 			.filter((it) => it.row?.startsWith("fail-") || it.row === "link-clue")
 			.map((it) => ({
@@ -205,6 +218,8 @@ function pendingView(spec, title, source) {
 		})),
 		unlisted: [],
 		quiet: [],
+		noSpec: null,
+		checks: [],
 		diffs: [],
 		untested: [],
 		counts: null,
@@ -297,7 +312,9 @@ function draw(){
  if(v.quiet.length) h+='<p class="sub">비밀을 쓰지 않는 단계: '+v.quiet.map(e).join(", ")+' (실행에서 숨긴 입력 없음)</p>';
  if(v.pending){h+='</section><section><p class="head">아직 실행 전</p><p class="sub">위 약속은 명세에 적은 말이고 엔진이 아직 확인하지 않음. 계약을 컴파일하고 /proof:attack을 돌리면 결과 칸이 채워짐</p></section>';const b=document.getElementById("body");b.innerHTML=h;return}
  h+='</section><section><div class="sh"><h2>약속과 다른 곳</h2></div>';
+ if(v.noSpec) h+='<p class="head"><span class="n">명세 없이 판정</span></p><p class="sub">'+e(v.noSpec)+'</p>';
  h+=v.diffs.length?'<p class="head"><span class="n">'+v.diffs.length+'건</span></p>'+v.diffs.map(item).join(""):'<p class="head">시험 범위에서 약속과 다른 값 없음</p>';
+ if(v.checks.length) h+='<p class="head">명세가 허용한 공개 '+v.checks.length+'건, 명세 문장과 실제 기록을 맞춰 볼 것</p>'+v.checks.map(item).join("");
  h+='</section><section><div class="sh"><h2>시험 안 한 범위</h2></div>';
  h+='<p>미시험 '+c.untestable+'건 · 복원 시도 없음 '+c.assumed+'건 · 엔진 미확인 명세 항목 '+c.unchecked+'건</p><p class="sub">확인 범위는 공격 목록(A1 노출, A2 복원, A5 경로, T2 나눠 읽기, T4 남의 경로) 안의 실행 '+c.runs+'회. 다른 값 없음은 안전 증명 아님</p>';
  h+=v.untested.map(item).join("")+'</section>';

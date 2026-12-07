@@ -13,7 +13,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { attack, loadCompiled, loadSpec } from "../src/index.js";
@@ -31,6 +33,8 @@ type View = {
 	diffs: { name: string; step: string; meaning: string; next: string }[];
 	untested: { name: string }[];
 	quiet: string[];
+	noSpec: string | null;
+	checks: { name: string; meaning: string }[];
 	pending?: boolean;
 	counts: { untestable: number } | null;
 };
@@ -91,6 +95,44 @@ describe("plan map", () => {
 		const v = planMap.view(spec, report, "A");
 		expect(v.quiet).toEqual(["close"]);
 		expect(v.untested).toHaveLength(0);
+	});
+
+	it("keeps allowed disclosures and a missing spec on the page, not only failures", () => {
+		const dir = mkdtempSync(join(tmpdir(), "plan-map-"));
+		const specPath = join(dir, "privacy-spec.json");
+		writeFileSync(
+			specPath,
+			JSON.stringify({
+				mayReveal: [
+					{ circuit: "redeem", input: "witness:birth_year", kind: "fact", fact: "over 18" },
+				],
+			}),
+		);
+		const finding = {
+			kind: "PARTIAL",
+			where: "value",
+			attack: "A1",
+			onChain: true,
+			failure: false,
+			derived: "direct",
+			disclosure: "spec",
+			detail: "birth year mod 100",
+			evidence: {},
+		};
+		const units = [
+			{
+				circuit: "redeem",
+				status: "tested",
+				inputs: [{ input: "witness:birth_year", status: "tested", findings: [finding] }],
+			},
+		];
+		const v = planMap.view(spec, { spec: specPath, units }, "A");
+		expect(v.noSpec).toBeNull();
+		expect(v.checks).toHaveLength(1);
+		expect(v.checks[0].meaning).toContain("over 18");
+		expect(v.checks[0].meaning).toContain("birth year mod 100");
+		const bare = planMap.view(spec, { spec: null, units }, "A");
+		expect(bare.noSpec).toBeTruthy();
 	});
 
 	it("keeps an untestable input out of the clean results", () => {

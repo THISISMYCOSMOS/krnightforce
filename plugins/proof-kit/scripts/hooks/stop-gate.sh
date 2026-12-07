@@ -156,6 +156,12 @@ CONTRACTS=$(changed_contracts)
 SPECS=$(changed_specs)
 while IFS= read -r s; do
 	[ -n "$s" ] || continue
+	# The contracts beside it are queued every time (their own key below includes the spec,
+	# so a finished check is not repeated); only the notice is said once per spec content.
+	dir=$(dirname "$s")
+	for c in "$dir"/*.compact; do
+		if [ -f "$c" ]; then CONTRACTS+=$'\n'"${c#./}"; fi
+	done
 	key="spec $(sha "$s") $s"
 	grep -qxF "$key" "$STATE/checked" && continue
 	# shellcheck disable=SC2016 # the template literals are JavaScript, not shell
@@ -174,10 +180,6 @@ process.stdin.on("data", (d) => (old += d)).on("end", () => {
 		NOTICES+="- $s changed and allows more (new mayReveal lines; a spec line can hide a failure, so check each has the user's reason):"$'\n'"$added"$'\n'
 	fi
 	printf '%s\n' "$key" >>"$STATE/checked"
-	dir=$(dirname "$s")
-	for c in "$dir"/*.compact; do
-		if [ -f "$c" ]; then CONTRACTS+=$'\n'"${c#./}"; fi
-	done
 done <<<"$SPECS"
 CONTRACTS=$(printf '%s\n' "$CONTRACTS" | grep . | sort -u || true)
 # Without git, last-run marks what was checked; it moves only once every file was, so a
