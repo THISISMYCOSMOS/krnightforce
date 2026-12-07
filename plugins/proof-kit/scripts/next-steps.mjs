@@ -42,6 +42,16 @@ export const GUIDE = {
 			"{input} of {circuit} is behind a hash or commitment, but anyone can find it by trying candidates against what is on chain.",
 		next: 'Apply "Hide a value: salted commitment": a fresh nonce per value, kept by the user. Being listed in `mayReveal` does not cover this.',
 	},
+	"fail-recoverable-direct": {
+		meaning:
+			"{circuit} puts a value made one-to-one from {input} on chain (not a hash), so anyone can work back to {input}.",
+		next: 'If {input} may be public, record it in privacy-spec.json `mayReveal` (`kind: "value"`) with the reason. If not, apply "Hide a value: salted commitment", or "Reveal only a fact" when only a property is needed.',
+		ko: {
+			meaning:
+				"{circuit} 단계가 {input} 값을 일대일로 바꾼 값(해시 아님)을 체인에 올려, 거꾸로 계산해 {input} 값을 되찾을 수 있음",
+			next: '공개해도 되는 값이면 privacy-spec.json mayReveal에 kind "value"로 이유와 함께 기록. 아니면 "Hide a value: salted commitment" 패턴, 조건만 필요하면 "Reveal only a fact" 패턴 적용',
+		},
+	},
 	"fail-partial": {
 		meaning:
 			"The chain shows a property of {input} in {circuit}: different values give different public results, though some look the same.",
@@ -171,7 +181,8 @@ function findingRow(f) {
 		if (f.kind === "UNBOUND") return f.attack === "T2" ? "fail-split-read" : "fail-foreign-path";
 		if (f.where === "path") return "fail-path";
 		// The kind decides the row; hash provenance only matters when the kind does not say it.
-		if (f.kind === "RECOVERABLE") return "fail-recoverable";
+		if (f.kind === "RECOVERABLE")
+			return f.derived === "hash" ? "fail-recoverable" : "fail-recoverable-direct";
 		if (f.kind === "PARTIAL") return f.derived === "hash" ? "fail-partial-hash" : "fail-partial";
 		if (f.kind === "EXPOSED") return f.derived === "hash" ? "fail-recoverable" : "fail-exposed";
 		return null;

@@ -82,11 +82,20 @@ describe("next-steps guide", () => {
 						{ input: "witness:b", status: "tested", findings: [finding("RECOVERABLE", "hash")] },
 						{ input: "witness:c", status: "tested", findings: [finding("EXPOSED", "direct")] },
 						{ input: "witness:d", status: "tested", findings: [finding("PARTIAL", "direct")] },
+						{ input: "witness:e", status: "tested", findings: [finding("RECOVERABLE", "direct")] },
 					],
 				},
 			],
 		}).map((i) => i.row);
-		expect(rows).toEqual(["fail-partial-hash", "fail-recoverable", "fail-exposed", "fail-partial"]);
+		expect(rows).toEqual([
+			"fail-partial-hash",
+			"fail-recoverable",
+			"fail-exposed",
+			"fail-partial",
+			"fail-recoverable-direct",
+		]);
+		// A direct recovery can be an intended disclosure; only a hash recovery cannot.
+		expect(GUIDE["fail-recoverable-direct"].next).toContain("mayReveal");
 		// A spec entry cannot clear a hash-derived failure, so the guide must not offer one alone.
 		expect(GUIDE["fail-partial-hash"].next).toContain("does not clear");
 	});
