@@ -1,6 +1,6 @@
 ---
 name: proof:proof-map
-description: Use when drawing or explaining the privacy map of a Compact (Midnight) contract — "hidden value → circuit → what lands on chain" as a Mermaid diagram colored from proof-kit attack results — or when comparing a holed and a fixed version side by side. Colors come only from the engine report.
+description: Use when drawing or explaining the privacy map of a Compact (Midnight) contract — the plan map (where each value was promised to go, what the runs showed, where they differ, what was not tested) or the Mermaid engine map "hidden value → circuit → what lands on chain" — or when comparing a holed and a fixed version. Results come only from the engine report.
 version: 0.0.1
 ---
 
@@ -23,7 +23,24 @@ The map shows each hidden input, the circuits that use it, and what each circuit
 3. **Green or blue is not "safe".** It means "not reproduced by this attack list".
 4. **One input, several circuits**: the left node takes the worst outcome (위험 > 시험 못 함 > 공개 > 증명만 > 숨김). Point to the right-hand node that caused it.
 
-## Colors
+## Plan map (default)
+
+`scripts/plan-map.mjs` writes one HTML page from `privacy-spec.json` and one or two engine reports:
+
+1. **내 약속**: each value in the place the spec promises (내 기기에만 = `hidden` and not in `mayReveal`; 조건만 증명 = `mayReveal` kind `fact`; 체인에 공개 = kind `value` or `path`), with the run result beside it: 약속과 다름 (a failure), 미시험, 공개, 가린 값만 체인에, 체인 기록에 흔적 없음. Values the report has but the spec does not are listed apart.
+2. **약속과 다른 곳**: every failure with its meaning and next step (from `scripts/next-steps.mjs`, Korean rows) and the engine evidence folded.
+3. **시험 안 한 범위**: untested counts, always shown, with the attack list and "다른 값 없음은 안전 증명 아님".
+
+Step names and value names come from `story` in the spec (`steps[].does`, `labels`). Explain it top to bottom: the promise, then each difference, then what was not tested. When there are no differences, still read out the untested line.
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-map.mjs" --spec privacy-spec.json report.json [report-b.json] \
+  [--title "취약 버전" --title "수정 버전"] --out privacy-map.html
+```
+
+## Engine detail map (Mermaid)
+
+### Colors
 
 | Color | Report fields |
 | --- | --- |
@@ -33,7 +50,7 @@ The map shows each hidden input, the circuits that use it, and what each circuit
 | 위험 (at risk) | any finding with `failure: true` (`EXPOSED`, `RECOVERABLE`, `PARTIAL`, `UNBOUND`) |
 | 시험 못 함 (untestable) | unit or input `status: "untestable"` |
 
-## Running
+### Running
 
 ```bash
 # one contract

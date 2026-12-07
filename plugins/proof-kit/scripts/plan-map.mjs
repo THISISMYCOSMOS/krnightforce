@@ -1,0 +1,304 @@
+#!/usr/bin/env node
+// This file is part of krnightforce.
+// Copyright (C) 2026 krnightforce contributors
+// SPDX-License-Identifier: Apache-2.0
+// Licensed under the Apache License, Version 2.0 (the "License");
+// You may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//	https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+/**
+ * The plan map: one HTML page that puts the user's privacy promise (privacy-spec.json)
+ * next to what the engine's runs showed (attack --json reports).
+ *
+ *   1. My promise: every value in one of three places (my device only, proven as a
+ *      condition only, public on chain), each with the run result beside it.
+ *   2. Where the run differs from the promise, with what it means and the next step.
+ *   3. What was not tested, always shown, so "no differences" never reads as "safe".
+ *
+ * Two reports (for example a holed and a fixed version, or two designs) can be switched.
+ * It never decides a verdict: results come from the reports, meanings and next steps from
+ * next-steps.mjs.
+ *
+ *   node plan-map.mjs --spec privacy-spec.json report.json [report-b.json]
+ *        [--title <a> [--title <b>]] [--out privacy-map.html]
+ */
+
+import { readFileSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
+import { pathToFileURL } from "node:url";
+import { GUIDE, classify, fill } from "./next-steps.mjs";
+
+const PLACES = [
+	{ id: "device", label: "내 기기에만" },
+	{ id: "fact", label: "조건만 증명" },
+	{ id: "public", label: "체인에 공개" },
+];
+
+/** Where the spec promises each input goes. */
+export function promises(spec) {
+	const out = new Map();
+	const get = (input) => {
+		if (!out.has(input))
+			out.set(input, { input, places: new Set(), facts: [], circuits: [], share: null });
+		return out.get(input);
+	};
+	for (const h of spec?.hidden ?? []) {
+		const p = get(h.input);
+		p.hidden = true;
+		if (h.shareWith) p.share = h.shareWith;
+	}
+	for (const m of spec?.mayReveal ?? []) {
+		const p = get(m.input);
+		if (m.kind === "fact") {
+			p.places.add("fact");
+			if (m.fact) p.facts.push(m.fact);
+		} else p.places.add("public");
+		if (m.kind === "path") p.path = true;
+		if (m.circuit && !p.circuits.includes(m.circuit)) p.circuits.push(m.circuit);
+	}
+	for (const p of out.values()) if (p.hidden && p.places.size === 0) p.places.add("device");
+	return [...out.values()];
+}
+
+/** What the runs of one report showed for one input, from its findings only. */
+export function resultFor(report, input, places = new Set()) {
+	const entries = [];
+	for (const u of report.units ?? [])
+		for (const i of u.inputs ?? [])
+			if (i.input === input || i.input.startsWith(`${input}.`))
+				entries.push({ circuit: u.circuit, i });
+	if (entries.length === 0) {
+		const down = (report.units ?? [])
+			.filter((u) => u.status === "untestable")
+			.map((u) => u.circuit);
+		return down.length > 0
+			? { st: "untested", text: "미시험 (단계 실행 실패)" }
+			: { st: "none", text: "결과 없음" };
+	}
+	const findings = entries.flatMap((e) => e.i.findings ?? []);
+	if (findings.some((f) => f.failure)) return { st: "diff", text: "약속과 다름" };
+	if (entries.some((e) => e.i.status === "untestable")) return { st: "untested", text: "미시험" };
+	if (findings.some((f) => f.evidence?.entropyAssumed))
+		return { st: "untested", text: "미시험 (복원 시도 없음)" };
+	const onChain = findings.filter((f) => f.onChain);
+	if (onChain.some((f) => f.disclosure === "spec")) return { st: "ok", text: "공개, 명세대로" };
+	if (onChain.some((f) => f.disclosure === "declared"))
+		return { st: "ok", text: "공개, 코드에서 직접" };
+	const masked = places.has("public") ? "공개 허용, 실제 기록은 가린 값만" : "가린 값만 체인에";
+	if (onChain.some((f) => f.kind === "TAG"))
+		return { st: "ok", text: `${masked} · 같은 값이면 같은 기록` };
+	if (onChain.some((f) => f.kind === "MASKED")) return { st: "ok", text: masked };
+	return { st: "ok", text: "체인 기록에 흔적 없음" };
+}
+
+function labelOf(spec, input) {
+	return spec?.story?.labels?.[input] ?? input.replace(/^(witness|arg):/, "");
+}
+
+/** The step's name in the user's words: the part of `does` before its conditions. */
+function stepOf(spec, circuit) {
+	const does = spec?.story?.steps?.find((s) => s.circuit === circuit)?.does;
+	return does ? does.split(",")[0].trim() : circuit;
+}
+
+/** Everything the page shows for one report. */
+export function view(spec, report, title) {
+	const items = classify(report);
+	const word = (it) => ({
+		...it,
+		circuit: it.circuit ? stepOf(spec, it.circuit) : null,
+		input: it.input ? labelOf(spec, it.input) : null,
+	});
+	const ko = (it, key) => (it.row ? fill(GUIDE[it.row].ko[key], word(it)) : (it.reason ?? ""));
+	const evidence = (it) =>
+		[it.kind, it.where, it.circuit && `circuit ${it.circuit}`, it.input, it.detail ?? it.reason]
+			.filter(Boolean)
+			.join(" · ");
+	const spec2 = promises(spec);
+	const known = new Set(spec2.map((p) => p.input));
+	const extra = [];
+	for (const u of report.units ?? [])
+		for (const i of u.inputs ?? [])
+			if (!known.has(i.input) && ![...known].some((k) => i.input.startsWith(`${k}.`))) {
+				known.add(i.input);
+				extra.push(i.input);
+			}
+	const value = (input, p) => ({
+		input,
+		label: labelOf(spec, input),
+		share: p?.share ?? null,
+		facts: p?.facts ?? [],
+		result: resultFor(report, input, p?.places),
+	});
+	return {
+		title,
+		contract: report.source ?? report.contract,
+		places: PLACES.map((pl) => ({
+			...pl,
+			values: spec2.filter((p) => p.places.has(pl.id)).map((p) => value(p.input, p)),
+		})),
+		unlisted: extra.map((x) => value(x, null)),
+		diffs: items
+			.filter((it) => it.row?.startsWith("fail-"))
+			.map((it) => ({
+				id: it.input,
+				name: labelOf(spec, it.input ?? ""),
+				step: stepOf(spec, it.circuit),
+				meaning: ko(it, "meaning"),
+				next: ko(it, "next"),
+				evidence: evidence(it),
+			})),
+		untested: items
+			.filter((it) => it.row === null || /^(untestable|note-|unchecked|verifier)/.test(it.row))
+			.filter((it) => it.row !== "note-tag")
+			.map((it) => ({
+				name: it.input ? labelOf(spec, it.input) : stepOf(spec, it.circuit),
+				step: it.circuit ? stepOf(spec, it.circuit) : "",
+				meaning: ko(it, "meaning"),
+				next: it.row ? ko(it, "next") : "",
+				evidence: evidence(it),
+			})),
+		counts: {
+			failures: report.summary?.failures ?? 0,
+			tested: report.summary?.tested ?? 0,
+			untestable: (report.summary?.untestable ?? 0) + (report.summary?.untestableCircuits ?? 0),
+			assumed: report.summary?.assumed ?? 0,
+			unchecked: report.summary?.unchecked ?? 0,
+			runs: report.summary?.runs ?? 0,
+		},
+		engine: report.version,
+	};
+}
+
+const esc = (s) =>
+	String(s ?? "").replace(
+		/[&<>"']/g,
+		(c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+	);
+
+/** The whole page. Data is embedded; the page needs no network. */
+export function render(spec, views) {
+	const steps = spec?.story?.steps ?? [];
+	const plan = steps.length
+		? `<ol class="steps">${steps.map((s) => `<li><span>${esc(s.actor)}</span><span>${esc(s.does)}</span></li>`).join("")}</ol>`
+		: `<p class="sub">기획 문장 없음. /proof:spec이 privacy-spec.json에 story를 쓰면 여기에 표시</p>`;
+	const data = JSON.stringify(views).replace(/</g, "\\u003c");
+	return `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(basename(views[0]?.contract ?? "contract"))} · 프라이버시 지도</title>
+<style>
+:root{--bg:#fff;--s1:#fafafa;--s2:#f2f2f2;--ink:#171717;--sub:#666;--line:#eaeaea;--red:#da2f35;--acc:#0000fe;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--s1:#0a0a0a;--s2:#171717;--ink:#ededed;--sub:#a1a1a1;--line:#2e2e2e;--red:#ff6166;color-scheme:dark}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 14px/1.6 "Noto Sans KR",system-ui,sans-serif;word-break:keep-all}
+main{max-width:880px;margin:0 auto;padding:32px 24px 64px}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:4px}
+code,.m{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12px;font-variant-ligatures:none;color:var(--sub)}
+h1{font-size:20px;font-weight:600;margin:0}
+h2{font-size:14px;font-weight:600;margin:0}
+.sub{color:var(--sub)}
+.steps{margin:12px 0 0;padding:0;list-style:none;color:var(--sub)}
+.steps li{display:grid;grid-template-columns:72px 1fr;gap:8px}
+section{margin-top:40px}
+.sh{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.seg{display:flex;background:var(--s2);border-radius:8px;padding:2px}
+.seg button{padding:4px 12px;border-radius:6px;color:var(--sub);white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--bg);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+.row{display:grid;grid-template-columns:120px 1fr;gap:16px;padding:14px 0;border-bottom:1px solid var(--line)}
+.row>.k{color:var(--sub)}
+.v{display:grid;grid-template-columns:1fr 240px;gap:16px;padding:2px 0}
+.v .r{color:var(--sub)}
+.v .r.diff{color:var(--red);font-weight:500;text-decoration:none}
+.v a.r.diff:hover{text-decoration:underline;text-underline-offset:3px}
+.head{font-size:20px;font-weight:600;margin:16px 0 4px}
+.head .n{color:var(--red)}
+.it{border-bottom:1px solid var(--line)}
+.it>button{display:grid;grid-template-columns:1fr 16px;gap:16px;width:100%;padding:14px 0}
+.it .nm{font-weight:500}
+.it .chev{color:var(--sub);transition:transform .2s}
+.it[open]>button .chev{transform:rotate(90deg)}
+.det{display:none;padding:0 0 16px}
+.it[open] .det{display:block;animation:rise .2s ease-out}
+.det dl{display:grid;grid-template-columns:72px 1fr;gap:4px 12px;margin:0}
+.det dt{color:var(--sub)}.det dd{margin:0}
+@keyframes rise{from{opacity:0;transform:translateY(4px)}}
+#body{transition:opacity .15s}
+#body.out{opacity:0}
+</style>
+</head>
+<body>
+<main>
+<h1 id="name"></h1>
+<p class="m" id="path"></p>
+${plan}
+<div id="body"></div>
+</main>
+<script>
+const V=${data};
+const e=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+let cur=0;
+function item(x){return '<div class="it"'+(x.id?' id="d-'+e(x.id)+'"':'')+'><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.step&&x.step!==x.name?' <span class="sub">· '+e(x.step)+'</span>':'')+'<br>'+e(x.meaning)+'</span><span class="chev">›</span></button><div class="det"><dl>'+(x.next?'<dt>다음 행동</dt><dd>'+e(x.next)+'</dd>':'')+'<dt>엔진 근거</dt><dd class="m">'+e(x.evidence)+'</dd></dl></div></div>'}
+function val(x){const extra=[x.facts.length?'조건: '+x.facts.join(', '):'',x.share?x.share+' 공유':''].filter(Boolean).join(' · ');return '<div class="v"><span>'+e(x.label)+' <code>'+e(x.input)+'</code>'+(extra?'<br><span class="sub">'+e(extra)+'</span>':'')+'</span>'+(x.result.st==="diff"?'<a class="r diff" href="#d-'+e(x.input)+'">'+e(x.result.text)+'</a>':'<span class="r '+x.result.st+'">'+e(x.result.text)+'</span>')+'</div>'}
+function draw(){
+ const v=V[cur],c=v.counts;
+ document.getElementById("name").textContent=v.contract.split(/[\\/]/).pop();document.getElementById("path").textContent=v.contract;
+ const seg=V.length>1?'<div class="seg" role="group" aria-label="버전">'+V.map((w,i)=>'<button data-v="'+i+'" aria-pressed="'+(i===cur)+'">'+e(w.title)+'</button>').join("")+'</div>':'';
+ let h='<section><div class="sh"><h2>내 약속</h2>'+seg+'</div>';
+ for(const p of v.places) h+='<div class="row"><span class="k">'+e(p.label)+'</span><div>'+(p.values.length?p.values.map(val).join(""):'<span class="sub">없음</span>')+'</div></div>';
+ if(v.unlisted.length) h+='<div class="row"><span class="k">명세에 없는 값</span><div>'+v.unlisted.map(val).join("")+'</div></div>';
+ h+='</section><section><div class="sh"><h2>약속과 다른 곳</h2></div>';
+ h+=v.diffs.length?'<p class="head"><span class="n">'+v.diffs.length+'건</span></p>'+v.diffs.map(item).join(""):'<p class="head">시험 범위에서 약속과 다른 값 없음</p>';
+ h+='</section><section><div class="sh"><h2>시험 안 한 범위</h2></div>';
+ h+='<p>미시험 '+c.untestable+'건 · 복원 시도 없음 '+c.assumed+'건 · 엔진 미확인 명세 항목 '+c.unchecked+'건</p><p class="sub">확인 범위는 공격 목록(A1 노출, A2 복원, A5 경로, T2 나눠 읽기, T4 남의 경로) 안의 실행 '+c.runs+'회. 다른 값 없음은 안전 증명 아님</p>';
+ h+=v.untested.map(item).join("")+'</section>';
+ const b=document.getElementById("body");b.innerHTML=h;
+ b.querySelectorAll(".it>button").forEach(x=>x.onclick=()=>{const it=x.parentElement,o=!it.hasAttribute("open");it.toggleAttribute("open",o);x.setAttribute("aria-expanded",o)});
+ b.querySelectorAll(".seg button").forEach(x=>x.onclick=()=>{const n=+x.dataset.v;if(n===cur)return;b.classList.add("out");setTimeout(()=>{cur=n;draw();b.classList.remove("out")},150)});
+}
+draw();
+addEventListener("hashchange",()=>{const t=document.getElementById(decodeURIComponent(location.hash.slice(1)));if(t&&!t.hasAttribute("open"))t.querySelector("button").click()});
+</script>
+</body>
+</html>
+`;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+	const args = process.argv.slice(2);
+	let specPath;
+	let out = "privacy-map.html";
+	const titles = [];
+	const reports = [];
+	for (let i = 0; i < args.length; i++) {
+		if (args[i] === "--spec") specPath = args[++i];
+		else if (args[i] === "--out") out = args[++i];
+		else if (args[i] === "--title") titles.push(args[++i]);
+		else reports.push(args[i]);
+	}
+	if (reports.length < 1 || reports.length > 2) {
+		process.stderr.write(
+			"usage: plan-map.mjs [--spec privacy-spec.json] <report.json> [<report-b.json>] [--title a [--title b]] [--out file.html]\n",
+		);
+		process.exit(2);
+	}
+	const spec = specPath ? JSON.parse(readFileSync(specPath, "utf8")) : null;
+	const views = reports.map((f, i) =>
+		view(spec, JSON.parse(readFileSync(f, "utf8")), titles[i] ?? (i === 0 ? "A안" : "B안")),
+	);
+	writeFileSync(out, render(spec, views));
+	process.stdout.write(`${out}\n`);
+}

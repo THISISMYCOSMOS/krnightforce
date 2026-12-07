@@ -1,0 +1,130 @@
+// This file is part of krnightforce.
+// Copyright (C) krnightforce contributors
+// SPDX-License-Identifier: Apache-2.0
+// Licensed under the Apache License, Version 2.0 (the "License");
+// You may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//	https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { attack, loadCompiled, loadSpec } from "../src/index.js";
+
+/**
+ * Completion criterion X3 (preparation): the plan map puts each value where the spec
+ * promises it, the run result beside it, every difference with its meaning, and what was
+ * not tested. Whether a first-time reader can read it is a person test; this checks that
+ * the page holds the answers to its four questions for split-witness.
+ */
+type Value = { input: string; label: string; result: { st: string; text: string } };
+type View = {
+	places: { id: string; values: Value[] }[];
+	unlisted: Value[];
+	diffs: { name: string; step: string; meaning: string; next: string }[];
+	untested: { name: string }[];
+	counts: { untestable: number };
+};
+type Spec = Record<string, unknown>;
+const planMap = (await import(
+	new URL("../../../plugins/proof-kit/scripts/plan-map.mjs", import.meta.url).href
+)) as {
+	view: (spec: Spec | null, report: unknown, title: string) => View;
+	render: (spec: Spec | null, views: View[]) => string;
+	promises: (spec: Spec) => { input: string; places: Set<string> }[];
+};
+
+const specFile = fileURLToPath(
+	new URL("./fixtures/split-witness.privacy-spec.json", import.meta.url),
+);
+const spec = JSON.parse(readFileSync(specFile, "utf8")) as Spec;
+const managed = (v: string) =>
+	fileURLToPath(new URL(`./fixtures/managed/scenarios/split-witness__${v}`, import.meta.url));
+
+const place = (v: View, id: string) =>
+	(v.places.find((p) => p.id === id)?.values ?? []).map((x) => x.label);
+
+describe("plan map", () => {
+	it("puts every spec value in the promised place", () => {
+		const p = planMap.promises(spec);
+		const where = Object.fromEntries(p.map((x) => [x.input, [...x.places].join(",")]));
+		expect(where["witness:issuer_secret"]).toBe("device");
+		expect(where["witness:pass_secret"]).toBe("device");
+		expect(where["witness:birth_year"]).toBe("fact");
+		expect(where["arg:season"]).toBe("public");
+	});
+
+	it("never reads an empty difference list as safe", () => {
+		const report = { units: [], summary: { failures: 0, untestable: 0, runs: 0 } };
+		const html = planMap.render(spec, [planMap.view(spec, report, "A")]);
+		expect(html).toContain("시험 안 한 범위");
+		expect(html).toContain("안전 증명 아님");
+		expect(html).not.toContain("<script src");
+	});
+
+	it("keeps an untestable input out of the clean results", () => {
+		const report = {
+			units: [
+				{
+					circuit: "redeem",
+					status: "tested",
+					inputs: [
+						{
+							input: "witness:birth_year",
+							status: "untestable",
+							reason:
+								"every varied run failed (the contract rejects other values; needs a scenario)",
+							findings: [],
+						},
+					],
+				},
+			],
+			summary: { failures: 0, untestable: 1, runs: 10 },
+		};
+		const v = planMap.view(spec, report, "A");
+		const birth = v.places.flatMap((p) => p.values).find((x) => x.input === "witness:birth_year");
+		expect(birth?.result.st).toBe("untested");
+		expect(v.untested.map((x) => x.name)).toContain("생년");
+	});
+
+	const compiled = existsSync(managed("holed"));
+	it.skipIf(!compiled)(
+		"split-witness: the four questions have their answers on the page",
+		async () => {
+			const s = loadSpec(specFile);
+			const holed = planMap.view(
+				spec,
+				await attack(await loadCompiled(managed("holed")), { spec: s }),
+				"취약 버전",
+			);
+			const fixed = planMap.view(
+				spec,
+				await attack(await loadCompiled(managed("fixed")), { spec: s }),
+				"수정 버전",
+			);
+			// (1) a value that stays on my device, (2) a value public on chain
+			expect(place(holed, "device")).toEqual(expect.arrayContaining(["발급자 비밀", "패스 비밀"]));
+			expect(place(holed, "public")).toContain("시즌");
+			// (3) where the run differs from the promise, and what it means
+			expect(holed.diffs.map((d) => d.name).sort()).toEqual(["생년", "패스 비밀"]);
+			for (const d of holed.diffs) {
+				expect(d.step).toBe("시즌 입장");
+				expect(d.meaning).toContain("두 번 이상 읽음");
+				expect(d.next).toContain("Read a secret witness once");
+			}
+			// (4) the fixed version has no difference, and the untested line is still there
+			expect(fixed.diffs).toEqual([]);
+			const html = planMap.render(spec, [holed, fixed]);
+			expect(html).toContain("시험 범위에서 약속과 다른 값 없음");
+			expect(html).toContain("안전 증명 아님");
+		},
+		120_000,
+	);
+});
