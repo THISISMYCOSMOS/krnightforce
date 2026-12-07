@@ -47,7 +47,7 @@ It reruns the attack and writes one vitest test per failure that replays it with
 
 Read the JSON. Report exactly what it says:
 
-- failures (`EXPOSED`, `RECOVERABLE`, `PARTIAL`) with circuit, hidden input, kind, where/location and detail
+- failures (`EXPOSED`, `RECOVERABLE`, `PARTIAL`, `UNBOUND`) with circuit, hidden input, kind, where/location and detail
 - `UNTESTABLE` circuits with the engine's reason
 - the list of files written (`proof-attack.test.ts` if Step 4 ran)
 

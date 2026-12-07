@@ -67,6 +67,13 @@ export function classify(input: InputReport): { cls: MapClass; why: string } {
 			: "disclose 선언";
 		return { cls: "public", why: `${how}: ${pick(disclosed)}` };
 	}
+	// A tag of a value whose entropy the engine only assumed from its name was not attacked
+	// by recovery: gray, not proof-only.
+	const assumed = input.findings.filter(
+		(f) => f.onChain && f.kind === "TAG" && f.evidence.entropyAssumed === true,
+	);
+	if (assumed.length > 0)
+		return { cls: "untested", why: "이름·타입으로 엔트로피 추정: 후보 대입 안 함" };
 	const masked = input.findings.filter(
 		(f) => f.onChain && (f.kind === "MASKED" || f.kind === "TAG"),
 	);

@@ -36,6 +36,7 @@ import {
 	altSecret,
 	baseLeafValue,
 	candidates,
+	entropyAssumed,
 	entropyOf,
 	getLeaf,
 	leaves,
@@ -192,6 +193,11 @@ export interface Report {
 		untestable: number;
 		/** Circuits not really attacked: see `untestableCircuit`. */
 		untestableCircuits: number;
+		/**
+		 * Inputs with a tag of a value whose high entropy is only assumed from its name and
+		 * type (`Finding.evidence.entropyAssumed`): not attacked by recovery, not a failure.
+		 */
+		assumed: number;
 		/** Entries of the leakage description that no attack in this engine evaluates. */
 		unchecked: number;
 		verifierMissing: number;
@@ -407,12 +413,14 @@ export async function attack(c: Compiled, options: AttackOptions = {}): Promise<
 	let tested = 0;
 	let untestable = 0;
 	let untestableCircuits = 0;
+	let assumed = 0;
 	for (const u of units) {
 		if (untestableCircuit(u)) untestableCircuits++;
 		for (const i of u.inputs) {
 			if (i.status === "tested") tested++;
 			else untestable++;
 			failures += i.findings.filter((f) => f.failure).length;
+			if (i.findings.some((f) => f.kind === "TAG" && f.evidence.entropyAssumed === true)) assumed++;
 		}
 	}
 	const checks = verifierChecks(units, opts.spec);
@@ -447,6 +455,7 @@ export async function attack(c: Compiled, options: AttackOptions = {}): Promise<
 			tested,
 			untestable,
 			untestableCircuits,
+			assumed,
 			unchecked: uncheckedSpec.length,
 			verifierMissing: checks.filter((x) => x.status === "missing").length,
 			runs: runner.runs,
@@ -1238,8 +1247,15 @@ async function attackLeaf(
 					runs: [runOf(baseValue, `victim: ${h.label} = ${show(baseValue)}`)],
 				});
 			} else {
-				f.detail =
-					h.entropy === "secret"
+				// High entropy taken from the type alone (no secret word in the name): no candidate
+				// was tried, so this is not shown to be hidden. Marked for the report and the map.
+				// With a numeric range in the spec, recovery did run on such a value (`tried` > 0).
+				const assumed =
+					h.entropy === "secret" && tried === 0 && entropyAssumed(h.leaf, h.spec.name);
+				if (assumed) f.evidence = { ...f.evidence, entropyAssumed: true };
+				f.detail = assumed
+					? "one-to-one function of a value assumed high-entropy from its name and type: no candidates tried. If the real value is guessable (a plate, an email, a short id) it can be recovered; identical whenever the value is reused (A3)"
+					: h.entropy === "secret"
 						? "one-to-one function of a high-entropy value: not recoverable, but identical whenever the value is reused (A3)"
 						: capHit
 							? `not recovered: run cap reached after ${tried} candidates`

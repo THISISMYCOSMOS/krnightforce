@@ -11,7 +11,7 @@ Every verdict comes from executing the contract. The engine varies one hidden in
 | `PARTIAL` | Two different values gave the same observation (a property leaks, e.g. `x > 100`), or a different candidate matched before the true one. |
 | `MASKED` | The observation changes with the value, but also changes when only another secret input (a salt, nonce or key) changes. No enumeration is attempted. |
 | `UNBOUND` | Attack T4 (foreign path): a Merkle path witness was answered with the path of another enrolled leaf than the one the call asked for (after another witness, usually the caller's secret, changed), and the call still succeeded. The path is not tied to the caller. Always a failure, criterion 10. The deployment and setup calls keep the base values (the victim's); a path the call binds stays plumbing and gets no input of its own. Attack T2 (split witness). The circuit read this witness more than once in one call, and the call still succeeded when the first read, or the later reads, got a different value. Each read is a separate private input, so the value checked (against a commitment, an owner key) and the value used (in a fact, a nullifier) can differ. Always a failure, criterion 10; `mayReveal` does not cover it. Reads are counted per witness and arguments: a witness that takes an argument and is called with different ones is several inputs and is not flagged; the same arguments twice are. A no-argument witness meant to return fresh randomness on each call is flagged too, on purpose: each call is an unbound input, so read it once. `location` is the read count (with the arguments, if any). If A1 could not vary the input (one read is bound by a check), T2 still tests it: the input counts as tested and keeps A1's note. |
-| `TAG` | The observation is one-to-one in the value but was not recovered: either the value is high-entropy (a key, salt, id), or a guessable value was not found within the budget (the detail says which). Same value, same tag, so it matters for linking (A3). |
+| `TAG` | The observation is one-to-one in the value but was not recovered: either the value is high-entropy (a key, salt, id), or a guessable value was not found within the budget (the detail says which). Same value, same tag, so it matters for linking (A3). When the value is a `Bytes` or `Field` whose name has neither a secret word (`secret`, `key`, `salt`, `nonce`, ...) nor a low-entropy word, its high entropy is only assumed; when no candidate was tried (no numeric `range` in the spec): the finding carries `evidence.entropyAssumed`, prints as "tag (entropy assumed from the name: not tried)", and is counted in `summary.assumed`. It is not a failure and does not change the exit code. |
 
 `where` says where the difference appeared: `value` (a value in the transcript), `path` (which ledger cell was touched, or a different sequence of operations; attack A5), `ledger` (constructor state), `result` (the circuit's return value).
 
@@ -54,10 +54,10 @@ A `missing` check is not a privacy failure: it does not change `failure`, `summa
 | Color | Kinds |
 | --- | --- |
 | 숨김 (hidden) | no difference in any sample |
-| 증명만 (proof only) | `MASKED`, `TAG` |
+| 증명만 (proof only) | `MASKED`, `TAG` (except a `TAG` with `evidence.entropyAssumed`) |
 | 공개 (public) | `disclosure` is `"spec"` or `"declared"` |
 | 위험 (at risk) | failures |
-| 시험 못 함 (gray) | untestable |
+| 시험 못 함 (gray) | untestable, or a `TAG` with `evidence.entropyAssumed` (recovery not tried) |
 
 ## Scope
 
