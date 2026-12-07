@@ -1,6 +1,6 @@
 ---
 name: proof:map
-description: Draw the plan map (an HTML page: where each value was promised to go, what the runs showed, where they differ and what was not tested) from the latest attack results and privacy-spec.json, with a Mermaid engine map as detail. Can switch between a holed and a fixed version. Writing the README "Privacy" section is planned.
+description: Draw the plan map (an HTML page: where each value was promised to go, what the runs showed, where they differ and what was not tested) from the latest attack results and privacy-spec.json, or from the spec alone before any run, with a Mermaid engine map as detail. Can switch between a holed and a fixed version. Writing the README "Privacy" section is planned.
 allowed-tools: Bash, Read, Write, Edit
 argument-hint: "[path/to/contract.compact]"
 ---
@@ -9,14 +9,16 @@ Draw the privacy map from attack results. Load the `proof:proof-map` skill first
 
 ## Step 1: Get results
 
-Use the latest engine JSON (`attack ... --json`). If there are no results, run `/proof:attack` first. The map is drawn only from results; never color a node from reading the code.
+Use the latest engine JSON (`attack ... --json`). The map's results are drawn only from engine results; never color a node from reading the code.
+
+If there are no results yet (right after `/proof:spec`, before the contract compiles), draw the plan map from `privacy-spec.json` alone: every value is placed where the spec promises it and marked `실행 전` (not run yet). Tell the user that nothing is checked until `/proof:attack` runs.
 
 ## Step 2: Render the plan map
 
 The plan map is the default: one HTML page with (1) the user's promise per value (my device only, proven as a condition only, public on chain) with the run result beside each, (2) where the run differs from the promise, with the meaning and next step, (3) what was not tested.
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-map.mjs" --spec privacy-spec.json <report.json> [<report-b.json>] \
+node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-map.mjs" --spec privacy-spec.json [<report.json> [<report-b.json>]] \
   [--title "취약 버전" --title "수정 버전"] --out privacy-map.html
 ```
 

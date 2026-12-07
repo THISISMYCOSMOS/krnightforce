@@ -24,10 +24,12 @@
  *   3. What was not tested, always shown, so "no differences" never reads as "safe".
  *
  * Two reports (for example a holed and a fixed version, or two designs) can be switched.
+ * With the spec and no report (right after /proof:spec) the page shows the promises only,
+ * each marked 실행 전, so a plan is never read as checked before the engine ran.
  * It never decides a verdict: results come from the reports, meanings and next steps from
  * next-steps.mjs.
  *
- *   node plan-map.mjs --spec privacy-spec.json report.json [report-b.json]
+ *   node plan-map.mjs --spec privacy-spec.json [report.json [report-b.json]]
  *        [--title <a> [--title <b>]] [--out privacy-map.html]
  */
 
@@ -109,8 +111,12 @@ function stepOf(spec, circuit) {
 	return does ? does.split(",")[0].trim() : circuit;
 }
 
-/** Everything the page shows for one report. */
-export function view(spec, report, title) {
+/**
+ * Everything the page shows for one report. With no report (right after /proof:spec, before
+ * any engine run) it shows the promises only, each marked "실행 전": nothing is checked yet.
+ */
+export function view(spec, report, title, source = null) {
+	if (!report) return pendingView(spec, title, source);
 	const items = classify(report);
 	const word = (it) => ({
 		...it,
@@ -146,8 +152,9 @@ export function view(spec, report, title) {
 			values: spec2.filter((p) => p.places.has(pl.id)).map((p) => value(p.input, p)),
 		})),
 		unlisted: extra.map((x) => value(x, null)),
+		quiet: items.filter((it) => it.row === "note-no-hidden").map((it) => stepOf(spec, it.circuit)),
 		diffs: items
-			.filter((it) => it.row?.startsWith("fail-"))
+			.filter((it) => it.row?.startsWith("fail-") || it.row === "link-clue")
 			.map((it) => ({
 				id: it.input,
 				name: labelOf(spec, it.input ?? ""),
@@ -158,7 +165,7 @@ export function view(spec, report, title) {
 			})),
 		untested: items
 			.filter((it) => it.row === null || /^(untestable|note-|unchecked|verifier)/.test(it.row))
-			.filter((it) => it.row !== "note-tag")
+			.filter((it) => it.row !== "note-tag" && it.row !== "note-no-hidden")
 			.map((it) => ({
 				name: it.input ? labelOf(spec, it.input) : stepOf(spec, it.circuit),
 				step: it.circuit ? stepOf(spec, it.circuit) : "",
@@ -175,6 +182,33 @@ export function view(spec, report, title) {
 			runs: report.summary?.runs ?? 0,
 		},
 		engine: report.version,
+	};
+}
+
+function pendingView(spec, title, source) {
+	const spec2 = promises(spec);
+	return {
+		title,
+		pending: true,
+		contract: source ?? "privacy-spec.json",
+		places: PLACES.map((pl) => ({
+			...pl,
+			values: spec2
+				.filter((p) => p.places.has(pl.id))
+				.map((p) => ({
+					input: p.input,
+					label: labelOf(spec, p.input),
+					share: p.share,
+					facts: p.facts,
+					result: { st: "none", text: "실행 전" },
+				})),
+		})),
+		unlisted: [],
+		quiet: [],
+		diffs: [],
+		untested: [],
+		counts: null,
+		engine: null,
 	};
 }
 
@@ -260,6 +294,8 @@ function draw(){
  let h='<section><div class="sh"><h2>내 약속</h2>'+seg+'</div>';
  for(const p of v.places) h+='<div class="row"><span class="k">'+e(p.label)+'</span><div>'+(p.values.length?p.values.map(val).join(""):'<span class="sub">없음</span>')+'</div></div>';
  if(v.unlisted.length) h+='<div class="row"><span class="k">명세에 없는 값</span><div>'+v.unlisted.map(val).join("")+'</div></div>';
+ if(v.quiet.length) h+='<p class="sub">비밀을 쓰지 않는 단계: '+v.quiet.map(e).join(", ")+' (실행에서 숨긴 입력 없음)</p>';
+ if(v.pending){h+='</section><section><p class="head">아직 실행 전</p><p class="sub">위 약속은 명세에 적은 말이고 엔진이 아직 확인하지 않음. 계약을 컴파일하고 /proof:attack을 돌리면 결과 칸이 채워짐</p></section>';const b=document.getElementById("body");b.innerHTML=h;return}
  h+='</section><section><div class="sh"><h2>약속과 다른 곳</h2></div>';
  h+=v.diffs.length?'<p class="head"><span class="n">'+v.diffs.length+'건</span></p>'+v.diffs.map(item).join(""):'<p class="head">시험 범위에서 약속과 다른 값 없음</p>';
  h+='</section><section><div class="sh"><h2>시험 안 한 범위</h2></div>';
@@ -289,16 +325,19 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
 		else if (args[i] === "--title") titles.push(args[++i]);
 		else reports.push(args[i]);
 	}
-	if (reports.length < 1 || reports.length > 2) {
+	if (reports.length > 2 || (reports.length === 0 && !specPath)) {
 		process.stderr.write(
-			"usage: plan-map.mjs [--spec privacy-spec.json] <report.json> [<report-b.json>] [--title a [--title b]] [--out file.html]\n",
+			"usage: plan-map.mjs [--spec privacy-spec.json] [<report.json> [<report-b.json>]] [--title a [--title b]] [--out file.html]\n" +
+				"  with --spec and no report: the promises only, marked 실행 전 (before any engine run)\n",
 		);
 		process.exit(2);
 	}
 	const spec = specPath ? JSON.parse(readFileSync(specPath, "utf8")) : null;
-	const views = reports.map((f, i) =>
-		view(spec, JSON.parse(readFileSync(f, "utf8")), titles[i] ?? (i === 0 ? "A안" : "B안")),
-	);
+	const views = reports.length
+		? reports.map((f, i) =>
+				view(spec, JSON.parse(readFileSync(f, "utf8")), titles[i] ?? (i === 0 ? "A안" : "B안")),
+			)
+		: [view(spec, null, titles[0] ?? "A안", specPath)];
 	writeFileSync(out, render(spec, views));
 	process.stdout.write(`${out}\n`);
 }

@@ -30,13 +30,15 @@ type View = {
 	unlisted: Value[];
 	diffs: { name: string; step: string; meaning: string; next: string }[];
 	untested: { name: string }[];
-	counts: { untestable: number };
+	quiet: string[];
+	pending?: boolean;
+	counts: { untestable: number } | null;
 };
 type Spec = Record<string, unknown>;
 const planMap = (await import(
 	new URL("../../../plugins/proof-kit/scripts/plan-map.mjs", import.meta.url).href
 )) as {
-	view: (spec: Spec | null, report: unknown, title: string) => View;
+	view: (spec: Spec | null, report: unknown, title: string, source?: string) => View;
 	render: (spec: Spec | null, views: View[]) => string;
 	promises: (spec: Spec) => { input: string; places: Set<string> }[];
 };
@@ -67,6 +69,28 @@ describe("plan map", () => {
 		expect(html).toContain("시험 안 한 범위");
 		expect(html).toContain("안전 증명 아님");
 		expect(html).not.toContain("<script src");
+	});
+
+	it("shows the promises before any run, each marked as not run yet", () => {
+		const v = planMap.view(spec, null, "A", "privacy-spec.json");
+		expect(v.pending).toBe(true);
+		const results = v.places.flatMap((p) => p.values).map((x) => x.result.text);
+		expect(results.length).toBe(4);
+		expect(new Set(results)).toEqual(new Set(["실행 전"]));
+		const html = planMap.render(spec, [v]);
+		expect(html).toContain("아직 실행 전");
+		expect(v.counts).toBeNull();
+	});
+
+	it("lists steps that use no secret in one line, not as untested", () => {
+		const report = {
+			spec: "privacy-spec.json",
+			units: [{ circuit: "close", status: "tested", inputs: [] }],
+			summary: { failures: 0, untestable: 0, runs: 1 },
+		};
+		const v = planMap.view(spec, report, "A");
+		expect(v.quiet).toEqual(["close"]);
+		expect(v.untested).toHaveLength(0);
 	});
 
 	it("keeps an untestable input out of the clean results", () => {

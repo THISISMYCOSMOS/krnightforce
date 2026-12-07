@@ -170,6 +170,61 @@ describe("next-steps guide", () => {
 		expect(text).toContain("Engine saw: PARTIAL at value (op 2): values 17 and 40 differ");
 	});
 
+	it("reads a fixed tag as a linking clue only where the spec says actions must not be linked", () => {
+		const tag = (circuit: string) => ({
+			circuit,
+			status: "tested",
+			inputs: [
+				{
+					input: "witness:memberSecret",
+					status: "tested",
+					findings: [
+						{
+							kind: "TAG",
+							where: "value",
+							attack: "A1",
+							onChain: true,
+							failure: false,
+							derived: "hash",
+							disclosure: "declared",
+							detail: "same input, same tag",
+							evidence: {},
+						},
+					],
+				},
+			],
+		});
+		const dir = mkdtempSync(join(tmpdir(), "next-steps-"));
+		const spec = join(dir, "privacy-spec.json");
+		writeFileSync(
+			spec,
+			JSON.stringify({ unlinkable: [{ actions: ["vote"], why: "ballots" }] }),
+		);
+		const linked = classifyReport({ spec, units: [tag("vote"), tag("adminSet")] });
+		const clues = linked.filter((i) => i.row === "link-clue");
+		expect(clues).toHaveLength(1);
+		expect(clues[0].circuit).toBe("vote");
+		expect(nextSteps.guideText({ spec, units: [tag("vote")] }, { hook: true })).toContain(
+			"[link-clue] vote",
+		);
+		const plain = classifyReport({ spec: "privacy-spec.json", units: [tag("vote")] });
+		expect(plain.some((i) => i.row === "link-clue")).toBe(false);
+		expect(plain.some((i) => i.row === "public-declared")).toBe(true);
+	});
+
+	it("says when a circuit took no hidden input, and leaves it out of the hook", () => {
+		const report = {
+			spec: "privacy-spec.json",
+			units: [
+				{ circuit: "<constructor>", status: "tested", inputs: [] },
+				{ circuit: "close", status: "tested", inputs: [] },
+			],
+		};
+		const rows = classifyReport(report).map((i) => `${i.row} ${i.circuit}`);
+		expect(rows).toEqual(["note-no-hidden close"]);
+		expect(nextSteps.guideText(report, { hook: true })).toBe("");
+	});
+
 	it("every row has Korean text for the plan map", () => {
 		for (const [id, g] of Object.entries(
 			GUIDE as Record<string, { ko?: { meaning: string; next: string } }>,

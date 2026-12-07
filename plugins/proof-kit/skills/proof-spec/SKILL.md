@@ -30,6 +30,7 @@ A contract is two things (Kachina): what it does, and what it reveals. You help 
 9. **Say what the proof does not guarantee** (real-world truth of inputs, completeness of submission, deletion) before designing circuits. First-time builders often assume a proof covers these.
 10. **Bind every witness.** An input nothing constrains is the most common real circuit bug ([evidence](https://github.com/THISISMYCOSMOS/krnightforce/blob/main/docs/evidence.md)). For each witness, name what binds it in the `bound by` column of `circuit-design.md` before writing the skeleton. An empty cell is a design gap: stop and ask.
 11. **Give tips before the test, and say which ones the test covers.** Proposing a place for each value (`references/design-tips.md`, Part A) and checking the design table for common mistakes (Part B) is your job, not only fixing failures afterwards. Most of those mistakes are not tested by `/proof:attack` (nullifier and salt reuse, caller identity, an input read once and bound by nothing, time from the caller); mark them untested every time, before and after the attack run.
+12. **Before the first engine run, every statement about what is hidden is a plan.** Until `/proof:attack` has run on this contract, say "planned" (Korean `실행 전`) for every place you propose, never "hidden" or "safe" as a result. To show the plan, draw the plan map from the spec alone (`/proof:map`, no report): every value is marked `실행 전` there.
 
 Lessons from a real build (Korean, repository only): [lessons-first-build.md](https://github.com/THISISMYCOSMOS/krnightforce/blob/main/docs/design-guide/lessons-first-build.md).
 
@@ -44,7 +45,9 @@ Most users have never written a Compact contract. They can say who should see wh
 
 ## Flow
 
-Start from an idea, or from an existing contract (then draft step 1 from its exported circuits, witnesses and ledger fields, and ask the user to confirm).
+Start from an idea, or from an existing contract.
+
+**From an existing contract, ask first, then read.** Before reading the code, ask one line: "Who must not see what? (for example: other members must not see my vote)". The answer is the user's promise; the code is not. Then draft step 1 and the step 2 table from the exported circuits, witnesses and ledger fields, put the user's answer next to each value, and point out only the rows where the code does something else (a value the user wants hidden is written to the ledger, a value they did not mention leaves the device). Ask the user to confirm those rows; do not walk them through the rows that already agree. If the user does not know yet, carry on from the code and mark every row "(assumed — please confirm)".
 
 **Step 1. Plan.** Take the user's plan or one-line idea. Restate the app in one sentence and list the circuits: who calls each, what it changes on the ledger. If the idea is short, fill the gaps as a situation (who the people are, what they hold, who checks what), as the walkthroughs do. Before asking, run the plan check (`references/design-tips.md`, Part D): give every sentence of the plan its type from D1 and say in one line what that type needs (a party, a second step, something revealed), then ask the five lifecycle questions in D2. Then check the plan for these conflicts and name any you find in plain words:
 - **The one who vouches sees the value.** If the party the value must be hidden from is also the party that checks it (a venue that checks ID cards, an office that reads the documents), the goal cannot hold. Propose a separate issuer, or say the goal changes (`patterns.md`, "The one who vouches sees the value").
@@ -61,15 +64,16 @@ Ask "Is this right?" Once the user agrees, keep the plan as the `story` of `priv
 **Step 3. Design.**
 - Ask the four questions that are still open, one at a time, each with an example from their app: which values must stay hidden; what may be revealed, values or facts, and why; which actions must not be linkable; who vouches for each value the user supplies. Answers already settled in step 2 are not asked again.
 - Give the design proposal in the five parts of `references/design-output.md`: what goes where; what each circuit reveals; building block per value with its pitfall; works / does not work; how it will be checked.
-- Ask the user to agree to part 2. Then write `privacy-spec.json` next to the contract in the format of `references/privacy-spec.md`.
+- Ask the user to agree to part 2. Then write `privacy-spec.json` next to the contract in the format of `references/privacy-spec.md`, and offer the plan map from the spec alone (`/proof:map`): the user sees each value in its promised place, marked `실행 전`, before any code exists.
 - Save the design as `circuit-design.md` next to `privacy-spec.json`, in the format of `references/circuit-design.md`: one row per circuit and input, with what binds each witness. List every empty `bound by` under `## Design gaps` and ask who vouches; do not start the skeleton while a gap is open unless the user accepts it in words.
+- Fill `## App promises (not checked)` in `circuit-design.md` (`references/circuit-design.md`, rule 10): the promises the DApp code must keep (a nonce made once and stored, secrets never sent to a server or a log, a witness that returns the same value on each read). Tell the user in one line that no run of the contract checks them.
 - Fill `## Kept by the user` in `circuit-design.md` (`references/design-tips.md`, Part D3): one row per secret or nonce the user's device must store, with what is lost if it is lost and how it is recovered. An empty recovery cell is a design gap: ask, as for an empty `bound by`.
 - **Design check.** Run Part B of `references/design-tips.md` against `circuit-design.md` and `privacy-spec.json`. Show the items that apply, split into tested and untested, each with its fix. Fix what the user agrees to, update both files, and only then write the skeleton. An untested item the user keeps goes into `acceptedLeakage` or `## Design gaps` as accepted.
 - At a design fork, use the fork comparison below.
 
 **Step 4. Skeleton.** Write a compilable Compact skeleton from `circuit-design.md`: ledger fields, witnesses, circuits and the hiding building blocks, following the rules in `references/skeleton.md`. Compile it with `compact compile --skip-zk`. A compile error is fixed before going on.
 
-**Step 5. Attack and map.** Run `/proof:attack` (engine: `node "${CLAUDE_PLUGIN_ROOT}/engine/proofkit.mjs" attack <dir> --spec privacy-spec.json`), then `/proof:map`. For each failure, name the criterion from its `criteria` field and the matching pattern from `references/patterns.md` (pitfall first, then the fix), fix it, and rerun until the tests pass. Then report as in `references/design-tips.md` Part C: no failures in what the engine tests, plus the untested items from the design check that still apply.
+**Step 5. Attack and map.** Run `/proof:attack` (engine: `node "${CLAUDE_PLUGIN_ROOT}/engine/proofkit.mjs" attack <dir> --spec privacy-spec.json`), then `/proof:map`. For each failure, name the criterion from its `criteria` field and the matching pattern from `references/patterns.md` (pitfall first, then the fix), fix it, and rerun until the tests pass. Then report as in `references/design-tips.md` Part C: no failures in what the engine tests, plus the untested items from the design check that still apply and every app promise from `circuit-design.md`.
 
 ## Fork comparison
 

@@ -18,23 +18,23 @@ The map shows each hidden input, the circuits that use it, and what each circuit
 
 ## Pitfalls (read first)
 
-1. **Never color a node from the source code.** No report, no map: run `/proof:attack` first.
+1. **Never color a node from the source code.** Results come only from a report. With no report, the plan map shows the spec's promises only, each marked `실행 전`; the engine map needs a report (`/proof:attack` first).
 2. **Gray (시험 못 함) is not a pass.** Name the engine's reason.
 3. **Green or blue is not "safe".** It means "not reproduced by this attack list".
 4. **One input, several circuits**: the left node takes the worst outcome (위험 > 시험 못 함 > 공개 > 증명만 > 숨김). Point to the right-hand node that caused it.
 
 ## Plan map (default)
 
-`scripts/plan-map.mjs` writes one HTML page from `privacy-spec.json` and one or two engine reports:
+`scripts/plan-map.mjs` writes one HTML page from `privacy-spec.json` and zero, one or two engine reports. With zero (right after `/proof:spec`) every result is `실행 전` and sections 2 and 3 become one line saying nothing is checked yet.
 
-1. **내 약속**: each value in the place the spec promises (내 기기에만 = `hidden` and not in `mayReveal`; 조건만 증명 = `mayReveal` kind `fact`; 체인에 공개 = kind `value` or `path`), with the run result beside it: 약속과 다름 (a failure), 미시험, 공개, 가린 값만 체인에, 체인 기록에 흔적 없음. Values the report has but the spec does not are listed apart.
-2. **약속과 다른 곳**: every failure with its meaning and next step (from `scripts/next-steps.mjs`, Korean rows) and the engine evidence folded.
+1. **내 약속**: each value in the place the spec promises (내 기기에만 = `hidden` and not in `mayReveal`; 조건만 증명 = `mayReveal` kind `fact`; 체인에 공개 = kind `value` or `path`), with the run result beside it: 약속과 다름 (a failure), 미시험, 공개, 가린 값만 체인에, 체인 기록에 흔적 없음. Values the report has but the spec does not are listed apart. Steps that took no hidden input are named in one small line (비밀을 쓰지 않는 단계), not as untested.
+2. **약속과 다른 곳**: every failure, and every fixed tag on an action the spec calls unlinkable (`link-clue`, a clue, not an attack result), with its meaning and next step (from `scripts/next-steps.mjs`, Korean rows) and the engine evidence folded.
 3. **시험 안 한 범위**: untested counts, always shown, with the attack list and "다른 값 없음은 안전 증명 아님".
 
 Step names and value names come from `story` in the spec (`steps[].does`, `labels`). Explain it top to bottom: the promise, then each difference, then what was not tested. When there are no differences, still read out the untested line.
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-map.mjs" --spec privacy-spec.json report.json [report-b.json] \
+node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-map.mjs" --spec privacy-spec.json [report.json [report-b.json]] \
   [--title "취약 버전" --title "수정 버전"] --out privacy-map.html
 ```
 

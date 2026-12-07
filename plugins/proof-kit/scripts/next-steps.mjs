@@ -221,6 +221,26 @@ export const GUIDE = {
 			next: '연결되면 안 되는 행동이면 "One action per member, unlinkable: scoped nullifier" 패턴 적용. 아니면 조치 없음',
 		},
 	},
+	"link-clue": {
+		meaning:
+			"privacy-spec.json says {circuit} must not be linkable, but {input} goes on chain there as a fixed tag: calls that use the same {input} leave the same tag, so they can be linked. No attack checks linking yet (A3 is planned); this only reads the tags already found.",
+		next: 'Apply "One action per member, unlinkable: scoped nullifier": mix a scope (round, season) into the tag. If the link is acceptable after all, move it from `unlinkable` to `acceptedLeakage`.',
+		ko: {
+			meaning:
+				"명세는 {circuit} 단계를 연결되면 안 된다고 했지만 {input} 값이 그 단계에서 고정 태그로 체인에 오름. 같은 {input} 값을 쓴 호출은 같은 태그를 남겨 연결 가능. 연결 공격(A3)은 계획 단계, 이미 찾은 태그만 읽은 결과",
+			next: '"One action per member, unlinkable: scoped nullifier" 패턴으로 태그에 범위(회차, 시즌)를 섞음. 연결을 받아들이면 unlinkable에서 acceptedLeakage로 옮김',
+		},
+	},
+	"note-no-hidden": {
+		meaning:
+			"{circuit} took no hidden input in this run: it uses only public arguments and ledger state, so there was nothing to hide and nothing to attack.",
+		next: "Nothing, if the design says this step uses no secret. If it should use one (an owner key, a member secret), check that the circuit reads the witness.",
+		ko: {
+			meaning:
+				"{circuit} 단계는 이번 실행에서 숨긴 입력 없음. 공개 인자와 장부 상태만 사용해 숨길 값도 공격할 값도 없음",
+			next: "설계상 비밀을 쓰지 않는 단계면 조치 없음. 비밀(소유자 키, 회원 비밀)을 써야 하는 단계면 회로가 witness를 읽는지 확인",
+		},
+	},
 	"note-setup-follow": {
 		meaning:
 			"{input} of {circuit} could only be varied together with the setup calls before it, so a leak through a value those calls wrote cannot be seen.",
@@ -334,6 +354,8 @@ export function classify(report) {
 			});
 			continue;
 		}
+		if ((u.inputs ?? []).length === 0 && u.circuit !== "<constructor>")
+			add("note-no-hidden", u.circuit, null);
 		for (const i of u.inputs ?? []) {
 			if (i.status === "untestable") {
 				add(untestableRow(i.reason), u.circuit, i.input, { reason: i.reason });
@@ -359,6 +381,26 @@ export function classify(report) {
 			}
 		}
 	}
+	// Linking clues: an input that goes on chain as a tag, gathered over its circuits.
+	const tags = new Map();
+	for (const u of report.units ?? [])
+		for (const i of u.inputs ?? [])
+			if (
+				(i.findings ?? []).some((f) => f.onChain && f.kind === "TAG" && !f.evidence?.entropyAssumed)
+			) {
+				const name = i.input.replace(/\..*$/, "");
+				if (!tags.has(name)) tags.set(name, []);
+				if (!tags.get(name).includes(u.circuit)) tags.get(name).push(u.circuit);
+			}
+	// Only where the spec says actions must not be linkable: a tag elsewhere (an operator's
+	// own key) is expected and stays a plain note-tag.
+	const unlinkable = new Set(
+		(readSpec(report.spec)?.unlinkable ?? []).flatMap((u) => u.actions ?? []),
+	);
+	for (const [input, circuits] of tags) {
+		const named = circuits.filter((c) => unlinkable.has(c));
+		if (named.length > 0) add("link-clue", named.join(", "), input, { circuits: named });
+	}
 	for (const v of report.verifierChecks ?? [])
 		if (v.status === "missing") add("verifier-missing", null, v.input, { party: v.shareWith });
 	for (const s of report.uncheckedSpec ?? []) add("unchecked-spec", null, s);
@@ -369,11 +411,16 @@ export function classify(report) {
  * The spec's own words for an allowed disclosure: a lookup by circuit and input over the
  * `mayReveal` entries of the spec the report names. Empty when the file cannot be read.
  */
-function specEntries(path) {
-	let spec = null;
+function readSpec(path) {
 	try {
-		spec = path ? JSON.parse(readFileSync(path, "utf8")) : null;
-	} catch {}
+		return path ? JSON.parse(readFileSync(path, "utf8")) : null;
+	} catch {
+		return null;
+	}
+}
+
+function specEntries(path) {
+	const spec = readSpec(path);
 	return (circuit, input) =>
 		(spec?.mayReveal ?? [])
 			.filter(
@@ -412,14 +459,14 @@ export function describe(item) {
 
 /**
  * Items sorted: no spec first, then failures, untestable, allowed disclosures and notes.
- * `hook` keeps what the Stop hook shows: no spec, failures, untestable and allowed
- * disclosures (the spec's words next to what the engine saw).
+ * `hook` keeps what the Stop hook shows: no spec, failures, linking clues on actions the spec
+ * calls unlinkable, untestable and allowed disclosures (the spec's words next to what the engine saw).
  */
 export function guideText(report, { hook = false } = {}) {
 	const rank = (row) =>
 		row === "no-spec"
 			? 0
-			: row === null || row.startsWith("fail-")
+			: row === null || row.startsWith("fail-") || row === "link-clue"
 				? 1
 				: row.startsWith("untestable")
 					? 2
@@ -427,7 +474,10 @@ export function guideText(report, { hook = false } = {}) {
 						? 3
 						: 4;
 	const items = classify(report)
-		.filter((i) => !hook || i.row === null || /^(no-spec|fail-|untestable|public-spec)/.test(i.row))
+		.filter(
+			(i) =>
+				!hook || i.row === null || /^(no-spec|fail-|link-clue|untestable|public-spec)/.test(i.row),
+		)
 		.sort((a, b) => rank(a.row) - rank(b.row));
 	return items.map(describe).join("\n");
 }
