@@ -44,6 +44,8 @@ const PLACES = [
 	{ id: "public", label: "체인에 공개" },
 ];
 
+const PATH_FACT = "어느 칸(갈래)을 골랐는지만 공개, 값은 숨김";
+
 /** Where the spec promises each input goes. */
 export function promises(spec) {
 	const out = new Map();
@@ -62,8 +64,12 @@ export function promises(spec) {
 		if (m.kind === "fact") {
 			p.places.add("fact");
 			if (m.fact) p.facts.push(m.fact);
+		} else if (m.kind === "path") {
+			// Only which ledger cell or branch it selects may leave, not the value itself.
+			p.places.add("fact");
+			p.path = true;
+			if (!p.facts.includes(PATH_FACT)) p.facts.push(PATH_FACT);
 		} else p.places.add("public");
-		if (m.kind === "path") p.path = true;
 		if (m.circuit && !p.circuits.includes(m.circuit)) p.circuits.push(m.circuit);
 	}
 	for (const p of out.values()) if (p.hidden && p.places.size === 0) p.places.add("device");

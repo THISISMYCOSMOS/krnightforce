@@ -111,8 +111,15 @@ compile() {
 # ones are kept: the contracts beside them are now judged without a spec.
 changed_specs() {
 	if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-		git status --porcelain --untracked-files=all -- '*privacy-spec.json' |
-			sed 's/^...//; s/.* -> //' || true
+		local entry status
+		# NUL-delimited, so a path with spaces or Korean letters is not quoted by git.
+		while IFS= read -r -d '' entry; do
+			status=${entry:0:2}
+			case "$status" in
+			R* | C*) IFS= read -r -d '' _ || true ;;
+			esac
+			printf '%s\n' "${entry:3}"
+		done < <(git status --porcelain -z --untracked-files=all -- '*privacy-spec.json')
 	fi
 }
 

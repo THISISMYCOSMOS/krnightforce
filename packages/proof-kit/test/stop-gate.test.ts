@@ -223,6 +223,23 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(stop()).toEqual({});
 	}, 120_000);
 
+	it("finds the contract beside a changed spec in a folder with spaces and Korean letters", () => {
+		const dir = join(project, "내 계약");
+		mkdirSync(dir);
+		copyFileSync(join(sources, "member-holed.compact"), join(dir, "member-holed.compact"));
+		git("add", "-A");
+		git("commit", "-q", "-m", "x");
+		expect(stop()).toEqual({});
+		writeFileSync(
+			join(dir, "privacy-spec.json"),
+			JSON.stringify({ hidden: [{ input: "witness:memberSecret" }], mayReveal: [] }),
+		);
+		const r = stop();
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain("내 계약/member-holed.compact: 1 failure(s)");
+		expect(r.reason).not.toContain("was deleted");
+	}, 120_000);
+
 	it("checks the contracts again when the spec beside them is deleted", () => {
 		addContract("member-holed");
 		writeFileSync(

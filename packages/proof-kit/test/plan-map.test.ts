@@ -67,6 +67,14 @@ describe("plan map", () => {
 		expect(where["arg:season"]).toBe("public");
 	});
 
+	it("keeps a path-only promise apart from a public value", () => {
+		const p = planMap.promises({
+			hidden: [{ input: "witness:choice" }],
+			mayReveal: [{ circuit: "vote", input: "witness:choice", kind: "path" }],
+		});
+		expect([...p[0].places]).toEqual(["fact"]);
+	});
+
 	it("never reads an empty difference list as safe", () => {
 		const report = { units: [], summary: { failures: 0, untestable: 0, runs: 0 } };
 		const html = planMap.render(spec, [planMap.view(spec, report, "A")]);

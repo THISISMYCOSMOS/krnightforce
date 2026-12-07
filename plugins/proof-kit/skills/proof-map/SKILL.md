@@ -27,7 +27,7 @@ The map shows each hidden input, the circuits that use it, and what each circuit
 
 `scripts/plan-map.mjs` writes one HTML page from `privacy-spec.json` and zero, one or two engine reports. With zero (right after `/proof:spec`) every result is `실행 전` and sections 2 and 3 become one line saying nothing is checked yet.
 
-1. **내 약속**: each value in the place the spec promises (내 기기에만 = `hidden` and not in `mayReveal`; 조건만 증명 = `mayReveal` kind `fact`; 체인에 공개 = kind `value` or `path`), with the run result beside it: 약속과 다름 (a failure), 미시험, 공개, 가린 값만 체인에, 체인 기록에 흔적 없음. Values the report has but the spec does not are listed apart. Steps that took no hidden input are named in one small line (비밀을 쓰지 않는 단계), not as untested.
+1. **내 약속**: each value in the place the spec promises (내 기기에만 = `hidden` and not in `mayReveal`; 조건만 증명 = `mayReveal` kind `fact`, or `path` shown as "어느 칸을 골랐는지만 공개"; 체인에 공개 = kind `value`), with the run result beside it: 약속과 다름 (a failure), 미시험, 공개, 가린 값만 체인에, 체인 기록에 흔적 없음. Values the report has but the spec does not are listed apart. Steps that took no hidden input are named in one small line (비밀을 쓰지 않는 단계), not as untested.
 2. **약속과 다른 곳**: every failure, and every fixed tag on an action the spec calls unlinkable (`link-clue`, a clue, not an attack result), with its meaning and next step (from `scripts/next-steps.mjs`, Korean rows) and the engine evidence folded.
 3. **시험 안 한 범위**: untested counts, always shown, with the attack list and "다른 값 없음은 안전 증명 아님".
 
