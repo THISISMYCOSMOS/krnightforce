@@ -27,7 +27,7 @@ import {
 	normalize,
 } from "./harness.js";
 import { chooseSetup, unitSeed } from "./setup.js";
-import { type LoadedSpec, covers } from "./spec.js";
+import { type LoadedSpec, covers, parseFact } from "./spec.js";
 import { typeToString } from "./types.js";
 import {
 	type Entropy,
@@ -121,6 +121,8 @@ interface Plan {
 	runs: { label: string; a: Assignment; mode?: "vary" | "fixed" | "follow" }[];
 }
 const plans = new WeakMap<Finding, Plan>();
+/** The (value, observation) pairs behind a PARTIAL finding, for checking a `mayReveal` fact. */
+const partialSamples = new WeakMap<Finding, { v: Value; k: string }[]>();
 
 /** Map a failing finding to the design criteria it breaks. */
 export function criteriaFor(f: Pick<Finding, "kind" | "where" | "failure">): number[] {
@@ -230,6 +232,7 @@ export function untestableCircuit(u: UnitReport): boolean {
  * Entries of the leakage description that no attack here evaluates (only `hidden`, `mayReveal`
  * and `hidden[].shareWith` are read; see spec.ts). `acceptedLeakage` and `vouchedBy` are
  * descriptions only, and `unlinkable` needs the linking attack A3, which is not implemented.
+ * A `mayReveal` fact that `parseFact` cannot read is unchecked too.
  * One name per entry. No spec gives an empty list.
  */
 export function uncheckedSpecEntries(spec: LoadedSpec | null): string[] {
@@ -239,6 +242,10 @@ export function uncheckedSpecEntries(spec: LoadedSpec | null): string[] {
 		...(s.unlinkable ?? []).map((u) => `unlinkable: ${u.actions.join(", ")}`),
 		...(s.acceptedLeakage ?? []).map((a) => `acceptedLeakage: ${a}`),
 		...(s.vouchedBy ?? []).map((v) => `vouchedBy: ${v.input}`),
+		// A fact the engine cannot read allows any PARTIAL finding on its input unchecked.
+		...(s.mayReveal ?? [])
+			.filter((m) => m.kind === "fact" && parseFact(m.fact, m.input) === null)
+			.map((m) => `mayReveal fact: ${m.circuit} ${m.input} "${m.fact ?? ""}"`),
 	];
 }
 
@@ -678,6 +685,22 @@ async function attackUnit(
 					});
 					return out;
 				};
+		// Setup calls that pass this whole argument on as one of their own, where the spec
+		// allows that circuit to reveal it: the value is public before this call runs.
+		const publishedBy: string[] = [];
+		if (!fixable && opts.spec && h.argIndex >= 0 && h.leaf.path.length === 0) {
+			const b = base.args[h.argIndex];
+			for (const p of prefix) {
+				const spec = c.circuits.find((x) => x.name === p.circuit);
+				p.args.forEach((x, j) => {
+					const param = spec?.args[j];
+					if (!param || x instanceof ArgRef || !same(x, b)) return;
+					const finding = { kind: "EXPOSED", where: "value" };
+					if (covers(opts.spec?.spec ?? {}, p.circuit, `arg:${param.name}`, finding))
+						if (!publishedBy.includes(p.circuit)) publishedBy.push(p.circuit);
+				});
+			}
+		}
 		const report = await attackLeaf(
 			h,
 			base,
@@ -692,6 +715,7 @@ async function attackUnit(
 			name,
 			setupWritten,
 			passed,
+			publishedBy,
 		);
 		// Runs that needed the setup calls to move with this input: say so with the finding.
 		// The setup calls then put values derived from the input on chain themselves, and
@@ -912,8 +936,14 @@ async function foreignPathAttack(
 	const accepted: { label: string; value: Value; run: Assignment }[] = [];
 	let capped = 0;
 	let ran = 0;
+	// A path witness without a leaf argument asks for no leaf, so a run cannot show that the
+	// changed witness feeds the leaf. Every other witness the call reads is changed in turn
+	// instead: the path is untied only if the call accepts the victim's path for all of them
+	// (one that is rejected is what ties the path to the caller).
+	const free = paths.some((p) => c.freePaths?.includes(p));
+	let rejected = 0;
 	for (const w of c.witnesses) {
-		if (accepted.length > 0) break;
+		if (accepted.length > 0 && !free) break;
 		if (c.ledgerPaths.includes(w.name) || !baseObs.calledInCircuit.has(w.name)) continue;
 		const baseValue = base.witnesses[w.name];
 		for (const leaf of leaves(w.type)) {
@@ -937,10 +967,11 @@ async function foreignPathAttack(
 			ran++;
 			if (o.ok) {
 				accepted.push({ label, value: v, run });
-				break;
-			}
+				if (!free) break;
+			} else if (!o.capped) rejected++;
 		}
 	}
+	if (free && rejected > 0) accepted.length = 0;
 	for (const pw of paths) {
 		const id = `witness:${pw}`;
 		const w = c.witnesses.find((x) => x.name === pw);
@@ -976,7 +1007,9 @@ async function foreignPathAttack(
 			attack: "T4",
 			onChain: true,
 			failure: true,
-			detail: `with ${a.label} = ${show(a.value)} the call asks for the path of a leaf that is not enrolled; answered with the path of the enrolled leaf, it still succeeds. The path is not tied to the caller: compare path.leaf with the leaf computed in the circuit`,
+			detail: free
+				? `with ${accepted.map((x) => x.label).join(", ")} changed in turn, the call still succeeds with the path of the leaf enrolled for the earlier caller. The path is not tied to the caller: compare path.leaf with the leaf computed in the circuit`
+				: `with ${a.label} = ${show(a.value)} the call asks for the path of a leaf that is not enrolled; answered with the path of the enrolled leaf, it still succeeds. The path is not tied to the caller: compare path.leaf with the leaf computed in the circuit`,
 			evidence: { changed: a.label, value: show(a.value), enrolledLeaf: show(asked[pw] as Value) },
 			derived: null,
 			disclosure: null,
@@ -1032,6 +1065,7 @@ async function attackLeaf(
 	unit: string,
 	setupWritten?: (a: Assignment) => Value[],
 	extraSamples: Value[] = [],
+	publishedBy: string[] = [],
 ): Promise<InputReport> {
 	const report: InputReport = {
 		input: h.id,
@@ -1182,6 +1216,10 @@ async function attackLeaf(
 					classes,
 				},
 			);
+			partialSamples.set(
+				f,
+				pool.map((x) => ({ v: x.v, k: valueAt(x.o, baseObs, key) })),
+			);
 			const pair = [...groups.values()].find((vs) => vs.length >= 2) as Value[];
 			plans.set(f, {
 				check: { kind: "differs", key },
@@ -1228,6 +1266,14 @@ async function attackLeaf(
 				f.failure = f.onChain;
 				f.detail = `another value (${show(r.value)}) gives the same observation: a property of the input leaks`;
 				f.evidence = { collision: show(r.value), tried: r.tried };
+				// The sampled values are one-to-one here; the collision adds a pair that agrees.
+				const at = valueAt(baseObs, baseObs, key);
+				partialSamples.set(f, [
+					...obs
+						.filter((x) => x.o.shape === baseObs.shape || key === "shape")
+						.map((x) => ({ v: x.v, k: valueAt(x.o, baseObs, key) })),
+					{ v: r.value, k: at },
+				]);
 				plans.set(f, {
 					check: { kind: "differs", key },
 					runs: [
@@ -1268,7 +1314,7 @@ async function attackLeaf(
 		}
 	}
 	for (const f of report.findings) {
-		decide(f, h.id, unit, opts.spec);
+		decide(f, h.id, unit, opts.spec, publishedBy);
 		if (f.evidence.setupWrote) {
 			// The difference equals a value a following setup call wrote. It may be that
 			// value read back, or a real leak of the same value: the engine cannot tell
@@ -1348,14 +1394,28 @@ function writtenBySetup(
  * when it came through a hash or commitment, which the compiler trusts to hide;
  * a direct disclose() is a declared disclosure.
  */
-function decide(f: Finding, input: string, unit: string, spec: LoadedSpec | null): void {
+function decide(
+	f: Finding,
+	input: string,
+	unit: string,
+	spec: LoadedSpec | null,
+	publishedBy: string[] = [],
+): void {
 	f.disclosure = null;
 	if (!f.onChain || !FAILURE_KINDS.includes(f.kind)) {
 		f.failure = false;
 		return;
 	}
+	if (spec && f.kind === "EXPOSED" && f.derived !== "hash" && publishedBy.length > 0) {
+		// The same value went on chain in an earlier call the spec allows to reveal it (a
+		// public ride id registered, then looked up): this call reveals nothing new.
+		f.disclosure = "spec";
+		f.failure = false;
+		f.detail = `${f.detail}; already public: ${publishedBy.join(", ")} reveals the same value (allowed by spec)`;
+		return;
+	}
 	if (spec) {
-		if (covers(spec.spec, unit, input, f)) {
+		if (covers(spec.spec, unit, input, f, partialSamples.get(f))) {
 			f.disclosure = "spec";
 			// A value recovered from a hash or commitment fails even when the spec allows it
 			// (plan section 4); the spec mark stays so the report can say so.

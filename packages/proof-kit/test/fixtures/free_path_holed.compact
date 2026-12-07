@@ -1,0 +1,29 @@
+pragma language_version >= 0.22;
+
+import CompactStandardLibrary;
+
+// J3 fixture: a Merkle path witness that takes no leaf argument (holed).
+
+export ledger members: HistoricMerkleTree<10, Bytes<32>>;
+export ledger spent: Set<Bytes<32>>;
+
+witness secret(): Bytes<32>;
+witness memberPath(): MerkleTreePath<10, Bytes<32>>;
+
+circuit leafOf(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "fixture:leaf"), sk]);
+}
+
+export circuit register(commitment: Bytes<32>): [] {
+  members.insert(disclose(commitment));
+}
+
+export circuit claim(): [] {
+  const sk = secret();
+  const path = memberPath();
+
+  assert(members.checkRoot(disclose(merkleTreePathRoot<10, Bytes<32>>(path))), "not a member");
+  const nf = persistentHash<Vector<2, Bytes<32>>>([pad(32, "fixture:nf"), sk]);
+  assert(!spent.member(disclose(nf)), "already claimed");
+  spent.insert(disclose(nf));
+}
