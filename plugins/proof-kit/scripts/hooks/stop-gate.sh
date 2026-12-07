@@ -117,6 +117,7 @@ while IFS= read -r f; do
 	rm -rf "$out"
 	if ! compile "$f" "$out" >/dev/null 2>"$STATE/compile.err"; then
 		PROBLEMS+="- $f: does not compile, so it was not tested ($(head -n 1 "$STATE/compile.err"))"$'\n'
+		PROBLEMS+="  Next: fix the compile error, then let the check run again (or run /proof:attack)."$'\n'
 		printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
 		continue
 	fi
@@ -131,10 +132,13 @@ while IFS= read -r f; do
 		counts=$(node -e '
 const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).summary;
 process.stdout.write(`${s.failures} failure(s), ${s.untestable} untestable input(s)`);' "$STATE/report.json")
+		guide=$(node "$PK_PLUGIN_ROOT/scripts/next-steps.mjs" "$STATE/report.json" --failures-only || true)
 		PROBLEMS+="- $f: $counts"$'\n'
+		[ -z "$guide" ] || PROBLEMS+="$(printf '%s\n' "$guide" | sed 's/^/  /')"$'\n'
 		;;
 	*)
-		PROBLEMS+="- $f: the engine could not run (exit $code: $(head -n 1 "$STATE/attack.err"))"$'\n'
+		PROBLEMS+="- $f: the engine could not run, so it was not tested (exit $code: $(head -n 1 "$STATE/attack.err"))"$'\n'
+		PROBLEMS+="  Next: read the engine error; if @midnight-ntwrk/compact-runtime is missing, run npm install @midnight-ntwrk/compact-runtime in the project."$'\n'
 		;;
 	esac
 	printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
@@ -143,7 +147,7 @@ mv "$STATE/run-start" "$STATE/last-run"
 
 if [ -n "$PROBLEMS" ]; then
 	REASON="proof-kit: changed contracts are not clean.
-${PROBLEMS}Run /proof:attack on each, fix the failures or tell the user why they stay. An untestable input was not checked, so it is not a pass; say so instead of calling the contract safe."
+${PROBLEMS}Tell the user, in their words, what each item above means for their app and its next step (Means / Next). Fix the failures, or tell the user why they stay. An untestable input was not checked, so it is not a pass; say so instead of calling the contract safe. /proof:attack gives the full report."
 	node -e 'process.stdout.write(JSON.stringify({ decision: "block", reason: process.argv[1] }))' "$REASON"
 fi
 exit 0
