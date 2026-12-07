@@ -61,6 +61,33 @@ describe("next-steps guide", () => {
 		}
 	});
 
+	it("keeps the engine's kind: a hash-derived PARTIAL stays a property leak", () => {
+		const finding = (kind: string, derived: string) => ({
+			kind,
+			where: "value",
+			attack: "A1",
+			onChain: true,
+			failure: true,
+			derived,
+			disclosure: null,
+			evidence: {},
+		});
+		const rows = classifyReport({
+			units: [
+				{
+					circuit: "c",
+					status: "tested",
+					inputs: [
+						{ input: "witness:a", status: "tested", findings: [finding("PARTIAL", "hash")] },
+						{ input: "witness:b", status: "tested", findings: [finding("RECOVERABLE", "hash")] },
+						{ input: "witness:c", status: "tested", findings: [finding("EXPOSED", "direct")] },
+					],
+				},
+			],
+		}).map((i) => i.row);
+		expect(rows).toEqual(["fail-partial", "fail-recoverable", "fail-exposed"]);
+	});
+
 	it("an item with no row is still listed, never dropped", () => {
 		const items = classifyReport({
 			units: [{ circuit: "c", status: "untestable", reason: "something new", inputs: [] }],

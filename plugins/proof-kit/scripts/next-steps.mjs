@@ -160,9 +160,10 @@ function findingRow(f) {
 	if (f.failure) {
 		if (f.kind === "UNBOUND") return f.attack === "T2" ? "fail-split-read" : "fail-foreign-path";
 		if (f.where === "path") return "fail-path";
-		if (f.kind === "RECOVERABLE" || f.derived === "hash") return "fail-recoverable";
-		if (f.kind === "EXPOSED") return "fail-exposed";
+		// The kind decides the row; hash provenance only matters when the kind does not say it.
+		if (f.kind === "RECOVERABLE") return "fail-recoverable";
 		if (f.kind === "PARTIAL") return "fail-partial";
+		if (f.kind === "EXPOSED") return f.derived === "hash" ? "fail-recoverable" : "fail-exposed";
 		return null;
 	}
 	if (!f.onChain) return undefined;
