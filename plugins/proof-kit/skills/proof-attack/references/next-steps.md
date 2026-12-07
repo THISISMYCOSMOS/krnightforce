@@ -14,6 +14,7 @@ Rules when you tell the user:
 - Say the meaning in the words of the user's app (the circuit is an action, the input is the thing the user typed or holds), in the user's language. Keep the circuit and input names in code font next to it.
 - Give the next action as written. Pattern names in quotes are sections of `proof:proof-spec` `references/patterns.md`.
 - Never change a verdict here: the row only explains what the engine already decided.
+- For an untestable item the text output adds `Reason:` with the engine's own reason; pass it on.
 
 | Row | Means | Next |
 | --- | --- | --- |
@@ -37,7 +38,7 @@ Rules when you tell the user:
 | `note-tag` | {input} of {circuit} goes on chain as a tag that is the same every time for the same value, so two actions with the same value can be linked. | If these actions must not be linkable, apply "One action per member, unlinkable: scoped nullifier". Otherwise nothing. |
 | `note-setup-follow` | {input} of {circuit} could only be varied together with the setup calls before it, so a leak through a value those calls wrote cannot be seen. | Check by hand whether the earlier call writes {input} (or something made from it) to the ledger. |
 | `note-setup-wrote` | The value that differed in {circuit} equals a value an earlier setup call wrote, so this may be that write read back, or a real leak of {input}. | Check by hand which ledger cell holds it. The verdict stands until then. |
-| `note-t2-only` | {circuit} rejects other values of {input}, so only the split-read test ran on it. | Nothing more for this run. The value's binding is the check that rejects other values; name it in circuit-design.md. |
+| `note-t2-only` | {circuit} rejects every other whole value of {input}, so only the split-read test ran on it, and it showed the reads are not tied together (the failure above). Exposure and recovery were not tested on this input. | Fix the split-read failure first, then run /proof:attack again so the whole-value tests can run. |
 | `verifier-missing` | {input} is shared with {party} in the spec, but no circuit puts a masked or hashed value of it on chain, so {party} has nothing to check what it receives against. | Apply "Keep what a verifier will re-check" or "Show the verifier only". |
 | `unchecked-spec` | The spec entry {input} is not checked by any attack in this engine (linking, accepted leakage and vouching are planned). | Review it by hand with the design check (proof:proof-spec, design-tips Part B) and list it as untested. |
 | `stop-compile` | {input} changed and does not compile, so it was not tested. | Fix the compile error, then let the check run again (or run /proof:attack). |

@@ -142,8 +142,14 @@ export const GUIDE = {
 		next: "Check by hand which ledger cell holds it. The verdict stands until then.",
 	},
 	"note-t2-only": {
-		meaning: "{circuit} rejects other values of {input}, so only the split-read test ran on it.",
-		next: "Nothing more for this run. The value's binding is the check that rejects other values; name it in circuit-design.md.",
+		meaning:
+			"{circuit} rejects every other whole value of {input}, so only the split-read test ran on it, and it showed the reads are not tied together (the failure above). Exposure and recovery were not tested on this input.",
+		next: "Fix the split-read failure first, then run /proof:attack again so the whole-value tests can run.",
+		ko: {
+			meaning:
+				"{circuit} 단계가 {input} 자리의 다른 값을 모두 거절해 나눠 읽기 시험만 실행, 그 시험에서 읽기끼리 묶이지 않음이 드러남(위 실패). 노출·복원 시험은 이 값에 미실행",
+			next: "나눠 읽기 실패를 먼저 고친 뒤 /proof:attack을 다시 실행해 값 전체 시험까지 확인",
+		},
 	},
 	"verifier-missing": {
 		meaning:
@@ -243,7 +249,8 @@ export function describe(item) {
 	const where = [item.circuit, item.input].filter(Boolean).join(" · ");
 	if (!item.row) return `- [no guide row] ${where}${item.reason ? ` (${item.reason})` : ""}`;
 	const g = GUIDE[item.row];
-	return `- [${item.row}] ${where}\n  Means: ${fill(g.meaning, item)}\n  Next: ${fill(g.next, item)}`;
+	const reason = item.reason && /^untestable/.test(item.row) ? `\n  Reason: ${item.reason}` : "";
+	return `- [${item.row}] ${where}\n  Means: ${fill(g.meaning, item)}${reason}\n  Next: ${fill(g.next, item)}`;
 }
 
 /** Items sorted failures first, then untestable, then notes. */

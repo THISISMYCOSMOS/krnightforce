@@ -94,6 +94,21 @@ describe("next-steps guide", () => {
 		expect(GUIDE["fail-partial-hash"].next).toContain("does not clear");
 	});
 
+	it("shows the engine's reason for an untestable item", () => {
+		const items = classifyReport({
+			units: [
+				{ circuit: "claim", status: "untestable", reason: "base run failed: no bid", inputs: [] },
+			],
+		});
+		expect(items[0].row).toBe("untestable-circuit");
+		expect(describeItem(items[0])).toContain("Reason: base run failed: no bid");
+	});
+
+	it("never calls a T2-only input bound: the split-read test found it unbound", () => {
+		expect(GUIDE["note-t2-only"].next).not.toMatch(/Nothing|bound by/);
+		expect(GUIDE["note-t2-only"].next).toContain("Fix the split-read failure");
+	});
+
 	it("an item with no row is still listed, never dropped", () => {
 		const items = classifyReport({
 			units: [{ circuit: "c", status: "untestable", reason: "something new", inputs: [] }],
