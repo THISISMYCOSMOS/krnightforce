@@ -75,7 +75,7 @@ export function findSpec(sourceFile: string | null): string | null {
  * `<name> <op> <n>` or `<n> <op> <name>`, or a range `<n> <op> <name> <op> <n>`, with
  * <, <=, >, >=, == (or =), !=. `<name>` is the input without `witness:`/`arg:`, or its
  * last field. Anything else (a sentence, another variable) gives null: the engine cannot
- * check that fact, so it still allows any PARTIAL finding and lists the entry as unchecked.
+ * check that fact, so the entry allows nothing and is listed as unchecked.
  */
 export function parseFact(
 	fact: string | undefined,
@@ -139,9 +139,9 @@ export function factHolds(
 
 /**
  * Whether `mayReveal` allows this finding. A struct field is covered by its parent input.
- * A `fact` entry allows a PARTIAL finding only when the observation tells no more than the
- * fact (`factHolds`), when the fact can be checked (`parseFact`) and the finding's samples
- * are given.
+ * A `fact` entry allows a PARTIAL finding only when the fact can be checked (`parseFact`),
+ * the finding's samples are given, and the observation tells no more than the fact
+ * (`factHolds`). A fact the engine cannot read allows nothing (see `unreadFacts`).
  */
 export function covers(
 	spec: PrivacySpec,
@@ -157,8 +157,21 @@ export function covers(
 		if (m.kind === "fact") {
 			if (f.kind !== "PARTIAL") return false;
 			const pred = parseFact(m.fact, input);
-			return pred === null || samples === undefined || factHolds(pred, samples);
+			return pred !== null && samples !== undefined && factHolds(pred, samples);
 		}
 		return f.where === "path";
 	});
+}
+
+/** Facts in `mayReveal` for this circuit and input that `parseFact` cannot read. */
+export function unreadFacts(spec: PrivacySpec, circuit: string, input: string): string[] {
+	return (spec.mayReveal ?? [])
+		.filter(
+			(m) =>
+				m.kind === "fact" &&
+				m.circuit === circuit &&
+				(m.input === input || input.startsWith(`${m.input}.`)) &&
+				parseFact(m.fact, input) === null,
+		)
+		.map((m) => m.fact ?? "");
 }
