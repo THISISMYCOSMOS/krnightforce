@@ -47,6 +47,16 @@ export const GUIDE = {
 			"The chain shows a property of {input} in {circuit}: different values give different public results, though some look the same.",
 		next: 'If that property is meant to be public, record it as `kind: "fact"` in `mayReveal`. If not, apply "Reveal only a fact" and disclose only the yes/no the design needs.',
 	},
+	"fail-partial-hash": {
+		meaning:
+			"A hash or commitment of {input} in {circuit} goes on chain, and values that share a property give the same record, so the property can be read from it.",
+		next: 'Listing the fact in `mayReveal` does not clear this: a value recovered through a hash fails even when allowed. Apply "Hide a value: salted commitment" (a fresh nonce per value), or "Reveal only a fact" to disclose the yes/no directly instead of through the hash.',
+		ko: {
+			meaning:
+				"{input} 값의 해시·커밋이 체인에 오르고, 같은 성질의 값이면 같은 기록이 되어 그 성질이 드러남 ({circuit} 단계)",
+			next: 'mayReveal에 fact로 기록해도 해결 안 됨(해시에서 되찾은 값은 허용돼도 실패). "Hide a value: salted commitment" 패턴으로 값마다 새 nonce, 또는 "Reveal only a fact" 패턴으로 해시 대신 참·거짓을 직접 공개',
+		},
+	},
 	"fail-path": {
 		meaning:
 			"Which ledger cell {circuit} touches, or which steps it runs, depends on {input}, so a watcher learns it.",
@@ -162,7 +172,7 @@ function findingRow(f) {
 		if (f.where === "path") return "fail-path";
 		// The kind decides the row; hash provenance only matters when the kind does not say it.
 		if (f.kind === "RECOVERABLE") return "fail-recoverable";
-		if (f.kind === "PARTIAL") return "fail-partial";
+		if (f.kind === "PARTIAL") return f.derived === "hash" ? "fail-partial-hash" : "fail-partial";
 		if (f.kind === "EXPOSED") return f.derived === "hash" ? "fail-recoverable" : "fail-exposed";
 		return null;
 	}

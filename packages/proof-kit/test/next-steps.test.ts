@@ -61,7 +61,7 @@ describe("next-steps guide", () => {
 		}
 	});
 
-	it("keeps the engine's kind: a hash-derived PARTIAL stays a property leak", () => {
+	it("keeps the engine's kind: a hash-derived PARTIAL stays a property leak with its own fix", () => {
 		const finding = (kind: string, derived: string) => ({
 			kind,
 			where: "value",
@@ -81,11 +81,14 @@ describe("next-steps guide", () => {
 						{ input: "witness:a", status: "tested", findings: [finding("PARTIAL", "hash")] },
 						{ input: "witness:b", status: "tested", findings: [finding("RECOVERABLE", "hash")] },
 						{ input: "witness:c", status: "tested", findings: [finding("EXPOSED", "direct")] },
+						{ input: "witness:d", status: "tested", findings: [finding("PARTIAL", "direct")] },
 					],
 				},
 			],
 		}).map((i) => i.row);
-		expect(rows).toEqual(["fail-partial", "fail-recoverable", "fail-exposed"]);
+		expect(rows).toEqual(["fail-partial-hash", "fail-recoverable", "fail-exposed", "fail-partial"]);
+		// A spec entry cannot clear a hash-derived failure, so the guide must not offer one alone.
+		expect(GUIDE["fail-partial-hash"].next).toContain("does not clear");
 	});
 
 	it("an item with no row is still listed, never dropped", () => {
