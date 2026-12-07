@@ -342,11 +342,14 @@ function findingRow(f) {
  * Every item of the report that a person should read, with its row.
  * `row` is null when no row matches; such an item still appears, so it is never dropped.
  */
-export function classify(report) {
+export function classify(report, { spec } = {}) {
+	// The spec object, when the caller already loaded it (a report moved from another machine
+	// keeps the engine's old absolute path); otherwise the path the report names.
+	const specData = spec ?? readSpec(report.spec);
 	const items = [];
 	const add = (row, circuit, input, extra = {}) => items.push({ row, circuit, input, ...extra });
 	if (report.units && !report.spec) add("no-spec", null, null);
-	const allowed = specEntries(report.spec);
+	const allowed = specEntries(specData);
 	for (const u of report.units ?? []) {
 		if (u.status === "untestable") {
 			add(/^base run failed/.test(u.reason ?? "") ? "untestable-circuit" : null, u.circuit, null, {
@@ -394,9 +397,7 @@ export function classify(report) {
 			}
 	// Only where the spec says actions must not be linkable: a tag elsewhere (an operator's
 	// own key) is expected and stays a plain note-tag.
-	const unlinkable = new Set(
-		(readSpec(report.spec)?.unlinkable ?? []).flatMap((u) => u.actions ?? []),
-	);
+	const unlinkable = new Set((specData?.unlinkable ?? []).flatMap((u) => u.actions ?? []));
 	for (const [input, circuits] of tags) {
 		const named = circuits.filter((c) => unlinkable.has(c));
 		if (named.length > 0) add("link-clue", named.join(", "), input, { circuits: named });
@@ -419,8 +420,7 @@ function readSpec(path) {
 	}
 }
 
-function specEntries(path) {
-	const spec = readSpec(path);
+function specEntries(spec) {
 	return (circuit, input) =>
 		(spec?.mayReveal ?? [])
 			.filter(

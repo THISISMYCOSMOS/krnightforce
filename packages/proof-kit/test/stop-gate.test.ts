@@ -223,6 +223,23 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(stop()).toEqual({});
 	}, 120_000);
 
+	it("checks the contracts again when the spec beside them is deleted", () => {
+		addContract("member-holed");
+		writeFileSync(
+			join(project, "privacy-spec.json"),
+			JSON.stringify({ hidden: [{ input: "witness:memberSecret" }], mayReveal: [] }),
+		);
+		git("add", "-A");
+		git("commit", "-q", "-m", "x");
+		expect(stop()).toEqual({});
+		rmSync(join(project, "privacy-spec.json"));
+		const r = stop();
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain("member-holed.compact: 1 failure(s)");
+		expect(r.reason).toContain("[no-spec]");
+		expect(r.reason).toContain("privacy-spec.json was deleted");
+	}, 120_000);
+
 	it("checks the contract beside a changed spec again after a run that was cut short", () => {
 		addContract("member-holed");
 		git("add", "-A");

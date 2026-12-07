@@ -117,7 +117,7 @@ function stepOf(spec, circuit) {
  */
 export function view(spec, report, title, source = null) {
 	if (!report) return pendingView(spec, title, source);
-	const items = classify(report);
+	const items = classify(report, { spec: spec ?? undefined });
 	const word = (it) => ({
 		...it,
 		circuit: it.circuit ? stepOf(spec, it.circuit) : null,

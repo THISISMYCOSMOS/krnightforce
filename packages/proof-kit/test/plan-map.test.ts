@@ -126,11 +126,15 @@ describe("plan map", () => {
 				inputs: [{ input: "witness:birth_year", status: "tested", findings: [finding] }],
 			},
 		];
-		const v = planMap.view(spec, { spec: specPath, units }, "A");
+		const local = JSON.parse(readFileSync(specPath, "utf8")) as Spec;
+		const v = planMap.view(null, { spec: specPath, units }, "A");
 		expect(v.noSpec).toBeNull();
 		expect(v.checks).toHaveLength(1);
 		expect(v.checks[0].meaning).toContain("over 18");
 		expect(v.checks[0].meaning).toContain("birth year mod 100");
+		// A report from another machine names a spec path that is gone; the supplied spec wins.
+		const moved = planMap.view(local, { spec: "/gone/privacy-spec.json", units }, "A");
+		expect(moved.checks[0].meaning).toContain("over 18");
 		const bare = planMap.view(spec, { spec: null, units }, "A");
 		expect(bare.noSpec).toBeTruthy();
 	});

@@ -107,11 +107,12 @@ compile() {
 	fi
 }
 
-# Changed privacy-spec.json files, one per line, relative to the project root.
+# Changed privacy-spec.json files, one per line, relative to the project root. Deleted
+# ones are kept: the contracts beside them are now judged without a spec.
 changed_specs() {
 	if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 		git status --porcelain --untracked-files=all -- '*privacy-spec.json' |
-			grep -v '^.D' | sed 's/^...//; s/.* -> //' || true
+			sed 's/^...//; s/.* -> //' || true
 	fi
 }
 
@@ -164,6 +165,11 @@ while IFS= read -r s; do
 	done
 	key="spec $(sha "$s") $s"
 	grep -qxF "$key" "$STATE/checked" && continue
+	if [ ! -f "$s" ]; then
+		NOTICES+="- $s was deleted: the contracts beside it are now judged without a spec."$'\n'
+		printf '%s\n' "$key" >>"$STATE/checked"
+		continue
+	fi
 	# shellcheck disable=SC2016 # the template literals are JavaScript, not shell
 	added=$(git show "HEAD:./$s" 2>/dev/null | node -e '
 const fs = require("fs");
