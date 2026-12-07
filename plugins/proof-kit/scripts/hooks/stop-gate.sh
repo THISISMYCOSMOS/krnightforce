@@ -120,6 +120,10 @@ changed_specs() {
 			esac
 			printf '%s\n' "${entry:3}"
 		done < <(git status --porcelain -z --untracked-files=all -- '*privacy-spec.json')
+	elif [ -e "$STATE/last-run" ]; then
+		# Without git, a spec edited since the last finished run (a deletion is not seen).
+		find . \( -path ./node_modules -o -path ./.proofkit-cache \) -prune -o \
+			-name privacy-spec.json -type f -newer "$STATE/last-run" -print | sed 's|^\./||'
 	fi
 }
 

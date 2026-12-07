@@ -433,7 +433,11 @@ function specEntries(spec) {
 			.map((m) =>
 				[
 					m.kind ?? "value",
-					m.kind === "fact" ? `"${m.fact ?? ""}"` : "the value itself",
+					m.kind === "fact"
+						? `"${m.fact ?? ""}"`
+						: m.kind === "path"
+							? "which ledger cell or branch it selects (not the value)"
+							: "the value itself",
 					m.why && `(why: ${m.why})`,
 				]
 					.filter(Boolean)

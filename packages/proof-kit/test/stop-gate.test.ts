@@ -202,6 +202,20 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(r.systemMessage).toContain("1 changed contract(s) were not checked");
 	}, 120_000);
 
+	it("checks a contract again when only its spec changed, in a project without git", async () => {
+		rmSync(join(project, ".git"), { recursive: true, force: true });
+		addContract("member-holed");
+		expect((await stop()).decision).toBe("block");
+		writeFileSync(
+			join(project, "privacy-spec.json"),
+			JSON.stringify({ hidden: [{ input: "witness:memberSecret" }], mayReveal: [] }),
+		);
+		const r = await stop();
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain("member-holed.compact: 1 failure(s)");
+		expect(r.reason).not.toContain("[no-spec]");
+	}, 120_000);
+
 	it("says when a contract was judged without a spec", async () => {
 		addContract("member-holed");
 		const r = await stop();
