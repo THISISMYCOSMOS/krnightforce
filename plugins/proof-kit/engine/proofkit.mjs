@@ -589,9 +589,9 @@ async function loadCompiled(dir, sourceFile) {
     name: w.name,
     type: fromInfo(w["result type"])
   }));
-  const ledgerPaths = (info.witnesses ?? []).filter(
-    (w) => w["result type"]?.["type-name"] === "Struct" && w["result type"]?.name === "MerkleTreePath" && (w.arguments ?? []).length >= 1
-  ).map((w) => w.name);
+  const isPath = (w) => w["result type"]?.["type-name"] === "Struct" && w["result type"]?.name === "MerkleTreePath";
+  const freePaths = (info.witnesses ?? []).filter((w) => isPath(w) && (w.arguments ?? []).length === 0).map((w) => w.name);
+  const ledgerPaths = (info.witnesses ?? []).filter((w) => isPath(w)).map((w) => w.name);
   const circuits = [];
   const pureCircuits = [];
   const pureFns = [];
@@ -629,6 +629,7 @@ async function loadCompiled(dir, sourceFile) {
     pureFns,
     constructorArgs: [],
     ledgerPaths,
+    freePaths,
     hashLogging: inst.logging,
     usesBlockTime: /blockTime(?:Lt|Gt|Lte|Gte)/.test(readFileSync(indexJs, "utf8")),
     rt,
@@ -718,6 +719,17 @@ var Runner = class _Runner {
         );
         const a = this.current;
         let v = this.witnessValue(w.name, a);
+        if (c.freePaths?.includes(w.name) && args.length === 0) {
+          for (const leaf of [...this.pathCandidates].reverse()) {
+            const p = pathFromLedger(ctx.ledger, leaf);
+            if (p === void 0) continue;
+            if (this.target) {
+              if (!(w.name in this.pathLeaves)) this.pathLeaves[w.name] = leaf;
+              if (a.foreignPath?.[w.name] !== void 0) this.foreignUsed = true;
+            }
+            return [ctx.privateState, p];
+          }
+        }
         if (c.ledgerPaths.includes(w.name) && args.length > 0) {
           if (this.target && !(w.name in this.pathLeaves)) this.pathLeaves[w.name] = args[0];
           const p = pathFromLedger(ctx.ledger, args[0]);
@@ -773,6 +785,8 @@ var Runner = class _Runner {
   reads = {};
   pathLeaves = {};
   foreignUsed = false;
+  /** Values the calls before the current one passed in, for `Compiled.freePaths`. */
+  pathCandidates = [];
   /** Set by `recordRun`: the run being recorded for a replay. */
   rec = null;
   /** True while a probe for a setup-call argument runs (not part of the recorded run). */
@@ -993,11 +1007,13 @@ var Runner = class _Runner {
     g.__proofkitHashLog = log;
     let state = d.state;
     let stateKey = prefix.length > 0 ? `${this.deployKey(s)}#${this.witnessKey(s)}` : "";
+    this.pathCandidates = [];
     for (const p of prefix) {
       let step;
       try {
         const args = await this.resolveArgs(p.args, refs ?? s, circuit.name, state, stateKey);
         stateKey = `${stateKey}|${p.circuit}(${show(args)})@${p.time}`;
+        pathLeavesOf(args, this.pathCandidates);
         const hit = this.rec ? void 0 : this.cache.steps.get(stateKey);
         if (hit) step = hit;
         else {
@@ -1089,6 +1105,11 @@ var Runner = class _Runner {
     }
   }
 };
+function pathLeavesOf(v, out) {
+  if (v instanceof Uint8Array || typeof v === "bigint") out.push(v);
+  else if (Array.isArray(v)) for (const x of v) pathLeavesOf(x, out);
+  else if (v && typeof v === "object") for (const x of Object.values(v)) pathLeavesOf(x, out);
+}
 function pathFromLedger(ledger, leaf) {
   if (!ledger || typeof ledger !== "object") return void 0;
   for (const k of Object.keys(ledger)) {
@@ -1900,19 +1921,75 @@ function findSpec(sourceFile) {
   const p = join2(dirname(sourceFile), "privacy-spec.json");
   return existsSync2(p) ? p : null;
 }
-function covers(spec, circuit, input, f) {
+function parseFact(fact, input) {
+  if (!fact) return null;
+  const label2 = input.replace(/^(witness|arg):/, "");
+  const names = /* @__PURE__ */ new Set([label2, label2.split(".").at(-1)]);
+  const num = String.raw`(-?\d+)`;
+  const op = String.raw`(<=|>=|==|!=|<|>|=)`;
+  const id = String.raw`([A-Za-z_][\w.]*)`;
+  const ops = {
+    "<": (a, b) => a < b,
+    "<=": (a, b) => a <= b,
+    ">": (a, b) => a > b,
+    ">=": (a, b) => a >= b,
+    "==": (a, b) => a === b,
+    "=": (a, b) => a === b,
+    "!=": (a, b) => a !== b
+  };
+  const cmp = (a, o, b) => ops[o](a, b);
+  const t = fact.trim();
+  let m = new RegExp(String.raw`^${num}\s*${op}\s*${id}\s*${op}\s*${num}$`).exec(t);
+  if (m && names.has(m[3])) {
+    const [lo, o1, o2, hi] = [BigInt(m[1]), m[2], m[4], BigInt(m[5])];
+    return (v) => cmp(lo, o1, v) && cmp(v, o2, hi);
+  }
+  m = new RegExp(String.raw`^${id}\s*${op}\s*${num}$`).exec(t);
+  if (m && names.has(m[1])) {
+    const [o, n] = [m[2], BigInt(m[3])];
+    return (v) => cmp(v, o, n);
+  }
+  m = new RegExp(String.raw`^${num}\s*${op}\s*${id}$`).exec(t);
+  if (m && names.has(m[3])) {
+    const [n, o] = [BigInt(m[1]), m[2]];
+    return (v) => cmp(n, o, v);
+  }
+  return null;
+}
+function factHolds(pred, samples2) {
+  const seen = /* @__PURE__ */ new Map();
+  for (const { v, k } of samples2) {
+    if (typeof v !== "bigint") return true;
+    const side = pred(v);
+    const prev = seen.get(side);
+    if (prev === void 0) seen.set(side, k);
+    else if (prev !== k) return false;
+  }
+  return true;
+}
+function covers(spec, circuit, input, f, samples2) {
   return (spec.mayReveal ?? []).some((m) => {
     if (m.circuit !== circuit) return false;
     if (m.input !== input && !input.startsWith(`${m.input}.`)) return false;
     if (m.kind === "value") return f.kind === "EXPOSED" || f.kind === "RECOVERABLE";
-    if (m.kind === "fact") return f.kind === "PARTIAL";
+    if (m.kind === "fact") {
+      if (f.kind !== "PARTIAL") return false;
+      const pred = parseFact(m.fact, input);
+      return pred !== null && samples2 !== void 0 && factHolds(pred, samples2);
+    }
     return f.where === "path";
   });
+}
+function unreadFacts(spec, circuit, input) {
+  return (spec.mayReveal ?? []).filter(
+    (m) => m.kind === "fact" && m.circuit === circuit && (m.input === input || input.startsWith(`${m.input}.`)) && parseFact(m.fact, input) === null
+  ).map((m) => m.fact ?? "");
 }
 
 // src/attack.ts
 var FAILURE_KINDS = ["EXPOSED", "RECOVERABLE", "PARTIAL"];
 var plans = /* @__PURE__ */ new WeakMap();
+var partialSamples = /* @__PURE__ */ new WeakMap();
 function criteriaFor(f) {
   if (!f.failure) return [];
   if (f.kind === "UNBOUND") return [10];
@@ -1931,7 +2008,9 @@ function uncheckedSpecEntries(spec) {
   return [
     ...(s.unlinkable ?? []).map((u) => `unlinkable: ${u.actions.join(", ")}`),
     ...(s.acceptedLeakage ?? []).map((a) => `acceptedLeakage: ${a}`),
-    ...(s.vouchedBy ?? []).map((v) => `vouchedBy: ${v.input}`)
+    ...(s.vouchedBy ?? []).map((v) => `vouchedBy: ${v.input}`),
+    // A fact the engine cannot read is not checked, and allows nothing.
+    ...(s.mayReveal ?? []).filter((m) => m.kind === "fact" && parseFact(m.fact, m.input) === null).map((m) => `mayReveal fact: ${m.circuit} ${m.input} "${m.fact ?? ""}"`)
   ];
 }
 function verifierChecks(units, spec) {
@@ -2244,6 +2323,21 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
       });
       return out;
     };
+    const publishedBy = [];
+    if (!fixable && opts.spec && h.argIndex >= 0 && h.leaf.path.length === 0) {
+      const b = base.args[h.argIndex];
+      for (const p of prefix) {
+        const spec = c.circuits.find((x) => x.name === p.circuit);
+        p.args.forEach((x, j) => {
+          const param = spec?.args[j];
+          if (!param || x instanceof ArgRef || !same(x, b)) return;
+          const finding = { kind: "EXPOSED", where: "value" };
+          if (covers(opts.spec?.spec ?? {}, p.circuit, `arg:${param.name}`, finding)) {
+            if (!publishedBy.includes(p.circuit)) publishedBy.push(p.circuit);
+          }
+        });
+      }
+    }
     const report = await attackLeaf(
       h,
       base,
@@ -2257,7 +2351,8 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
       circuit === null,
       name,
       setupWritten,
-      passed
+      passed,
+      publishedBy
     );
     if (followed > 0) for (const f of report.findings) f.evidence.setupFollowed = followed;
     if (opts.replay) {
@@ -2416,8 +2511,10 @@ async function foreignPathAttack(c, base, baseObs, observe, inputs, rnd) {
   const accepted = [];
   let capped2 = 0;
   let ran = 0;
+  const free = paths.some((p) => c.freePaths?.includes(p));
+  let tied = 0;
   for (const w of c.witnesses) {
-    if (accepted.length > 0) break;
+    if (accepted.length > 0 && !free) break;
     if (c.ledgerPaths.includes(w.name) || !baseObs.calledInCircuit.has(w.name)) continue;
     const baseValue = base.witnesses[w.name];
     for (const leaf of leaves(w.type)) {
@@ -2438,10 +2535,14 @@ async function foreignPathAttack(c, base, baseObs, observe, inputs, rnd) {
       ran++;
       if (o.ok) {
         accepted.push({ label: label2, value: v, run });
-        break;
+        if (!free) break;
+      } else if (free && !o.capped) {
+        const own = await observe({ ...base, witnesses: run.witnesses }, "follow");
+        if (own.ok || own.capped) tied++;
       }
     }
   }
+  if (free && tied > 0) accepted.length = 0;
   for (const pw of paths) {
     const id = `witness:${pw}`;
     const w = c.witnesses.find((x) => x.name === pw);
@@ -2474,7 +2575,7 @@ async function foreignPathAttack(c, base, baseObs, observe, inputs, rnd) {
       attack: "T4",
       onChain: true,
       failure: true,
-      detail: `with ${a.label} = ${show(a.value)} the call asks for the path of a leaf that is not enrolled; answered with the path of the enrolled leaf, it still succeeds. The path is not tied to the caller: compare path.leaf with the leaf computed in the circuit`,
+      detail: free ? `with ${accepted.map((x) => x.label).join(", ")} changed in turn, the call still succeeds with the path of the leaf enrolled for the earlier caller. The path is not tied to the caller: compare path.leaf with the leaf computed in the circuit` : `with ${a.label} = ${show(a.value)} the call asks for the path of a leaf that is not enrolled; answered with the path of the enrolled leaf, it still succeeds. The path is not tied to the caller: compare path.leaf with the leaf computed in the circuit`,
       evidence: { changed: a.label, value: show(a.value), enrolledLeaf: show(asked[pw]) },
       derived: null,
       disclosure: null,
@@ -2512,7 +2613,7 @@ function capped(limit) {
 function skeleton(spec) {
   return spec.type.kind === "vector" ? [] : {};
 }
-async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants, opts, rnd, isConstructor, unit, setupWritten, extraSamples = []) {
+async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants, opts, rnd, isConstructor, unit, setupWritten, extraSamples = [], publishedBy = []) {
   const report = {
     input: h.id,
     type: typeToString(h.leaf.type),
@@ -2626,6 +2727,10 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
           classes
         }
       );
+      partialSamples.set(
+        f,
+        pool.map((x) => ({ v: x.v, k: valueAt(x.o, baseObs, key2) }))
+      );
       const pair = [...groups.values()].find((vs) => vs.length >= 2);
       plans.set(f, {
         check: { kind: "differs", key: key2 },
@@ -2670,6 +2775,11 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
         f.failure = f.onChain;
         f.detail = `another value (${show(r.value)}) gives the same observation: a property of the input leaks`;
         f.evidence = { collision: show(r.value), tried: r.tried };
+        const at2 = valueAt(baseObs, baseObs, key2);
+        partialSamples.set(f, [
+          ...obs.filter((x) => x.o.shape === baseObs.shape || key2 === "shape").map((x) => ({ v: x.v, k: valueAt(x.o, baseObs, key2) })),
+          { v: r.value, k: at2 }
+        ]);
         plans.set(f, {
           check: { kind: "differs", key: key2 },
           runs: [
@@ -2697,7 +2807,7 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
     }
   }
   for (const f of report.findings) {
-    decide(f, h.id, unit, opts.spec);
+    decide(f, h.id, unit, opts.spec, publishedBy);
     if (f.evidence.setupWrote) {
       f.detail = `${f.detail}; the value equals what a following setup call wrote, so it may be that value read back: check by hand`;
     }
@@ -2746,18 +2856,27 @@ function writtenBySetup(baseObs, base, h, pool, key2, setupWritten) {
   }
   return differs;
 }
-function decide(f, input, unit, spec) {
+function decide(f, input, unit, spec, publishedBy = []) {
   f.disclosure = null;
   if (!f.onChain || !FAILURE_KINDS.includes(f.kind)) {
     f.failure = false;
     return;
   }
+  if (spec && f.kind === "EXPOSED" && f.derived !== "hash" && publishedBy.length > 0) {
+    f.disclosure = "spec";
+    f.failure = false;
+    f.detail = `${f.detail}; already public: ${publishedBy.join(", ")} reveals the same value (allowed by spec)`;
+    return;
+  }
   if (spec) {
-    if (covers(spec.spec, unit, input, f)) {
+    if (covers(spec.spec, unit, input, f, partialSamples.get(f))) {
       f.disclosure = "spec";
       f.failure = f.derived === "hash";
     } else {
       f.failure = true;
+      const unread = f.kind === "PARTIAL" ? unreadFacts(spec.spec, unit, input) : [];
+      if (unread.length > 0)
+        f.detail = `${f.detail}; the spec's fact ${unread.map((x) => `"${x}"`).join(", ")} cannot be checked by this engine, so it does not allow this`;
     }
     return;
   }
