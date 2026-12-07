@@ -59,8 +59,9 @@ Example (`bench/scenarios/split-witness/fixed/pass.compact`; `answer.json` expec
 1. After the design check, list the items that apply, grouped: **tested** (these will be decided by `/proof:attack`) and **untested** (only this reading checks them).
 2. After `/proof:attack` passes, say "the engine found no failures in what it tests", then list the untested items that applied. Never say the design is safe, and never drop the untested list because the attack passed.
 3. In Korean, use these labels (plain nouns, no verb endings): `시험 대상` for tested items, `미시험` for untested items, counted as `미시험 {n}건`. For each untested item: `미시험 · {row} · {mistake} · {fix}`. `미시험` here means the engine has no attack for it; the map's `시험 못 함` means an attack exists but could not run on that input. Keep the two apart.
-5. Attack ids (A2, T4) in the Engine column are for you and the files. Toward the user, say "the attack test checks this" or "no attack test checks this" (`SKILL.md`, "Talking to a first-time builder", rule 2).
-4. When the user accepts an untested item as it is, write it in `acceptedLeakage` (for a leak) or as `accepted: <reason>` in `## Design gaps` (for a missing binding).
+4. Attack ids (A2, T4) in the Engine column are for you and the files. Toward the user, say "the attack test checks this" or "no attack test checks this" (`SKILL.md`, "Talking to a first-time builder", rule 2).
+5. Report every row of `## App promises (not checked)` in `circuit-design.md` with the untested items, as `미시험 · 앱 약속 · {promise}`, before and after the attack run. A run of the contract cannot see the DApp's witness code, so a pass never covers them.
+6. When the user accepts an untested item as it is, write it in `acceptedLeakage` (for a leak) or as `accepted: <reason>` in `## Design gaps` (for a missing binding).
 
 ## Part D. Plan check, before the inventory
 

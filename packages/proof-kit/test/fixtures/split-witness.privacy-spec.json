@@ -1,0 +1,57 @@
+{
+	"contract": "pass.compact",
+	"hidden": [
+		{ "input": "witness:issuer_secret", "why": "issuer key" },
+		{
+			"input": "witness:birth_year",
+			"range": "1900..2026",
+			"why": "personal data; only 'born in 2006 or earlier' is needed"
+		},
+		{ "input": "witness:pass_secret", "why": "member secret; links the pass to its holder" }
+	],
+	"mayReveal": [
+		{ "circuit": "redeem", "input": "arg:season", "kind": "value", "why": "public season id" },
+		{
+			"circuit": "redeem",
+			"input": "witness:birth_year",
+			"kind": "fact",
+			"fact": "birth_year <= 2006",
+			"why": "the discount needs only the age condition"
+		}
+	],
+	"acceptedLeakage": [
+		"that a pass was issued or redeemed, and when",
+		"the number of passes and the number used per season"
+	],
+	"unlinkable": [],
+	"vouchedBy": [
+		{
+			"input": "witness:birth_year",
+			"by": "issuer",
+			"how": "only the issuer can call issue, after checking an ID card off chain"
+		}
+	],
+	"story": {
+		"actors": ["발급자", "회원"],
+		"labels": {
+			"witness:issuer_secret": "발급자 비밀",
+			"witness:birth_year": "생년",
+			"witness:pass_secret": "패스 비밀",
+			"arg:season": "시즌"
+		},
+		"steps": [
+			{
+				"actor": "발급자",
+				"does": "회원 패스 발급",
+				"circuit": "issue",
+				"keeps": "패스 커밋 (passes)"
+			},
+			{
+				"actor": "회원",
+				"does": "시즌 입장, 2006년 이전 출생 증명, 시즌당 1회",
+				"circuit": "redeem",
+				"keeps": "시즌 사용 태그 (used)"
+			}
+		]
+	}
+}

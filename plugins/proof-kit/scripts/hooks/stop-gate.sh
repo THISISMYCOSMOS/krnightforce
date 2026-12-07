@@ -23,7 +23,16 @@ set -euo pipefail
 # Each file content is attacked once: its hash goes to .proofkit-cache/stop-gate/checked,
 # so the same result never blocks twice and a reattempt (stop_hook_active) is never
 # blocked. Exits 0 without blocking on native Windows shells or when the project has no
-# @midnight-ntwrk/compact-runtime (not a Midnight project), which the bundled engine needs.
+# @midnight-ntwrk/compact-runtime, which the bundled engine needs; when changed contracts
+# are skipped for that reason, it says so to the user (systemMessage) instead of passing
+# in silence.
+#
+# The spec next to a contract is part of what was checked: a changed privacy-spec.json
+# re-checks the contracts beside it and shows the user the allowed lines it added, since
+# loosening the spec is the easiest way to make a failure disappear. Each result also
+# shows when no spec was used and, for every disclosure the spec allows, the spec's words
+# next to what the engine saw (the engine does not read the fact sentence). These notices
+# never block; they go to the user.
 
 # shellcheck source=SCRIPTDIR/_common.sh
 source "$(dirname "$0")/_common.sh"
@@ -53,12 +62,10 @@ PROJECT_ROOT="${CLAUDE_PROJECT_DIR:-$CWD}"
 if [ "$STOP_HOOK_ACTIVE" = "true" ]; then
 	exit 0
 fi
-ENGINE=$(pk_engine_cmd "$PROJECT_ROOT") || exit 0
-cd "$PROJECT_ROOT"
+ENGINE=$(pk_engine_cmd "$PROJECT_ROOT") || ENGINE=""
+cd "$PROJECT_ROOT" || exit 0
 
 STATE=.proofkit-cache/stop-gate
-mkdir -p "$STATE/build"
-touch "$STATE/checked"
 
 # Changed .compact files, one per line, relative to the project root.
 changed_contracts() {
@@ -100,14 +107,112 @@ compile() {
 	fi
 }
 
+# Changed privacy-spec.json files, one per line, relative to the project root. Deleted
+# ones are kept: the contracts beside them are now judged without a spec.
+changed_specs() {
+	if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+		local entry status
+		# NUL-delimited, so a path with spaces or Korean letters is not quoted by git.
+		while IFS= read -r -d '' entry; do
+			status=${entry:0:2}
+			case "$status" in
+			R* | C*) IFS= read -r -d '' _ || true ;;
+			esac
+			printf '%s\n' "${entry:3}"
+		done < <(git status --porcelain -z --untracked-files=all -- '*privacy-spec.json')
+	fi
+}
+
+# Contracts beside a changed spec: they are judged again under the new (or no) spec.
+spec_neighbors() {
+	local s c
+	while IFS= read -r s; do
+		[ -n "$s" ] || continue
+		for c in "$(dirname "$s")"/*.compact; do
+			if [ -f "$c" ]; then printf '%s\n' "${c#./}"; fi
+		done
+	done <<<"$(changed_specs)"
+}
+
+sha() {
+	node -e '
+const fs = require("fs");
+const h = require("crypto").createHash("sha256");
+for (const f of process.argv.slice(1)) if (fs.existsSync(f)) h.update(fs.readFileSync(f));
+process.stdout.write(h.digest("hex"));' "$@"
+}
+
+# Say why changed contracts were not checked, once per set of contents, without blocking.
+skip_notice() {
+	local why="$1" contracts key
+	contracts=$({ changed_contracts; spec_neighbors; } | grep . | sort -u || true)
+	[ -n "$contracts" ] || exit 0
+	mkdir -p "$STATE"
+	touch "$STATE/checked"
+	key="skip $(printf '%s\n' "$contracts" | while IFS= read -r f; do sha "$f" "$(dirname "$f")/privacy-spec.json"; echo " $f"; done | sha /dev/stdin)"
+	grep -qxF "$key" "$STATE/checked" && exit 0
+	printf '%s\n' "$key" >>"$STATE/checked"
+	local n
+	n=$(printf '%s\n' "$contracts" | grep -c .)
+	node -e 'process.stdout.write(JSON.stringify({ systemMessage: process.argv[1] }))' \
+		"proof-kit: $n changed contract(s) were not checked: $why"
+	exit 0
+}
+
+if [ -z "$ENGINE" ]; then
+	skip_notice "the project has no @midnight-ntwrk/compact-runtime, which the engine needs to run a contract. Run npm install @midnight-ntwrk/compact-runtime in the project, and the check runs at the next stop."
+fi
+
+mkdir -p "$STATE/build"
+touch "$STATE/checked"
+
 PROBLEMS=""
+NOTICES=""
 CONTRACTS=$(changed_contracts)
+
+# A changed spec: list the allowed lines it adds against the committed version, and
+# check the contracts beside it again (their key below includes the spec).
+SPECS=$(changed_specs)
+while IFS= read -r s; do
+	[ -n "$s" ] || continue
+	# The contracts beside it are queued every time (their own key below includes the spec,
+	# so a finished check is not repeated); only the notice is said once per spec content.
+	dir=$(dirname "$s")
+	for c in "$dir"/*.compact; do
+		if [ -f "$c" ]; then CONTRACTS+=$'\n'"${c#./}"; fi
+	done
+	key="spec $(sha "$s") $s"
+	grep -qxF "$key" "$STATE/checked" && continue
+	if [ ! -f "$s" ]; then
+		NOTICES+="- $s was deleted: the contracts beside it are now judged without a spec."$'\n'
+		printf '%s\n' "$key" >>"$STATE/checked"
+		continue
+	fi
+	# shellcheck disable=SC2016 # the template literals are JavaScript, not shell
+	added=$(git show "HEAD:./$s" 2>/dev/null | node -e '
+const fs = require("fs");
+let old = "";
+process.stdin.on("data", (d) => (old += d)).on("end", () => {
+	const line = (m) => [m.circuit ?? "*", m.input, m.kind ?? "value", m.kind === "fact" ? JSON.stringify(m.fact ?? "") : "", m.why ? `(why: ${m.why})` : ""].filter(Boolean).join(" · ");
+	let before = [];
+	try { before = (JSON.parse(old).mayReveal ?? []).map(line); } catch {}
+	let now = [];
+	try { now = (JSON.parse(fs.readFileSync(process.argv[1], "utf8")).mayReveal ?? []).map(line); } catch { process.stdout.write("  (the file is not valid JSON)\n"); return; }
+	for (const l of now) if (!before.includes(l)) process.stdout.write(`  + ${l}\n`);
+});' "$s" || true)
+	if [ -n "$added" ]; then
+		NOTICES+="- $s changed and allows more (new mayReveal lines; a spec line can hide a failure, so check each has the user's reason):"$'\n'"$added"$'\n'
+	fi
+	printf '%s\n' "$key" >>"$STATE/checked"
+done <<<"$SPECS"
+CONTRACTS=$(printf '%s\n' "$CONTRACTS" | grep . | sort -u || true)
 # Without git, last-run marks what was checked; it moves only once every file was, so a
 # run cut short leaves the remaining files changed for the next stop.
 touch "$STATE/run-start"
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
-	hash=$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex"))' "$f")
+	# The contract and the spec beside it: a changed spec makes the contract new again.
+	hash=$(sha "$f" "$(dirname "$f")/privacy-spec.json")
 	if grep -qxF "$hash $f" "$STATE/checked"; then
 		continue
 	fi
@@ -126,13 +231,19 @@ while IFS= read -r f; do
 	code=$?
 	set -e
 	case "$code" in
-	0) ;;
+	0 | 1 | 3)
+		guide=$(node "$PK_PLUGIN_ROOT/scripts/next-steps.mjs" "$STATE/report.json" --hook || true)
+		;;
+	esac
+	case "$code" in
+	0)
+		[ -z "$guide" ] || NOTICES+="- $f: no failure; check these:"$'\n'"$(printf '%s\n' "$guide" | sed 's/^/  /')"$'\n'
+		;;
 	1 | 3)
 		# shellcheck disable=SC2016 # the template literal is JavaScript, not shell
 		counts=$(node -e '
 const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).summary;
 process.stdout.write(`${s.failures} failure(s), ${s.untestable} untestable input(s)`);' "$STATE/report.json")
-		guide=$(node "$PK_PLUGIN_ROOT/scripts/next-steps.mjs" "$STATE/report.json" --failures-only || true)
 		PROBLEMS+="- $f: $counts"$'\n'
 		[ -z "$guide" ] || PROBLEMS+="$(printf '%s\n' "$guide" | sed 's/^/  /')"$'\n'
 		;;
@@ -146,8 +257,13 @@ done <<<"$CONTRACTS"
 mv "$STATE/run-start" "$STATE/last-run"
 
 if [ -n "$PROBLEMS" ]; then
+	[ -z "$NOTICES" ] || PROBLEMS+="Also:"$'\n'"$NOTICES"
 	REASON="proof-kit: changed contracts are not clean.
 ${PROBLEMS}Tell the user, in their words, what each item above means for their app and its next step (Means / Next). Fix the failures, or tell the user why they stay. An untestable input was not checked, so it is not a pass; say so instead of calling the contract safe. /proof:attack gives the full report."
 	node -e 'process.stdout.write(JSON.stringify({ decision: "block", reason: process.argv[1] }))' "$REASON"
+elif [ -n "$NOTICES" ]; then
+	node -e 'process.stdout.write(JSON.stringify({ systemMessage: process.argv[1] }))' \
+		"proof-kit: changed contracts have no failure. Read these before relying on that:
+${NOTICES}"
 fi
 exit 0

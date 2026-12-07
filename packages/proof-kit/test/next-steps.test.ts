@@ -13,7 +13,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -28,7 +30,12 @@ type Guide = Record<string, { meaning: string; next: string }>;
 // A plain JavaScript module shipped with the plugin, loaded by URL so TypeScript does not resolve it.
 const nextSteps = (await import(
 	new URL("../../../plugins/proof-kit/scripts/next-steps.mjs", import.meta.url).href
-)) as { GUIDE: Guide; classify: (r: unknown) => Item[]; describe: (i: Item) => string };
+)) as {
+	GUIDE: Guide;
+	classify: (r: unknown) => Item[];
+	describe: (i: Item) => string;
+	guideText: (r: unknown, o?: { hook?: boolean }) => string;
+};
 const { GUIDE, describe: describeItem } = nextSteps;
 const classifyReport = nextSteps.classify;
 
@@ -67,6 +74,7 @@ describe("next-steps guide", () => {
 			evidence: {},
 		});
 		const rows = classifyReport({
+			spec: "privacy-spec.json",
 			units: [
 				{
 					circuit: "c",
@@ -96,6 +104,7 @@ describe("next-steps guide", () => {
 
 	it("shows the engine's reason for an untestable item", () => {
 		const items = classifyReport({
+			spec: "privacy-spec.json",
 			units: [
 				{ circuit: "claim", status: "untestable", reason: "base run failed: no bid", inputs: [] },
 			],
@@ -109,8 +118,131 @@ describe("next-steps guide", () => {
 		expect(GUIDE["note-t2-only"].next).toContain("Fix the split-read failure");
 	});
 
+	it("says first when the run used no spec", () => {
+		const text = nextSteps.guideText({ spec: null, units: [] }, { hook: true });
+		expect(text.split("\n")[0]).toContain("[no-spec]");
+	});
+
+	it("puts the spec's words next to what the engine saw for an allowed disclosure", () => {
+		const dir = mkdtempSync(join(tmpdir(), "next-steps-"));
+		const spec = join(dir, "privacy-spec.json");
+		writeFileSync(
+			spec,
+			JSON.stringify({
+				mayReveal: [
+					{ circuit: "join", input: "witness:age", kind: "fact", fact: "age >= 18", why: "entry" },
+				],
+			}),
+		);
+		const report = {
+			spec,
+			units: [
+				{
+					circuit: "join",
+					status: "tested",
+					inputs: [
+						{
+							input: "witness:age",
+							status: "tested",
+							findings: [
+								{
+									kind: "PARTIAL",
+									where: "value",
+									location: "op 2",
+									attack: "A1",
+									onChain: true,
+									failure: false,
+									derived: "direct",
+									disclosure: "spec",
+									detail: "values 17 and 40 differ",
+									evidence: {},
+								},
+							],
+						},
+					],
+				},
+			],
+		};
+		const text = nextSteps.guideText(report, { hook: true });
+		expect(text).not.toContain("[no-spec]");
+		expect(text).toContain("[public-spec] join · witness:age");
+		expect(text).toContain('Spec says: fact "age >= 18" (why: entry)');
+		expect(text).toContain("Engine saw: PARTIAL at value (op 2): values 17 and 40 differ");
+	});
+
+	it("reads a fixed tag as a linking clue only where the spec says actions must not be linked", () => {
+		const tag = (circuit: string) => ({
+			circuit,
+			status: "tested",
+			inputs: [
+				{
+					input: "witness:memberSecret",
+					status: "tested",
+					findings: [
+						{
+							kind: "TAG",
+							where: "value",
+							attack: "A1",
+							onChain: true,
+							failure: false,
+							derived: "hash",
+							disclosure: "declared",
+							detail: "same input, same tag",
+							evidence: {},
+						},
+					],
+				},
+			],
+		});
+		const dir = mkdtempSync(join(tmpdir(), "next-steps-"));
+		const spec = join(dir, "privacy-spec.json");
+		writeFileSync(
+			spec,
+			JSON.stringify({ unlinkable: [{ actions: ["vote"], why: "ballots" }] }),
+		);
+		const linked = classifyReport({ spec, units: [tag("vote"), tag("adminSet")] });
+		const clues = linked.filter((i) => i.row === "link-clue");
+		expect(clues).toHaveLength(1);
+		expect(clues[0].circuit).toBe("vote");
+		expect(nextSteps.guideText({ spec, units: [tag("vote")] }, { hook: true })).toContain(
+			"[link-clue] vote",
+		);
+		// A tag not tried for recovery (entropy assumed from the name) still links calls.
+		const assumed = tag("vote");
+		assumed.inputs[0].findings[0].evidence = { entropyAssumed: true } as never;
+		expect(classifyReport({ spec, units: [assumed] }).some((i) => i.row === "link-clue")).toBe(
+			true,
+		);
+		const plain = classifyReport({ spec: "privacy-spec.json", units: [tag("vote")] });
+		expect(plain.some((i) => i.row === "link-clue")).toBe(false);
+		expect(plain.some((i) => i.row === "public-declared")).toBe(true);
+	});
+
+	it("says when a circuit took no hidden input, and leaves it out of the hook", () => {
+		const report = {
+			spec: "privacy-spec.json",
+			units: [
+				{ circuit: "<constructor>", status: "tested", inputs: [] },
+				{ circuit: "close", status: "tested", inputs: [] },
+			],
+		};
+		const rows = classifyReport(report).map((i) => `${i.row} ${i.circuit}`);
+		expect(rows).toEqual(["note-no-hidden close"]);
+		expect(nextSteps.guideText(report, { hook: true })).toBe("");
+	});
+
+	it("every row has Korean text for the plan map", () => {
+		for (const [id, g] of Object.entries(
+			GUIDE as Record<string, { ko?: { meaning: string; next: string } }>,
+		)) {
+			expect(g.ko?.meaning, id).toBeTruthy();
+			expect(g.ko?.next, id).toBeTruthy();
+		}
+	});
+
 	it("an item with no row is still listed, never dropped", () => {
 		const items = classifyReport({
+			spec: "privacy-spec.json",
 			units: [{ circuit: "c", status: "untestable", reason: "something new", inputs: [] }],
 		});
 		expect(items).toHaveLength(1);

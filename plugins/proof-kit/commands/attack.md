@@ -31,6 +31,8 @@ If compilation fails, report the compiler error and stop. Do not guess what the 
 node "${CLAUDE_PLUGIN_ROOT}/engine/proofkit.mjs" attack <out-dir> --source <contract.compact> --json --out <out-dir>/report.json
 ```
 
+Use the spec the user agreed to: if `privacy-spec.json` (from `/proof:spec`) is not next to the contract, add `--spec <path>`. When the report's `spec` is null, say first that this run was judged without the user's promise (every direct disclosure passes as declared).
+
 This is the engine bundled with the plugin; no npm install is needed. It loads the contract's runtime from the project, so if it reports `Cannot find module '@midnight-ntwrk/compact-runtime'`, tell the user to run `npm install @midnight-ntwrk/compact-runtime` in the project and stop. Do not run attacks by hand and do not judge results yourself.
 
 ## Step 4: Write the replay test

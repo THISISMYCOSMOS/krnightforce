@@ -13,6 +13,11 @@ The design proposal (`design-output.md`) is read once in chat. This file keeps t
 7. **Helper witnesses get rows too.** Nonces, secrets and Merkle paths are witnesses: give each a row and a `bound by`. Typical cells: a nonce is `free: fresh random per value, kept by <who>`; a secret behind a stored key is `stored key: <field>`; a member secret is `ledger: <tree> root, leaf = leafOf(secret)`; a path is `ledger: <tree> root, leaf = leafOf(secret)` (T4 checks this one). They go under `hidden` in the spec without a `range`.
 8. **`pattern` for a fact row** is the building block that binds the value, usually `commit` (the fact is checked against a stored commitment). There is no `fact` pattern.
 9. **What the user keeps.** Every `secret-key` witness, every nonce and every secret that feeds a nullifier gets a row under `## Kept by the user`: when it is created, which circuits need it, what the user can no longer do if it is lost, and how it is recovered. `none` is a valid recovery, written with the consequence the user accepts (`none: the bid is void`). An empty recovery cell is a design gap (rule 4). `design-tips.md` Part D3.
+10. **What the app must keep, outside the contract.** The engine runs the circuits with its own witness values, never the user's DApp code, so promises that live in that code are never checked. List them under `## App promises (not checked)`, one row per promise that applies to this design, with where in the app it must hold. Start from these three and drop a row only when the design has no such value:
+    - a nonce or salt is made fresh once per value and stored, never regenerated or reused;
+    - a secret is not sent to a server, written to a log or put in an analytics event;
+    - a witness returns the same value every time it is read in one call (T2 checks the circuit side only, not the DApp's witness function).
+    Every row is reported as untested, before and after `/proof:attack` (`design-tips.md` Part C).
 
 ## Format
 
@@ -34,6 +39,10 @@ The design proposal (`design-output.md`) is read once in chat. This file keeps t
 ## Kept by the user
 | value | created at | needed by | if lost | recovery |
 | --- | --- | --- | --- | --- |
+
+## App promises (not checked)
+| promise | value | where in the app |
+| --- | --- | --- |
 
 ## Design gaps
 - none
