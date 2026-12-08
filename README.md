@@ -39,7 +39,7 @@ Claude의 설명은 값이 어디로 가는지(구조)는 맞혔지만, 두 번 
 
 위 화면은 개발 중인 지도 시안이며 아직 이 저장소에 반영되지 않았습니다. 시안도 엔진 결과(`attack --json`)로 그립니다. 현재 엔진이 출력하는 지도는 [따라 하기](#따라-하기-차-동호회-회원-카드)에 실제 출력으로 넣었습니다.
 
-> 상태: 개발 중(0.0.1). 엔진은 플러그인에 한 파일로 들어 있고, npm에는 게시하지 않았습니다. 기존 시험에 쓰지 않은 저장소에서의 탐지율(재현율)은 아직 측정하지 않았으며, 12월 11일에 측정할 예정입니다.
+> 상태: 개발 중(0.0.1). 엔진은 플러그인에 한 파일로 들어 있고, npm에는 게시하지 않았습니다. 엔진을 모르는 모델이 쓴 블라인드 세트로 12월 7일에 한 번 쟀고(아래 [근거](#근거)), 재현율은 추정하지 않았습니다. 엔진 수정 뒤 새 블라인드 세트로 12월 11일에 다시 잽니다.
 
 **목차:** [midnight-expert와 다른 점](#midnight-expert와-다른-점) · [사용 흐름](#사용-흐름) · [시작하기](#시작하기) · [따라 하기: 차 동호회](#따라-하기-차-동호회-회원-카드) · [공격 목록](#공격-목록) · [판정 규칙](#판정-규칙) · [근거](#근거) · [한계와 범위 밖](#한계와-범위-밖) · [엔진 단독 실행](#엔진-단독-실행) · [문서 지도](#문서-지도)
 
@@ -183,7 +183,7 @@ npx proofkit map managed/club managed/club-fixed --spec src/privacy-spec.json --
 | A2 역산 | 비공개 입력으로 만든 공개 값이 있으면 후보를 대입해 원래 값을 찾습니다. 후보가 적으면 모두, 많으면 기본 한도 12,000개까지 대입합니다. 키나 salt처럼 엔트로피가 큰 값은 대입하지 않습니다 | 동작 |
 | A5 경로 | 비공개 입력에 따라 계약이 접근하는 장부 항목이나 연산 순서가 달라지는지 확인합니다 | 동작 |
 | T2 분할 witness | 한 호출에서 같은 witness를 같은 인자로 여러 번 읽는 회로에, 읽을 때마다 다른 값을 넣어도 통과하는지 확인합니다(`UNBOUND`, 기준 10) | 동작 |
-| T4 다른 회원의 Merkle 경로 | Merkle 경로는 회원 정보가 등록 목록에 포함되어 있음을 증명하는 데 쓰입니다. 회원 증명 회로에 다른 회원의 경로를 넣어도 통과하는지 확인하고, 회로가 경로와 호출자 본인의 비밀이 같은 회원을 가리키는지 확인하지 않으면 실패입니다(`UNBOUND`, 기준 10) | 동작 |
+| T4 다른 회원의 Merkle 경로 | Merkle 경로는 회원 정보가 등록 목록에 포함되어 있음을 증명하는 데 쓰입니다. 회원 증명 회로에 다른 회원의 경로를 넣어도 통과하는지 확인하고, 회로가 경로와 호출자 본인의 비밀이 같은 회원을 가리키는지 확인하지 않으면 실패입니다(`UNBOUND`, 기준 10) | 동작. 경로 witness가 leaf를 인자로 받는 회로만 시험합니다 |
 | A3 연결 | 공개 값을 보고 두 행동이 같은 사용자의 것임을 알아낼 수 있는지 확인합니다 | 계획 |
 | A4 차분·집계, A6 재조합 | 집계 전후를 비교하거나 공개 항목을 조합해 특정인을 식별할 수 있는지 확인합니다 | 계획 |
 
@@ -213,7 +213,12 @@ npx proofkit map managed/club managed/club-fixed --spec src/privacy-spec.json --
 
 - `bench/blind/`의 4쌍은 엔진을 모르는 별도 세션이 만든 이전 측정 세트입니다(2026-11-25 측정). 엄격 대조 1/11, 심어 둔 구멍 12개 중 5개를 짚었고(실패 보고 3개, 저자의 누출 설명이 허용해 실패로 세지 않은 것 2개), 수정 버전 헛 실패는 0건입니다. 놓친 것은 A3 연결 4개, 범위 밖 보증 3개, 공격자 가정이 다른 것 1개입니다([plan.md](docs/plan.md) 12절).
 - 처음 보는 저장소 20개(2026년 11월)에서는 숨김 실패 0건이었고, 회로의 68%(71/104)가 시작 상태를 찾지 못해 미시험이었습니다. 이후 시작 상태 탐색을 넓혀 직접 만든 기준선 계약 8개의 미시험 회로는 17개에서 1개로 줄었지만, 처음 보는 저장소에서는 다시 재지 않았습니다.
-- 12월 11일 측정에 쓸 새 세트는 결과를 보고 엔진을 맞추지 않도록 저장소 밖에 두고, 측정일까지 열지 않습니다.
+- **블라인드 세트 S0 (2026-12-07, 엔진 d167994).** 엔진을 모르는 다른 모델이 새 맥락에서 구멍 판·고친 판 4쌍과 구멍 10개, 누출 설명을 썼고, 측정 전까지 열지 않았습니다(해시 [s0-blind-hashes.txt](docs/s0-blind-hashes.txt)). 사전 기록 기준으로 **찾음 5 / 표현 가능 7, 표현 불가 3, 시험 못 함 1**입니다. 측정 뒤 세트 작성자의 설명 오류로 rps-duel H2를 구멍에서 빼면 찾음 4 / 표현 가능 6입니다. 재현율 추정이 아닙니다.
+  - 놓친 1개: 누출 설명의 `fact`("homeZone < 100")가 경로 차이(PARTIAL)를 통째로 허용했습니다. 엔진은 `fact` 문장을 해석하지 않습니다.
+  - 시험 못 한 1개: Merkle 경로 witness가 leaf를 인자로 받지 않아, 엔진이 경로를 답하지 못하고 회로를 시작하지 못했습니다.
+  - 고친 판 실패 13개: 12개는 앞 회로에서 이미 공개한 id를 뒤 회로가 다시 쓴 것이고, 1개는 결과값이 기준 입력과 같아진 경우입니다. 구멍과 다른 곳이지만 완료 기준(J3, 고친 판 실패 0)은 통과하지 못했습니다.
+  - 같은 입력 3회 실행 결과는 16/16 같았고, 계약당 최대 1.6초, LLM 호출은 없습니다.
+- 위 세 가지를 고친 엔진은 별도 브랜치에 있고, S0는 이미 열어서 블라인드가 아니므로 그 결과는 근거로 쓰지 않습니다. 고친 엔진은 새 블라인드 세트 S1로 12월 11일에 다시 잽니다.
 
 외부 저장소의 정답표와 결과는 이 공개 저장소에 올리지 않으며, 보고서에도 저장소 이름을 적지 않습니다.
 
@@ -225,6 +230,8 @@ npx proofkit map managed/club managed/club-fixed --spec src/privacy-spec.json --
 - 연결(A3), 차분·집계(A4), 재조합(A6)은 아직 없습니다. 명세의 `unlinkable`, `acceptedLeakage`, `vouchedBy` 항목은 엔진이 확인하지 못하며, 요약 줄에 그 건수를 따로 표시합니다.
 - 호출자가 누구인지(신원)는 확인하지 않습니다. 사칭과 권한은 midnight-expert의 범위입니다.
 - 한 번만 읽은 비공개 입력이 다른 값과 묶여 있는지는 확인하지 않습니다. 두 번 읽는 경우(T2)와 Merkle 경로(T4)만 묶임을 확인합니다.
+- T4는 경로 witness가 leaf를 인자로 받는 회로만 시험합니다. leaf 인자 없이 경로를 돌려주는 witness는 엔진이 답하지 못해 그 회로를 시험 못 함으로 표시합니다.
+- 명세의 `mayReveal`에 `kind: "fact"`로 적은 항목은 문장을 해석하지 않고, 그 입력의 부분 누출(PARTIAL)을 모두 허용합니다. `fact`를 넓게 적으면 실패가 가려질 수 있고, 이 `fact` 줄은 요약 줄의 "확인 못 하는 항목" 수에도 들어가지 않습니다.
 - 회로의 반환값은 호출자에게만 가므로 실패로 세지 않습니다. 호출자가 데이터 주인이 아닌 설계라면 직접 확인해야 합니다.
 - 대입할지 여부는 입력 이름과 타입으로 정합니다. 사전에 없는 이름(`email`, `plate` 등)의 `Bytes`·`Field`는 엔트로피가 높은 비밀로 보고 대입하지 않습니다. 이름에 `secret`, `key`, `salt`, `nonce` 같은 말도 없는 값(`plate`, `email`, `id` 등)을 소금 없이 해시한 결과는 `tag (entropy assumed from the name: not tried)`로 출력하고, 지도에서는 `증명만`이 아니라 `시험 못 함` 색으로 표시하며, 요약에 그 입력 수를 따로 적습니다. 실패 건수와 종료 코드는 바뀌지 않으므로, 실제로 추측하기 쉬운 값이면 직접 확인해야 합니다. 명세의 `hidden[].range`는 `Uint`와 `Field` 입력의 대입 범위만 바꾸며, `Bytes` 입력에는 적용되지 않습니다. `Uint`는 이름과 관계없이 추측 가능한 값으로 보고 대입합니다. 대입 예산 안에서 원래 값을 찾지 못한 저엔트로피 입력은 증명 전용이 아니라 미시험으로 표시합니다(`--budget`으로 늘릴 수 있음).
 - 다른 비밀 입력(키, salt, nonce)을 바꿨을 때 같은 위치의 기록이 달라지면 `masked`로 표시합니다. 그 비밀을 누가 아는지는 확인하지 않으므로, 운영자나 발급자가 아는 비밀로 마스킹한 값은 그 주체가 대입으로 되찾을 수 있습니다.
@@ -291,7 +298,7 @@ cd packages/proof-kit && npm install && COMPACTC=<compactc 경로> npm run fixtu
 
 ## English
 
-Claude explains a contract's privacy structure; Proof Kit checks that explanation by running the contract. It is a Claude Code plugin for first-time Midnight builders: for each value, whether it stays on the user's device, is used only in the proof with a masked value on the ledger, or is public. It runs the compiled contract locally with varied inputs, including when nothing is wrong, and when the run disagrees with the explanation it shows the counterexample. In the split-witness example, a fresh Claude said the birth-year check works as intended; the engine showed that the check and the pass can use different years (2 failures), and the fixed version has 0. `/proof:spec` plans the circuits from a one-line idea and writes the privacy spec (`privacy-spec.json`), `/proof:attack` runs the checks (exposure, recovery, path, split witness, foreign Merkle path), and `/proof:map` draws value → circuit → what lands on the ledger. Verdicts come only from execution, never from an LLM. It complements midnight-expert, which helps write and review Compact code, and leaves impersonation, false witnesses and caller-supplied time to it. Install inside Claude Code: `/plugin marketplace add THISISMYCOSMOS/krnightforce`, then `/plugin install proof@krnightforce`. The engine ships inside the plugin; the project needs `@midnight-ntwrk/compact-runtime`, which Midnight projects already have. A pass means "not reproduced by this attack list", not "safe". Recall on unseen repositories has not been measured yet.
+Claude explains a contract's privacy structure; Proof Kit checks that explanation by running the contract. It is a Claude Code plugin for first-time Midnight builders: for each value, whether it stays on the user's device, is used only in the proof with a masked value on the ledger, or is public. It runs the compiled contract locally with varied inputs, including when nothing is wrong, and when the run disagrees with the explanation it shows the counterexample. In the split-witness example, a fresh Claude said the birth-year check works as intended; the engine showed that the check and the pass can use different years (2 failures), and the fixed version has 0. `/proof:spec` plans the circuits from a one-line idea and writes the privacy spec (`privacy-spec.json`), `/proof:attack` runs the checks (exposure, recovery, path, split witness, foreign Merkle path), and `/proof:map` draws value → circuit → what lands on the ledger. Verdicts come only from execution, never from an LLM. It complements midnight-expert, which helps write and review Compact code, and leaves impersonation, false witnesses and caller-supplied time to it. Install inside Claude Code: `/plugin marketplace add THISISMYCOSMOS/krnightforce`, then `/plugin install proof@krnightforce`. The engine ships inside the plugin; the project needs `@midnight-ntwrk/compact-runtime`, which Midnight projects already have. A pass means "not reproduced by this attack list", not "safe". On a blind set written by another model (2026-12-07, engine d167994) it found 5 of 7 expressible holes (4 of 6 after one set-description error was removed); this is a count, not a recall estimate. A fixed engine is measured again on a new blind set on December 11.
 
 ## License
 
