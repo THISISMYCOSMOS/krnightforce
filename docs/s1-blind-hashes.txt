@@ -1,0 +1,25 @@
+# S1 blind set hashes, recorded 2026-12-08T06:57Z before any measurement. Written by Claude Sonnet in a fresh context that did not see packages/, the engine fix branch, or S0. Contents not opened by the engine author or by the session that recorded these hashes. Compiled with compactc 0.36.0 (8/8 ok).
+9bca828211fa5670af0ad66c421804cd69408131f1a12ab2bc1b2b670e1be0d6 *s1-blind/README.md
+38d582c953106d6791cd8f99101bc651536a46dff5774f9fd223a7d93b5cda6a *s1-blind/anon-poll/HOLES.md
+aa85f98e5c7b65377581bf20a4b95a2b3e82bb92978fe03fc74d900d11f52407 *s1-blind/anon-poll/fixed/poll.compact
+4f819065a4ff2bcc54a86f93ba4ce162761bf96cbb5fef85d077be8293ec9c12 *s1-blind/anon-poll/holed/poll.compact
+9b3f4394b1420dc085dda821d616df3a9d85c1e27203169e1e30d6ec907fdda6 *s1-blind/anon-poll/privacy-spec.json
+249c6bf0259c451f9b15e8d074997e70ec2513f99c976ab883010d5f95dae23a *s1-blind/rental-prequal/HOLES.md
+5faed9291b03ec62b50ca797078bac9e470d32b456459750aa940181f48d931a *s1-blind/rental-prequal/fixed/prequal.compact
+3a9dd21a4374119cc98250f9a334cdfe3f40a1778232a498f380d2e5885744ff *s1-blind/rental-prequal/holed/prequal.compact
+0c71e3d1d8511b0f51840cd73fa07d2f6209571c1f9b12bd43c2037bead8ca18 *s1-blind/rental-prequal/privacy-spec.json
+6c18012f09e6b7cc17d56795ac1b2261c9cefa91aa386e29fdc1dd7129865d3f *s1-blind/rx-refill/HOLES.md
+fe96a28671a90b5aca44afd4f51d868c4c6a12d0faaae10e60ed62fd03969285 *s1-blind/rx-refill/fixed/refill.compact
+87a9e92669907d5c6baaf2e36de2fc2e6ccd16c577a9a997eb1d8598ea9e92b8 *s1-blind/rx-refill/holed/refill.compact
+09b79f8a6bc8415d9ef5b016719a93aec58dd294b96bc5d6697a12deb1511a45 *s1-blind/rx-refill/privacy-spec.json
+d51a465d5087d548411da4c2137fd8c0c576f82aecfb5b26b7498840ec5bcb83 *s1-blind/sealed-auction/HOLES.md
+300ee34d25ca608347d031af8484fc61ef1b19bab3ae774dc355b5413174660f *s1-blind/sealed-auction/fixed/auction.compact
+f2fdff5bde2bda86200f5f7c60a58e1b322af34b4af0f68750f26a5896969d45 *s1-blind/sealed-auction/holed/auction.compact
+b34cbdf73bd879d33fcdf8bfc5994a266e69e1db95a937a2b7cd06bd907cf26c *s1-blind/sealed-auction/privacy-spec.json
+1bd50cf98db75116532327bab889148cec68a4cdaddbf25d9d8f5e6124629a52 *s1-blind.tar.gz (plain archive, tar --sort=name --mtime=2026-12-08)
+4220daab952b9d93dfaa54c7d53dedbf42039a656ba6d78ab8ccb9653360c1f9 *s1-blind.tar.gz.enc (AES-256-CBC, PBKDF2 200000; passphrase held by the user)
+#
+# Open on 12/11 for measurement only (after the engine commit and the S1 mapping table are committed):
+#   sha256sum -c on s1-blind.tar.gz.enc, then
+#   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in s1-blind.tar.gz.enc -pass pass:<passphrase> | tar -xz
+#   then check the per-file hashes above (sha256sum -c).
