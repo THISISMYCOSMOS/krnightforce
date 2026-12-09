@@ -240,6 +240,15 @@ describe("plan map", () => {
 		kept.story.benefit.accepted = "주최자 이득 없이 시작, 규제 대응용";
 		kept.story.conflicts = [];
 		expect(planMap.planCheck(kept).open).toBe(0);
+		// "없음" (Korean for nothing) counts as nothing too, with or without a note after it.
+		for (const word of ["없음", "없음 (운영 부담만 늘어남)", "None"]) {
+			const ko = structuredClone(ticket);
+			ko.story.benefit.gains.주최자 = word;
+			expect(planMap.planCheck(ko).benefit).toMatchObject({ state: "one-sided" });
+		}
+		const real = structuredClone(ticket);
+		real.story.benefit.gains.주최자 = "없음직한 민원이 줄어듦";
+		expect(planMap.planCheck(real).benefit).toMatchObject({ state: "answered" });
 		// Before the question is asked the line says so and nothing is counted as open.
 		const unasked = planMap.planCheck({ story: { steps: ticket.story.steps } });
 		expect(unasked.benefit).toMatchObject({ state: "unasked" });

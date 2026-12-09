@@ -319,7 +319,7 @@ export function planCheck(spec) {
 	// Who gains from the hiding (`story.benefit`): the side that has to adopt the service
 	// must gain something, or the hiding helps one side only and nobody deploys it.
 	const none = (v) =>
-		typeof v !== "string" || !v.trim() || /^(nothing|none|없음)\b/i.test(v.trim());
+		typeof v !== "string" || !v.trim() || /^(nothing|none|없음)(?![\p{L}\p{N}])/iu.test(v.trim());
 	const b = story?.benefit;
 	let benefit = null;
 	if (steps.length) {
