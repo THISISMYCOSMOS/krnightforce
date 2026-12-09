@@ -27,7 +27,13 @@ import { attack, loadCompiled, loadSpec } from "../src/index.js";
  * not tested. Whether a first-time reader can read it is a person test; this checks that
  * the page holds the answers to its four questions for split-witness.
  */
-type Value = { input: string; label: string; result: { st: string; text: string } };
+type Value = {
+	input: string;
+	label: string;
+	assumed?: boolean;
+	why?: string | null;
+	result: { st: string; text: string };
+};
 type View = {
 	check?: { open: number; unhandled: number };
 	places: { id: string; values: Value[] }[];
@@ -35,6 +41,8 @@ type View = {
 	undecided?: Value[];
 	unlisted: Value[];
 	diffs: { name: string; step: string; meaning: string; next: string }[];
+	clues?: { name: string; step: string }[];
+	notes?: { title: string; items: string[] }[];
 	untested: { name: string }[];
 	quiet: string[];
 	noSpec: string | null;
@@ -42,7 +50,8 @@ type View = {
 	pending?: boolean;
 	counts: { untestable: number } | null;
 };
-type Spec = Record<string, unknown>;
+// biome-ignore lint/suspicious/noExplicitAny: test specs are loose JSON
+type Spec = Record<string, any>;
 const planMap = (await import(
 	new URL("../../../plugins/proof-kit/scripts/plan-map.mjs", import.meta.url).href
 )) as {
@@ -194,6 +203,83 @@ describe("plan map", () => {
 		// With a report the check stays on the page and is named as not tested by a run.
 		const report = { units: [], summary: { failures: 0, untestable: 0, runs: 0 } };
 		expect(planMap.view(auction, report, "A")).toMatchObject({ check: { open: 1, unhandled: 3 } });
+	});
+
+	it("never counts a linking clue as a difference: no failure, no red count", () => {
+		// A value that goes on chain as a fixed tag in a step the spec calls unlinkable. No
+		// attack failed, so the page must not say anything differs from the promise.
+		const s = {
+			hidden: [{ input: "witness:pass_secret" }],
+			unlinkable: [{ actions: ["redeem", "redeem"], why: "한 회원의 두 번 입장" }],
+			acceptedLeakage: ["입장이 언제 일어났는지"],
+			vouchedBy: [{ input: "witness:pass_secret", by: "발급자" }],
+			story: { labels: { "witness:pass_secret": "패스 비밀" }, steps: spec.story.steps },
+		};
+		const report = {
+			units: [
+				{
+					circuit: "redeem",
+					status: "tested",
+					inputs: [
+						{
+							input: "witness:pass_secret",
+							status: "tested",
+							findings: [{ kind: "TAG", where: "value", onChain: true }],
+						},
+					],
+				},
+			],
+			summary: { failures: 0, untestable: 0, runs: 3 },
+		};
+		const v = planMap.view(s, report, "A");
+		expect(v.diffs).toEqual([]);
+		expect(v.clues).toHaveLength(1);
+		expect(v.clues?.[0].step).toBe("시즌 입장");
+		// The spec lines no attack reads are grouped in the user's words, not one row each.
+		expect(v.notes?.map((g) => [g.title, g.items.length])).toEqual([
+			["감수하기로 한 노출", 1],
+			["서로 이어지면 안 되는 동작", 1],
+			["값을 보증하는 쪽", 1],
+		]);
+		expect(v.notes?.[1].items[0]).toBe("시즌 입장 ↔ 시즌 입장: 한 회원의 두 번 입장");
+		const html = planMap.render(s, [v]);
+		expect(html).toContain("연결 단서");
+		expect(html).toContain("실패가 아님");
+	});
+
+	it("marks a place set by recommendation, and a promised value the code no longer has", () => {
+		const s = {
+			hidden: [
+				{ input: "witness:nonce", assumed: true, why: "난수는 기기에만 두는 것이 기본" },
+				{ input: "witness:seat" },
+			],
+		};
+		const pending = planMap.view(s, null, "A");
+		const [nonce, seat] = pending.places[0].values;
+		expect(nonce.assumed).toBe(true);
+		expect(nonce.why).toBe("난수는 기기에만 두는 것이 기본");
+		expect(seat.assumed).toBe(false);
+		expect(planMap.render(s, [pending])).toContain("추천으로 정함");
+		// After the run: the code takes a value the plan never named, and dropped one it did.
+		const report = {
+			units: [
+				{
+					circuit: "enter",
+					status: "tested",
+					inputs: [
+						{ input: "witness:seat", status: "tested", findings: [] },
+						{ input: "witness:extra", status: "tested", findings: [] },
+					],
+				},
+			],
+			summary: { failures: 0, untestable: 0, runs: 1 },
+		};
+		const v = planMap.view(s, report, "A");
+		expect(v.places[0].values.map((x) => x.result.text)).toEqual([
+			"코드에 없음",
+			"체인 기록에 흔적 없음",
+		]);
+		expect(v.unlisted.map((x) => x.input)).toEqual(["witness:extra"]);
 	});
 
 	it("reloads an open page only with --live, and only when what it shows changed", () => {

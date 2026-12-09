@@ -36,6 +36,7 @@ The leakage description of one contract: what it may reveal. The attack engine r
     "lifecycle": { "ends": "시즌 종료, 운영자 공개 값", "leaves": "not handled", "loses": "재발급 없음 (assumed)", "changes": "운영자 키 고정", "rush": "입장 시각 집중" }
   }
   ```
+- `assumed` (optional, on a `hidden` or `mayReveal` entry; not read by the engine): `true` when you set this place by your recommendation and the user has not confirmed it. Write the reason in `why`, in the user's language. The map tags the value `추천으로 정함` and shows the reason and how to change it. Remove the flag when the user confirms or changes the place.
 - `input`: `witness:<name>` or `arg:<name>`; struct fields as `witness:<name>.<field>`.
 - `range`: `lo..hi` for numbers, or `Boolean`. Used by the recovery attack.
 - `mayReveal.kind`: `value` (the value itself), `fact` (only the condition in `fact`), or `path` (which ledger cell or branch the input selects, A5).

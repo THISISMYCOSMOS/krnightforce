@@ -61,13 +61,24 @@ export function promises(spec) {
 	const out = new Map();
 	const get = (input) => {
 		if (!out.has(input))
-			out.set(input, { input, places: new Set(), facts: [], circuits: [], share: null });
+			out.set(input, {
+				input,
+				places: new Set(),
+				facts: [],
+				circuits: [],
+				share: null,
+				assumed: false,
+				why: null,
+			});
 		return out.get(input);
 	};
 	for (const h of spec?.hidden ?? []) {
 		const p = get(h.input);
 		p.hidden = true;
 		if (h.shareWith) p.share = h.shareWith;
+		// A place /proof:spec chose by its recommendation and the user has not confirmed.
+		if (h.assumed) p.assumed = true;
+		if (h.why) p.why = h.why;
 	}
 	for (const m of spec?.mayReveal ?? []) {
 		const p = get(m.input);
@@ -81,6 +92,8 @@ export function promises(spec) {
 			if (!p.facts.includes(PATH_FACT)) p.facts.push(PATH_FACT);
 		} else p.places.add("public");
 		if (m.circuit && !p.circuits.includes(m.circuit)) p.circuits.push(m.circuit);
+		if (m.assumed) p.assumed = true;
+		if (m.why && !p.why) p.why = m.why;
 	}
 	for (const p of out.values()) if (p.hidden && p.places.size === 0) p.places.add("device");
 	return [...out.values()];
@@ -99,7 +112,9 @@ export function resultFor(report, input, places = new Set()) {
 			.map((u) => u.circuit);
 		return down.length > 0
 			? { st: "untested", text: "미시험 (단계 실행 실패)" }
-			: { st: "none", text: "결과 없음" };
+			: // The spec names it, but no circuit of the compiled contract takes it: the plan and
+				// the code no longer talk about the same value.
+				{ st: "gone", text: "코드에 없음" };
 	}
 	const findings = entries.flatMap((e) => e.i.findings ?? []);
 	// The detail item is keyed by the input the engine reported (a leaf such as
@@ -139,7 +154,12 @@ export function view(spec, report, title, source = null) {
 	const items = classify(report, { spec: spec ?? undefined });
 	const word = (it) => ({
 		...it,
-		circuit: it.circuit ? stepOf(spec, it.circuit) : null,
+		circuit: it.circuit
+			? it.circuit
+					.split(", ")
+					.map((c) => stepOf(spec, c))
+					.join(", ")
+			: null,
 		input: it.input ? labelOf(spec, it.input) : null,
 	});
 	const ko = (it, key) => (it.row ? fill(GUIDE[it.row].ko[key], word(it)) : (it.reason ?? ""));
@@ -161,7 +181,21 @@ export function view(spec, report, title, source = null) {
 		label: labelOf(spec, input),
 		share: p?.share ?? null,
 		facts: p?.facts ?? [],
+		assumed: p?.assumed ?? false,
+		why: p?.why ?? null,
 		result: resultFor(report, input, p?.places),
+	});
+	const detail = (it) => ({
+		id: it.input,
+		name: labelOf(spec, it.input ?? ""),
+		// A clue can name several circuits ("transfer, enter"): each in the user's words.
+		step: (it.circuit ?? "")
+			.split(", ")
+			.map((c) => stepOf(spec, c))
+			.join(", "),
+		meaning: ko(it, "meaning"),
+		next: ko(it, "next"),
+		evidence: evidence(it),
 	});
 	return {
 		title,
@@ -186,19 +220,19 @@ export function view(spec, report, title, source = null) {
 				next: ko(it, "next"),
 				evidence: it.saw ?? evidence(it),
 			})),
-		diffs: items
-			.filter((it) => it.row?.startsWith("fail-") || it.row === "link-clue")
-			.map((it) => ({
-				id: it.input,
-				name: labelOf(spec, it.input ?? ""),
-				step: stepOf(spec, it.circuit),
-				meaning: ko(it, "meaning"),
-				next: ko(it, "next"),
-				evidence: evidence(it),
-			})),
+		// Only what a run showed to differ from the promise. A linking clue is read from tags
+		// already found, not from an attack, so it is listed apart and never counted as a
+		// difference: a contract with no failure must not show a red count.
+		diffs: items.filter((it) => it.row?.startsWith("fail-")).map(detail),
+		clues: items.filter((it) => it.row === "link-clue").map(detail),
+		notes: specNotes(spec),
 		untested: items
 			.filter((it) => it.row === null || /^(untestable|note-|unchecked|verifier)/.test(it.row))
-			.filter((it) => it.row !== "note-tag" && it.row !== "note-no-hidden")
+			// Spec lines no attack reads are grouped under their own words (notes), not
+			// repeated one row each under an engine key.
+			.filter(
+				(it) => it.row !== "note-tag" && it.row !== "note-no-hidden" && it.row !== "unchecked-spec",
+			)
 			.map((it) => ({
 				name: it.input ? labelOf(spec, it.input) : stepOf(spec, it.circuit),
 				step: it.circuit ? stepOf(spec, it.circuit) : "",
@@ -268,7 +302,11 @@ export function planCheck(spec) {
 	const lifecycle = LIFECYCLE.map(([key, label]) => {
 		const raw = typeof life?.[key] === "string" ? life[key].trim() : "";
 		if (!raw) return { label, state: "unasked", text: "아직 묻지 않음" };
-		if (/^not handled$/i.test(raw)) return { label, state: "unhandled", text: "미처리" };
+		// "not handled", with or without a note after it ("not handled (refunds are out of scope)").
+		if (/^not handled/i.test(raw)) {
+			const note = raw.replace(/^not handled\s*/i, "");
+			return { label, state: "unhandled", text: note ? `미처리 ${note}` : "미처리" };
+		}
 		const assumed = /\(assumed[^)]*\)/i.test(raw);
 		const text = raw.replace(/\s*\(assumed[^)]*\)/i, "");
 		return {
@@ -299,6 +337,33 @@ export function undecided(spec) {
 	return Object.keys(spec?.story?.labels ?? {}).filter((input) => !has(input));
 }
 
+/**
+ * The parts of the spec no attack reads, in the user's words: what they accepted, which
+ * actions must not be linkable, and who vouches for each value.
+ */
+export function specNotes(spec) {
+	const groups = [
+		{
+			title: "감수하기로 한 노출",
+			items: (spec?.acceptedLeakage ?? []).map(String),
+		},
+		{
+			title: "서로 이어지면 안 되는 동작",
+			items: (spec?.unlinkable ?? []).map(
+				(u) =>
+					`${(u.actions ?? []).map((a) => stepOf(spec, a)).join(" ↔ ")}${u.why ? `: ${u.why}` : ""}`,
+			),
+		},
+		{
+			title: "값을 보증하는 쪽",
+			items: (spec?.vouchedBy ?? []).map(
+				(v) => `${labelOf(spec, v.input)}: ${v.by}${v.how ? ` (${v.how})` : ""}`,
+			),
+		},
+	];
+	return groups.filter((g) => g.items.length > 0);
+}
+
 function pendingView(spec, title, source) {
 	const spec2 = promises(spec);
 	const open = undecided(spec);
@@ -316,6 +381,8 @@ function pendingView(spec, title, source) {
 			label: labelOf(spec, input),
 			share: null,
 			facts: [],
+			assumed: false,
+			why: null,
 			result: { st: "none", text: "자리 미정" },
 		})),
 		// The planned contract name when the draft has one; the page title reads better than a path.
@@ -329,6 +396,8 @@ function pendingView(spec, title, source) {
 					label: labelOf(spec, p.input),
 					share: p.share,
 					facts: p.facts,
+					assumed: p.assumed,
+					why: p.why,
 					result: { st: "none", text: "실행 전" },
 				})),
 		})),
@@ -337,6 +406,8 @@ function pendingView(spec, title, source) {
 		noSpec: null,
 		checks: [],
 		diffs: [],
+		clues: [],
+		notes: specNotes(spec),
 		untested: [],
 		counts: null,
 		engine: null,
@@ -371,15 +442,34 @@ export function render(spec, views, live = null) {
 			? `<p class="life"><span>수명 주기</span><span>${check.lifecycle.map((x) => `${esc(x.label)} ${x.state === "unhandled" || x.state === "unasked" ? `<span class="open">${esc(x.text)}</span>` : esc(x.text)}`).join(" · ")}</span></p>`
 			: `<p class="life"><span>수명 주기</span><span>아직 묻지 않음 (종료, 탈퇴, 분실, 변경, 동시 호출)</span></p>`
 		: "";
+	// What a one-off drawing does not do: name what has to be decided before anything else.
+	const first = [
+		...steps
+			.map((s, i) => ({ s, c: check.steps[i] }))
+			.filter((x) => x.c.open)
+			.map(
+				(x) =>
+					`<li><b>${esc(x.s.does.split(",")[0].trim())}</b> · ${esc(x.c.type)} 문장은 회로 하나로 안 됨. 필요: ${esc(x.c.needs)}</li>`,
+			),
+		...(check.asked
+			? check.lifecycle
+					.filter((x) => x.state === "unhandled" || x.state === "unasked")
+					.map((x) => `<li><b>${esc(x.label)}</b> · ${esc(x.text)}</li>`)
+			: []),
+	];
+	const firstBox = first.length
+		? `<div class="first"><h2>먼저 정할 것 ${first.length}건</h2><ul>${first.join("")}</ul></div>`
+		: "";
 	const plan = steps.length
-		? `<ol class="steps">${steps.map(stepLine).join("")}</ol>${life}`
+		? `<ol class="steps">${steps.map(stepLine).join("")}</ol>${life}${firstBox}`
 		: `<p class="sub">기획 문장 없음. /proof:spec이 privacy-spec.json에 story를 쓰면 여기에 표시</p>`;
 	const data = JSON.stringify(views).replace(/</g, "\\u003c");
 	// Live reload: the page loads the stamp script again and again; when the stamp differs
-	// from the one it was drawn with, the file was rewritten, so it reloads (keeping the
-	// chosen version and the scroll position).
+	// from the one it was drawn with, the file was rewritten. Before reloading it remembers
+	// where every value sat and what its stamp said, so the new page can move each value from
+	// its old place to its new one and mark what changed.
 	const liveJs = live
-		? `const LIVE=${JSON.stringify(live)};window.__pkLive=s=>{if(s!==LIVE.stamp){try{sessionStorage.setItem("pk",JSON.stringify({cur,y:scrollY}))}catch{}location.reload()}};setInterval(()=>{const t=document.createElement("script");t.src=LIVE.src+"?"+Date.now();t.onload=t.onerror=()=>t.remove();document.head.append(t)},2000);try{const k=JSON.parse(sessionStorage.getItem("pk")||"null");sessionStorage.removeItem("pk");if(k){if(V[k.cur]){cur=k.cur;draw()}scrollTo(0,k.y)}}catch{}`
+		? `const LIVE=${JSON.stringify(live)};window.__pkLive=s=>{if(s!==LIVE.stamp){remember();location.reload()}};setInterval(()=>{const t=document.createElement("script");t.src=LIVE.src+"?"+Date.now();t.onload=t.onerror=()=>t.remove();document.head.append(t)},2000);`
 		: "";
 	return `<!DOCTYPE html>
 <html lang="ko">
@@ -388,37 +478,67 @@ export function render(spec, views, live = null) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(basename(views[0]?.contract ?? "contract"))} · 프라이버시 지도</title>
 <style>
-:root{--bg:#fff;--s1:#fafafa;--s2:#f2f2f2;--ink:#171717;--sub:#666;--line:#eaeaea;--red:#da2f35;--acc:#0000fe;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#000;--s1:#0a0a0a;--s2:#171717;--ink:#ededed;--sub:#a1a1a1;--line:#2e2e2e;--red:#ff6166;color-scheme:dark}}
+:root{--bg:#fff;--s1:#fafafa;--s2:#f2f2f2;--ink:#171717;--sub:#666;--line:#eaeaea;--red:#da2f35;--redbg:#fff5f5;--acc:#0000fe;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--s1:#0a0a0a;--s2:#171717;--ink:#ededed;--sub:#a1a1a1;--line:#2e2e2e;--red:#ff6166;--redbg:#2a0d0e;--acc:#6b8afd;color-scheme:dark}}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 14px/1.6 "Noto Sans KR",system-ui,sans-serif;word-break:keep-all}
-main{max-width:880px;margin:0 auto;padding:32px 24px 64px}
+main{max-width:1040px;margin:0 auto;padding:32px 24px 64px}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:4px}
 code,.m{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12px;font-variant-ligatures:none;color:var(--sub)}
 h1{font-size:20px;font-weight:600;margin:0}
 h2{font-size:14px;font-weight:600;margin:0}
 .sub{color:var(--sub)}
-.steps{margin:12px 0 0;padding:0;list-style:none;color:var(--sub)}
+.phase{display:flex;gap:8px;margin:12px 0 0;padding:0;list-style:none;color:var(--sub);font-size:13px}
+.phase li+li::before{content:"›";margin-right:8px}
+.phase .on{color:var(--ink);font-weight:600}
+.status{font-size:20px;font-weight:600;margin:20px 0 0}
+.status .n{color:var(--red)}
+.news{margin:8px 0 0;padding:8px 12px;border-left:2px solid var(--acc);background:var(--s1);font-size:13px}
+.news b{font-weight:600}
+.steps{margin:20px 0 0;padding:0;list-style:none;color:var(--sub)}
 .steps li{display:grid;grid-template-columns:72px 1fr;gap:8px}
 .ty{margin-left:6px;padding:0 6px;border:1px solid var(--line);border-radius:4px;font-size:12px;white-space:nowrap}
 .open{color:var(--ink);font-weight:500}
 .need{font-size:13px}
 .life{display:grid;grid-template-columns:72px 1fr;gap:8px;margin:8px 0 0;color:var(--sub)}
+.first{margin:16px 0 0;padding:12px 16px;border:1px solid var(--ink);border-radius:8px}
+.first ul{margin:6px 0 0;padding-left:18px}
+.first b{font-weight:600}
 section{margin-top:40px}
 .sh{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-bottom:12px;border-bottom:1px solid var(--line)}
 .seg{display:flex;background:var(--s2);border-radius:8px;padding:2px}
 .seg button{padding:4px 12px;border-radius:6px;color:var(--sub);white-space:nowrap}
 .seg button[aria-pressed=true]{background:var(--bg);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
-.row{display:grid;grid-template-columns:120px 1fr;gap:16px;padding:14px 0;border-bottom:1px solid var(--line)}
-.row>.k{color:var(--sub)}
-.v{display:grid;grid-template-columns:1fr 240px;gap:16px;padding:2px 0}
-.v .r{color:var(--sub)}
-.v .r.diff{color:var(--red);font-weight:500;text-decoration:none}
-.v a.r.diff:hover{text-decoration:underline;text-underline-offset:3px}
-.head{font-size:20px;font-weight:600;margin:16px 0 4px}
+.tray{margin-top:16px;padding:12px;border:1px dashed var(--sub);border-radius:8px}
+.tray>h3,.col>h3{font-size:13px;font-weight:600;margin:0}
+.tray .chips{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.board{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px}
+.col{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:12px;min-height:120px}
+.col>p{margin:2px 0 10px;color:var(--sub);font-size:12px}
+.col .chips{display:grid;gap:8px}
+.empty{color:var(--sub);font-size:13px}
+.chip{background:var(--bg);border:1px solid var(--line);border-radius:8px;position:relative}
+.chip>summary{list-style:none;cursor:pointer;padding:10px 12px;display:grid;gap:6px}
+.chip>summary::-webkit-details-marker{display:none}
+.chip .nm{font-weight:500}
+.chip .ex{color:var(--sub);font-size:12px}
+.tag{display:inline-block;padding:0 6px;border-radius:4px;background:var(--s2);font-size:12px;color:var(--sub);white-space:nowrap}
+.stamp{justify-self:start;padding:1px 8px;border:1px solid var(--sub);border-radius:999px;font-size:12px;color:var(--sub)}
+.stamp.none{border-style:dashed}
+.stamp.ok{border-color:var(--ink);color:var(--ink)}
+.stamp.untested,.stamp.gone{border-style:dotted}
+.stamp.diff{border-color:var(--red);color:var(--red);font-weight:600}
+.chip.diff{border-color:var(--red);background:var(--redbg)}
+.chip .body{padding:0 12px 12px;font-size:13px;color:var(--sub);display:grid;gap:6px}
+.chip .body a{color:var(--red)}
+.copy{justify-self:start;padding:2px 10px;border:1px solid var(--line);border-radius:6px;color:var(--ink)}
+.chip.changed{box-shadow:0 0 0 2px var(--acc)}
+.chip.changed>summary::after{content:"방금 바뀜";position:absolute;top:-9px;right:10px;padding:0 6px;border-radius:4px;background:var(--acc);color:#fff;font-size:11px}
+.chip.moving{transition:transform .7s cubic-bezier(.2,.8,.2,1);z-index:2}
+.head{font-size:16px;font-weight:600;margin:16px 0 4px}
 .head .n{color:var(--red)}
 .it{border-bottom:1px solid var(--line)}
 .it>button{display:grid;grid-template-columns:1fr 16px;gap:16px;width:100%;padding:14px 0}
@@ -429,49 +549,106 @@ section{margin-top:40px}
 .it[open] .det{display:block;animation:rise .2s ease-out}
 .det dl{display:grid;grid-template-columns:72px 1fr;gap:4px 12px;margin:0}
 .det dt{color:var(--sub)}.det dd{margin:0}
+.fold{border-bottom:1px solid var(--line)}
+.fold>summary{cursor:pointer;padding:12px 0}
+.fold ul{margin:0 0 12px;padding-left:18px;color:var(--sub)}
 @keyframes rise{from{opacity:0;transform:translateY(4px)}}
 #body{transition:opacity .15s}
 #body.out{opacity:0}
+@media (max-width:720px){.board,.tray .chips{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <main>
 <h1 id="name"></h1>
 <p class="m" id="path"></p>
+<ol class="phase" id="phase"></ol>
+<p class="status" id="status"></p>
+<div id="news"></div>
 ${plan}
 <div id="body"></div>
 </main>
 <script>
 const V=${data};
+const HINT={device:"체인에 아무것도 안 감",fact:"조건이 맞다는 것만 체인에",public:"값 그대로 체인에"};
 const e=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 let cur=0;
 function item(x){return '<div class="it"'+(x.id?' id="d-'+e(x.id)+'"':'')+'><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.step&&x.step!==x.name?' <span class="sub">· '+e(x.step)+'</span>':'')+'<br>'+e(x.meaning)+'</span><span class="chev">›</span></button><div class="det"><dl>'+(x.next?'<dt>다음 행동</dt><dd>'+e(x.next)+'</dd>':'')+'<dt>엔진 근거</dt><dd class="m">'+e(x.evidence)+'</dd></dl></div></div>'}
-function val(x){const extra=[x.facts.length?'조건: '+x.facts.join(', '):'',x.share?x.share+' 공유':''].filter(Boolean).join(' · ');return '<div class="v"><span>'+e(x.label)+' <code>'+e(x.input)+'</code>'+(extra?'<br><span class="sub">'+e(extra)+'</span>':'')+'</span>'+(x.result.st==="diff"?'<a class="r diff" href="#d-'+e(x.result.id||x.input)+'">'+e(x.result.text)+'</a>':'<span class="r '+x.result.st+'">'+e(x.result.text)+'</span>')+'</div>'}
+function chip(x,place){
+ const ask='「'+x.label+'」 자리를 바꾸고 싶어. 가능한 선택지와 각각 무엇이 달라지는지 알려 줘.';
+ const ex=[x.facts.length?'조건: '+x.facts.join(', '):'',x.share?x.share+'도 봄':''].filter(Boolean).join(' · ');
+ return '<details class="chip '+x.result.st+'" data-id="'+e(x.input)+'" data-place="'+e(place)+'" data-stamp="'+e(x.result.text)+'"><summary><span><span class="nm">'+e(x.label)+'</span>'+(x.assumed?' <span class="tag">추천으로 정함</span>':'')+(ex?'<br><span class="ex">'+e(ex)+'</span>':'')+'</span><span class="stamp '+x.result.st+'">'+e(x.result.text)+'</span></summary><div class="body">'
+  +(x.why?'<span>'+(x.assumed?'추천 이유: ':'이유: ')+e(x.why)+'</span>':'')
+  +(x.result.st==="diff"?'<a href="#d-'+e(x.result.id||x.input)+'">무엇이 다른지 보기</a>':'')
+  +'<code>'+e(x.input)+'</code>'
+  +(place!=="code"?'<span>바꾸려면 Claude에게 이렇게 말하기</span><button class="copy" data-copy="'+e(ask)+'">'+e(ask)+' (복사)</button>':'')
+  +'</div></details>'}
+function remember(){try{const pos={};document.querySelectorAll(".chip").forEach(c=>{const r=c.getBoundingClientRect();pos[c.dataset.id]={x:r.left+scrollX,y:r.top+scrollY,place:c.dataset.place,stamp:c.dataset.stamp}});sessionStorage.setItem("pk",JSON.stringify({cur,y:scrollY,pos}))}catch{}}
+const PLACE={none:"자리 미정",device:"내 기기에만",fact:"조건만 증명",public:"체인에 공개",code:"코드에 새로 생김"};
+function replay(k){
+ const news=[];
+ document.querySelectorAll(".chip").forEach(c=>{
+  const o=k.pos[c.dataset.id],nm=c.querySelector(".nm").textContent;
+  if(!o){c.classList.add("changed");news.push('<b>'+e(nm)+'</b> 새로 생김 ('+e(PLACE[c.dataset.place])+')');return}
+  const moved=o.place!==c.dataset.place,stamped=o.stamp!==c.dataset.stamp;
+  if(moved)news.push('<b>'+e(nm)+'</b> '+e(PLACE[o.place])+' → '+e(PLACE[c.dataset.place]));
+  else if(stamped)news.push('<b>'+e(nm)+'</b> '+e(o.stamp)+' → '+e(c.dataset.stamp));
+  if(moved||stamped)c.classList.add("changed");
+  const r=c.getBoundingClientRect(),dx=o.x-(r.left+scrollX),dy=o.y-(r.top+scrollY);
+  if(moved&&(dx||dy)){c.style.transform='translate('+dx+'px,'+dy+'px)';requestAnimationFrame(()=>requestAnimationFrame(()=>{c.classList.add("moving");c.style.transform=""}));c.addEventListener("transitionend",()=>c.classList.remove("moving"),{once:true})}
+ });
+ const gone=Object.keys(k.pos).filter(id=>!document.querySelector('.chip[data-id="'+CSS.escape(id)+'"]'));
+ if(gone.length)news.push('지도에서 빠진 값 '+gone.length+'개');
+ document.getElementById("news").innerHTML=news.length?'<p class="news">방금 바뀐 것 '+news.length+'개: '+news.slice(0,4).join(' · ')+(news.length>4?' · 외 '+(news.length-4)+'개':'')+'</p>':'';
+}
 function draw(){
- const v=V[cur],c=v.counts;
- document.getElementById("name").textContent=v.contract.split(/[\\/]/).pop();document.getElementById("path").textContent=v.contract;
+ const v=V[cur],c=v.counts,ck=v.check||{open:0,unhandled:0,typed:0};
+ document.getElementById("name").textContent=v.contract.split(/[\\\\/]/).pop();document.getElementById("path").textContent=v.contract;
+ const all=v.places.flatMap(p=>p.values),und=v.undecided||[];
+ const ph=v.pending?(all.length?1:0):2;
+ document.getElementById("phase").innerHTML=["기획 문장","값의 자리","실행 확인"].map((t,i)=>'<li'+(i===ph?' class="on"':'')+'>'+t+'</li>').join("");
+ let st;
+ if(v.pending){const todo=[und.length?'자리 미정 '+und.length+'개':'',ck.open?'미결정 '+ck.open+'건':'',ck.unhandled?'수명 주기 빈칸 '+ck.unhandled+'건':''].filter(Boolean);
+  st=(todo.length?'기획 중 · '+todo.join(' · '):'기획 정리됨 · 값 '+all.length+'개 모두 자리 정함')+' <span class="sub">· 아직 실행 전</span>'}
+ else{const n=new Set(v.diffs.map(d=>d.id)).size;st=(n?'<span class="n">약속과 다른 값 '+n+'개</span>':'시험 범위에서 약속과 다른 값 없음')+(c.untestable?' <span class="sub">· 미시험 '+c.untestable+'건</span>':'')}
+ document.getElementById("status").innerHTML=st;
  const seg=V.length>1?'<div class="seg" role="group" aria-label="버전">'+V.map((w,i)=>'<button data-v="'+i+'" aria-pressed="'+(i===cur)+'">'+e(w.title)+'</button>').join("")+'</div>':'';
- let h='<section><div class="sh"><h2>내 약속</h2>'+seg+'</div>';
- if(v.pending&&v.progress) h+='<p class="sub" id="progress">기획 진행: 기획 문장 '+v.progress.steps+'단계 · 자리 정한 값 '+v.progress.placed+'개 · 자리 미정 '+v.progress.undecided+'개'+(v.check&&v.check.open?' · 미결정 '+v.check.open+'건':'')+(v.check&&v.check.unhandled?' · 미처리 '+v.check.unhandled+'건':'')+'</p>';
+ let h='<section><div class="sh"><h2>내 약속: 값마다 어디에 남나</h2>'+seg+'</div>';
+ if(v.pending&&v.progress) h+='<p class="sub" id="progress">기획 진행: 기획 문장 '+v.progress.steps+'단계 · 자리 정한 값 '+v.progress.placed+'개 · 자리 미정 '+v.progress.undecided+'개'+(ck.open?' · 미결정 '+ck.open+'건':'')+(ck.unhandled?' · 미처리 '+ck.unhandled+'건':'')+'</p>';
+ if(und.length) h+='<div class="tray"><h3>자리 미정 '+und.length+'개</h3><div class="chips">'+und.map(x=>chip(x,"none")).join("")+'</div></div>';
  const none=v.pending&&v.progress&&v.progress.placed===0?'아직 정하지 않음':'없음';
- for(const p of v.places) h+='<div class="row"><span class="k">'+e(p.label)+'</span><div>'+(p.values.length?p.values.map(val).join(""):'<span class="sub">'+none+'</span>')+'</div></div>';
- if(v.undecided&&v.undecided.length) h+='<div class="row"><span class="k">자리 미정</span><div>'+v.undecided.map(val).join("")+'</div></div>';
- if(v.unlisted.length) h+='<div class="row"><span class="k">명세에 없는 값</span><div>'+v.unlisted.map(val).join("")+'</div></div>';
+ h+='<div class="board">';
+ for(const p of v.places) h+='<div class="col" data-col="'+p.id+'"><h3>'+e(p.label)+'</h3><p>'+HINT[p.id]+'</p><div class="chips">'+(p.values.length?p.values.map(x=>chip(x,p.id)).join(""):'<span class="empty">'+none+'</span>')+'</div></div>';
+ h+='</div>';
+ if(v.unlisted.length) h+='<div class="tray"><h3>약속에 없는데 코드에 새로 생긴 값 '+v.unlisted.length+'개</h3><div class="chips">'+v.unlisted.map(x=>chip(x,"code")).join("")+'</div></div>';
+ const assumed=all.filter(x=>x.assumed).length;
+ if(assumed) h+='<p class="sub">추천으로 정한 값 '+assumed+'개. 직접 정하지 않은 자리이므로 값을 눌러 이유를 보고, 다르면 바꾸기</p>';
  if(v.quiet.length) h+='<p class="sub">비밀을 쓰지 않는 단계: '+v.quiet.map(e).join(", ")+' (실행에서 숨긴 입력 없음)</p>';
- if(v.pending){h+='</section><section><p class="head">아직 실행 전</p><p class="sub">위 약속은 명세에 적은 말이고 엔진이 아직 확인하지 않음. 계약을 컴파일하고 /proof:attack을 돌리면 결과 칸이 채워짐</p></section>';const b=document.getElementById("body");b.innerHTML=h;return}
- h+='</section><section><div class="sh"><h2>약속과 다른 곳</h2></div>';
- if(v.noSpec) h+='<p class="head"><span class="n">명세 없이 판정</span></p><p class="sub">'+e(v.noSpec)+'</p>';
- h+=v.diffs.length?'<p class="head"><span class="n">'+v.diffs.length+'건</span></p>'+v.diffs.map(item).join(""):'<p class="head">시험 범위에서 약속과 다른 값 없음</p>';
- if(v.checks.length) h+='<p class="head">명세가 허용한 공개 '+v.checks.length+'건, 명세 문장과 실제 기록을 맞춰 볼 것</p>'+v.checks.map(item).join("");
- h+='</section><section><div class="sh"><h2>시험 안 한 범위</h2></div>';
- h+='<p>미시험 '+c.untestable+'건 · 복원 시도 없음 '+c.assumed+'건 · 엔진 미확인 명세 항목 '+c.unchecked+'건</p><p class="sub">확인 범위는 공격 목록(A1 노출, A2 복원, A5 경로, T2 나눠 읽기, T4 남의 경로) 안의 실행 '+c.runs+'회. 다른 값 없음은 안전 증명 아님</p>';
- if(v.check&&(v.check.typed||v.check.asked)) h+='<p class="sub">기획 점검(문장 유형 '+v.check.typed+'개, 수명 주기)은 실행으로 확인하지 않음'+(v.check.open?' · 미결정 '+v.check.open+'건':'')+(v.check.unhandled?' · 미처리 '+v.check.unhandled+'건':'')+'</p>';
- h+=v.untested.map(item).join("")+'</section>';
+ h+='</section>';
+ if(v.pending){h+='<section><p class="head">아직 실행 전</p><p class="sub">위 약속은 명세에 적은 말이고 엔진이 아직 확인하지 않음. 계약이 컴파일되면 값마다 실행 결과가 찍히고, 약속과 다르면 그 값이 빨갛게 바뀜</p>'}
+ else{
+  h+='<section><div class="sh"><h2>약속과 다른 곳</h2></div>';
+  if(v.noSpec) h+='<p class="head"><span class="n">명세 없이 판정</span></p><p class="sub">'+e(v.noSpec)+'</p>';
+  h+=v.diffs.length?'<p class="head"><span class="n">'+v.diffs.length+'건</span></p>'+v.diffs.map(item).join(""):'<p class="head">시험 범위에서 약속과 다른 값 없음</p>';
+  if(v.clues.length) h+='<p class="head">연결 단서 '+v.clues.length+'건</p><p class="sub">실패가 아님. 이어지면 안 된다고 한 동작에 같은 값이면 같은 기록이 남는 곳. 연결 여부를 실행으로 확인한 것은 아님</p>'+v.clues.map(item).join("");
+  if(v.checks.length) h+='<p class="head">명세가 허용한 공개 '+v.checks.length+'건, 명세 문장과 실제 기록을 맞춰 볼 것</p>'+v.checks.map(item).join("");
+  h+='</section><section><div class="sh"><h2>시험 안 한 범위</h2></div>';
+  h+='<p>미시험 '+c.untestable+'건 · 복원 시도 없음 '+c.assumed+'건 · 엔진 미확인 명세 항목 '+c.unchecked+'건</p><p class="sub">확인 범위는 공격 목록(A1 노출, A2 복원, A5 경로, T2 나눠 읽기, T4 남의 경로) 안의 실행 '+c.runs+'회. 다른 값 없음은 안전 증명 아님</p>';
+  if(ck.typed||ck.asked) h+='<p class="sub">기획 점검(문장 유형 '+ck.typed+'개, 수명 주기)은 실행으로 확인하지 않음'+(ck.open?' · 미결정 '+ck.open+'건':'')+(ck.unhandled?' · 미처리 '+ck.unhandled+'건':'')+'</p>';
+  h+=v.untested.map(item).join("");
+ }
+ if(v.notes&&v.notes.length){
+  if(v.pending) h+='</section><section><div class="sh"><h2>함께 적어 둔 약속</h2></div><p class="sub">실행으로 확인하지 않는 항목</p>';
+  h+=v.notes.map(g=>'<details class="fold"><summary>'+e(g.title)+' '+g.items.length+'개 <span class="sub">· 실행으로 확인하지 않음</span></summary><ul>'+g.items.map(t=>'<li>'+e(t)+'</li>').join("")+'</ul></details>').join("");
+ }
+ h+='</section>';
  const b=document.getElementById("body");b.innerHTML=h;
  b.querySelectorAll(".it>button").forEach(x=>x.onclick=()=>{const it=x.parentElement,o=!it.hasAttribute("open");it.toggleAttribute("open",o);x.setAttribute("aria-expanded",o)});
  b.querySelectorAll(".seg button").forEach(x=>x.onclick=()=>{const n=+x.dataset.v;if(n===cur)return;b.classList.add("out");setTimeout(()=>{cur=n;draw();b.classList.remove("out")},150)});
+ b.querySelectorAll(".copy").forEach(x=>x.onclick=()=>{const t=x.dataset.copy;const done=()=>{x.textContent="복사됨. Claude 대화에 붙여 넣기"};if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done,()=>{});else{const a=document.createElement("textarea");a.value=t;document.body.append(a);a.select();try{document.execCommand("copy");done()}catch{}a.remove()}});
 }
 draw();
+try{const k=JSON.parse(sessionStorage.getItem("pk")||"null");sessionStorage.removeItem("pk");if(k){if(V[k.cur]&&k.cur!==cur){cur=k.cur;draw()}scrollTo(0,k.y);if(k.pos)replay(k)}}catch{}
 ${liveJs}
 addEventListener("hashchange",()=>{const t=document.getElementById(decodeURIComponent(location.hash.slice(1)));if(t&&!t.hasAttribute("open"))t.querySelector("button").click()});
 </script>
