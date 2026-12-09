@@ -19,6 +19,11 @@ export default defineConfig({
 	test: {
 		testTimeout: 60_000,
 		hookTimeout: 120_000,
+		// On CI, run one test file at a time. The attack and bench files are CPU-bound; run
+		// side by side on a small runner they slow each other until one synchronous stretch
+		// passes 60 s, and vitest then fails the run with 'Timeout calling "onTaskUpdate"' even
+		// though every test passed. One at a time takes about as long in total.
+		fileParallelism: !process.env.CI,
 		// Files written by export.test.ts are run by that test in a vitest of their own.
 		exclude: [...configDefaults.exclude, "**/.proofkit-cache/**"],
 	},
