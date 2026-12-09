@@ -84,15 +84,16 @@ Give each sentence of the plan one type and show the user the last two columns i
 
 A sentence that fits no type is asked about, not forced into one. A sentence of type `total`, `compare`, `real-world` or `cancel` never passes silently: name what it needs before the user agrees to the plan.
 
-### D2. Five lifecycle questions
+### D2. Lifecycle questions
 
-First-time builders plan the day everything works. Ask these, each with an example from their app; an answer of "nothing" is recorded too. If the user does not know, carry on with the recommended answer marked "(assumed — please confirm)". Save the answers in `story.lifecycle`.
+First-time builders plan the day everything works. `leaves`, `loses` and `reissue` are asked, one per reply, each with an example from their app, and each answer says what happens to the hidden value (the secret or nonce the user keeps): does the old one still pass, can the user prove again, who can tell the old and the new entry belong to one person. `ends`, `changes` and `rush` are set by recommendation and marked "(assumed)" unless the plan makes them a real choice. An answer of "nothing" is recorded too. If the user does not know, carry on with the recommended answer marked "(assumed — please confirm)". Save the answers in `story.lifecycle`.
 
 | Key | Question | Why it matters for the design |
 | --- | --- | --- |
 | `ends` | When is this over (a deadline, the end of a season), and who says what time it is? | a `time` sentence and its source |
 | `leaves` | What happens when someone leaves or loses the right? | "People who leave" |
-| `loses` | Must a user who loses or changes their device be able to go on? | D3 recovery; reissue needs a way to void the old entry |
+| `loses` | Must a user who loses or changes their device be able to go on? What becomes of the secret that was on it? | D3 recovery |
+| `reissue` | If a new entry is issued, is the old one voided, and who learns that both belong to the same person? | a way to void the old entry; reissue by a party that knows the person conflicts with "nobody knows who holds it" |
 | `changes` | What may change later: the operator's key, a rule, a threshold? | "Plan for change at deployment" |
 | `rush` | Which action do many people take at the same moment? | Part B, 13 |
 
@@ -106,6 +107,12 @@ In step 3, when `circuit-design.md` is written, fill `## Kept by the user` from 
 | bid nonce | bid | reveal | cannot open the bid | none: the bid is void |
 
 `recovery` uses the answer to `loses`. An empty cell is a design gap. Tell the user this table is the list of things their app must store on the device and back up; the proof cannot be made again without them.
+
+### D5. Who gains from the hiding
+
+Ask once, after the lifecycle questions: which side must adopt this (deploy it, pay for it, change its process), and what does each side gain from the value being hidden? Save it as `story.benefit`: `adopter` (one of `story.actors`), `gains` (one line per actor, `"nothing"` when that side gains nothing). If the adopter gains nothing the hiding helps one side only; say so, and offer the usual ways out: find what the adopter gains (less data to guard, a rule it must meet, users it would otherwise lose), let the adopter see one more fact, or keep it as it is on purpose (write the user's reason in `benefit.accepted`). The map marks it open until the adopter gains something or `accepted` is written.
+
+Two promises that cannot both hold go to `story.conflicts[]` as `between` (the two promises in the user's words); when the user picks, write the choice in `chosen`. Common pairs: reissue after loss against "nobody knows who holds it"; a public total against one hidden choice per transaction; "the operator cannot see it" against "the operator checks it".
 
 ### D4. How to report it
 
