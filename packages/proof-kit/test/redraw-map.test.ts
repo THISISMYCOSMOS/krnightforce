@@ -13,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,21 +34,33 @@ const spec = JSON.parse(
 	),
 ) as { story: unknown; hidden: unknown[] };
 
-function run(input: unknown): string {
-	return execFileSync(process.execPath, [hook], { input: JSON.stringify(input), encoding: "utf8" });
+// Async on purpose: a blocking spawn starves the vitest worker's RPC on a busy CI runner.
+function run(input: unknown): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const child = spawn(process.execPath, [hook], { stdio: ["pipe", "pipe", "inherit"] });
+		let out = "";
+		child.stdout.on("data", (d) => {
+			out += d;
+		});
+		child.on("error", reject);
+		child.on("close", (code) =>
+			code === 0 ? resolve(out) : reject(new Error(`redraw-map exited ${code}`)),
+		);
+		child.stdin.end(JSON.stringify(input));
+	});
 }
 const said = (out: string) =>
 	(JSON.parse(out) as { hookSpecificOutput: { hookEventName: string; additionalContext: string } })
 		.hookSpecificOutput;
 
 describe("redraw-map hook", () => {
-	it("draws the map on the first save and redraws it on every later one", () => {
+	it("draws the map on the first save and redraws it on every later one", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "redraw-"));
 		const file = join(dir, "privacy-spec.json");
 		const map = join(dir, "privacy-map.html");
 
 		writeFileSync(file, JSON.stringify({ story: spec.story }));
-		const first = said(run({ cwd: dir, tool_name: "Write", tool_input: { file_path: file } }));
+		const first = said(await run({ cwd: dir, tool_name: "Write", tool_input: { file_path: file } }));
 		expect(first.hookEventName).toBe("PostToolUse");
 		expect(first.additionalContext).toContain("was drawn at");
 		expect(first.additionalContext).toContain("open this file");
@@ -60,7 +72,7 @@ describe("redraw-map hook", () => {
 		writeFileSync(file, JSON.stringify(spec));
 		// A relative path is resolved against the hook's cwd field.
 		const second = said(
-			run({ cwd: dir, tool_name: "Edit", tool_input: { file_path: "privacy-spec.json" } }),
+			await run({ cwd: dir, tool_name: "Edit", tool_input: { file_path: "privacy-spec.json" } }),
 		);
 		expect(second.additionalContext).toContain("was redrawn");
 		expect(second.additionalContext).toContain("4 value(s) with a place");
@@ -69,31 +81,31 @@ describe("redraw-map hook", () => {
 		expect(readFileSync(`${map}.live.js`, "utf8")).not.toBe(stamp);
 	});
 
-	it("stays silent for every other file", () => {
+	it("stays silent for every other file", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "redraw-"));
 		writeFileSync(join(dir, "pass.compact"), "");
 		writeFileSync(join(dir, "notes.json"), "{}");
 		for (const f of ["pass.compact", "notes.json", "missing/privacy-spec.json"])
-			expect(run({ cwd: dir, tool_input: { file_path: join(dir, f) } })).toBe("");
-		expect(run({ cwd: dir, tool_input: {} })).toBe("");
-		expect(run("not an object")).toBe("");
+			expect(await run({ cwd: dir, tool_input: { file_path: join(dir, f) } })).toBe("");
+		expect(await run({ cwd: dir, tool_input: {} })).toBe("");
+		expect(await run("not an object")).toBe("");
 		expect(existsSync(join(dir, "privacy-map.html"))).toBe(false);
 	});
 
-	it("says so, without failing, when the spec is not valid JSON", () => {
+	it("says so, without failing, when the spec is not valid JSON", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "redraw-"));
 		const file = join(dir, "privacy-spec.json");
 		writeFileSync(file, "{ not json");
-		const r = said(run({ cwd: dir, tool_input: { file_path: file } }));
+		const r = said(await run({ cwd: dir, tool_input: { file_path: file } }));
 		expect(r.additionalContext).toContain("not valid JSON");
 		expect(existsSync(join(dir, "privacy-map.html"))).toBe(false);
 	});
 
-	it("gives a second spec in one folder its own map", () => {
+	it("gives a second spec in one folder its own map", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "redraw-"));
 		const file = join(dir, "pass.privacy-spec.json");
 		writeFileSync(file, JSON.stringify(spec));
-		run({ cwd: dir, tool_input: { file_path: file } });
+		await run({ cwd: dir, tool_input: { file_path: file } });
 		expect(existsSync(join(dir, "pass.privacy-map.html"))).toBe(true);
 	});
 });

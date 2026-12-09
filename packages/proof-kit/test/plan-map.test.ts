@@ -13,7 +13,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -282,24 +283,24 @@ describe("plan map", () => {
 		expect(v.unlisted.map((x) => x.input)).toEqual(["witness:extra"]);
 	});
 
-	it("reloads an open page only with --live, and only when what it shows changed", () => {
+	it("reloads an open page only with --live, and only when what it shows changed", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "plan-map-live-"));
 		const specPath = join(dir, "privacy-spec.json");
 		const out = join(dir, "privacy-map.html");
 		const script = fileURLToPath(
 			new URL("../../../plugins/proof-kit/scripts/plan-map.mjs", import.meta.url),
 		);
-		const draw = (s: Spec) => {
+		const draw = async (s: Spec) => {
 			writeFileSync(specPath, JSON.stringify(s));
-			execFileSync(process.execPath, [script, "--spec", specPath, "--out", out, "--live"]);
+			await promisify(execFile)(process.execPath, [script, "--spec", specPath, "--out", out, "--live"]);
 			return readFileSync(`${out}.live.js`, "utf8");
 		};
-		const first = draw({ story: spec.story });
+		const first = await draw({ story: spec.story });
 		expect(readFileSync(out, "utf8")).toContain("privacy-map.html.live.js");
-		expect(draw({ story: spec.story })).toBe(first);
-		expect(draw(spec)).not.toBe(first);
+		expect(await draw({ story: spec.story })).toBe(first);
+		expect(await draw(spec)).not.toBe(first);
 		// Without --live the page stays one file that loads nothing.
-		execFileSync(process.execPath, [script, "--spec", specPath, "--out", join(dir, "plain.html")]);
+		await promisify(execFile)(process.execPath, [script, "--spec", specPath, "--out", join(dir, "plain.html")]);
 		expect(existsSync(join(dir, "plain.html.live.js"))).toBe(false);
 		expect(readFileSync(join(dir, "plain.html"), "utf8")).not.toContain("__pkLive");
 	});
