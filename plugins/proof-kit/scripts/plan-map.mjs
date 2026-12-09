@@ -139,10 +139,20 @@ function labelOf(spec, input) {
 	return spec?.story?.labels?.[input] ?? input.replace(/^(witness|arg):/, "");
 }
 
+/**
+ * The step's name: the part of a plan sentence before its first condition. A comma inside
+ * a number ("1회 2,000원 적립") is part of the name, not a break.
+ */
+export function stepName(does) {
+	return String(does ?? "")
+		.split(/,(?!\d)/)[0]
+		.trim();
+}
+
 /** The step's name in the user's words: the part of `does` before its conditions. */
 function stepOf(spec, circuit) {
 	const does = spec?.story?.steps?.find((s) => s.circuit === circuit)?.does;
-	return does ? does.split(",")[0].trim() : circuit;
+	return does ? stepName(does) : circuit;
 }
 
 /**
@@ -404,9 +414,7 @@ export function planExtras(spec, report = null) {
 					if (id && known.has(id)) uses.add(id);
 				}
 		return {
-			name: String(st.does ?? "")
-				.split(",")[0]
-				.trim(),
+			name: stepName(String(st.does ?? "")),
 			actor: st.actor ?? "",
 			does: st.does ?? "",
 			uses: [...uses],
@@ -474,7 +482,7 @@ export function planExtras(spec, report = null) {
 /** The plan extras as page fragments. Kept apart from render() so the page layout can move them. */
 export function planExtrasHtml(spec, x) {
 	const flow = x.flow.length
-		? `<nav class="flow" aria-label="흐름">${x.flow.map((f, i) => `<button type="button" data-step="${i}" data-uses="${esc(JSON.stringify(f.uses))}" aria-pressed="false">${esc(f.name)}</button>`).join('<span aria-hidden="true">›</span>')}</nav><p class="flowinfo sub" id="flowinfo" data-steps="${esc(JSON.stringify(x.flow.map((f) => ({ a: f.actor, d: f.does, l: f.labels, s: f.seen }))))}"></p>`
+		? `<nav class="flow" aria-label="흐름">${x.flow.map((f, i) => `<button type="button" data-step="${i}" data-uses="${esc(JSON.stringify(f.uses))}" aria-pressed="false"><span class="who">${esc(f.actor || "누가?")}</span><span class="what">${esc(f.name)}</span><span class="n">${f.uses.length ? `값 ${f.uses.length}개` : "값 없음"}</span></button>`).join("")}</nav><p class="flowinfo sub" id="flowinfo" data-steps="${esc(JSON.stringify(x.flow.map((f) => ({ a: f.actor, d: f.does, l: f.labels, s: f.seen }))))}"></p>`
 		: "";
 	const cell = (a) => (a.length ? a.map(esc).join(", ") : "없음");
 	const knows = x.knows.rows.length
@@ -643,7 +651,7 @@ export function render(spec, views, live = null) {
 			.filter((x) => x.c.open)
 			.map(
 				(x) =>
-					`<li><b>${esc(x.s.does.split(",")[0].trim())}</b> · ${esc(x.c.type)} 문장은 회로 하나로 안 됨. 필요: ${esc(x.c.needs)}</li>`,
+					`<li><b>${esc(stepName(x.s.does))}</b> · ${esc(x.c.type)} 문장은 회로 하나로 안 됨. 필요: ${esc(x.c.needs)}</li>`,
 			),
 		...(check.asked
 			? check.lifecycle
@@ -790,11 +798,16 @@ h2{font-size:14px;font-weight:600;margin:0}
 .first{margin:20px 0 0;padding:2px 0 2px 14px;border-left:2px solid var(--ink)}
 .first ul{margin:4px 0 0;padding:0;list-style:none}
 .first b{font-weight:600}
-.flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:14px 0 0;color:var(--faint);font-size:13px}
-.flow::before{content:"흐름";color:var(--sub);margin-right:6px}
-.flow button{padding:2px 10px;border:1px solid var(--line);border-radius:999px;color:var(--ink)}
-.flow button:hover{border-color:var(--sub)}
-.flow button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+.flow{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);margin:20px 0 0;border-top:1px solid var(--line);position:relative}
+.flow button{display:grid;gap:1px;padding:10px 16px 10px 0;position:relative;border-top:2px solid transparent;margin-top:-1px}
+.flow button+button{padding-left:16px;border-left:0}
+.flow button+button::before{content:"›";position:absolute;left:0;top:28px;color:var(--faint)}
+.flow .who{font-size:12px;color:var(--sub)}
+.flow .what{font-size:14px;font-weight:500;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flow .n{font-size:12px;color:var(--faint)}
+.flow button:hover .what{text-decoration:underline;text-underline-offset:3px}
+.flow button[aria-pressed=true]{border-top-color:var(--acc)}
+.flow button[aria-pressed=true] .what{color:var(--acc)}
 .flowinfo{min-height:20px;margin:4px 0 0;font-size:13px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .flowinfo b{color:var(--ink);font-weight:600}
 .map.pick .row:not(.hl) .v,.map.pick .row:not(.hl) .gets{opacity:.25;transition:opacity .2s}
@@ -840,15 +853,15 @@ section{margin-top:36px}
 @keyframes rise{from{opacity:0;transform:translateY(4px)}}
 #body{transition:opacity .15s}
 #body.out{opacity:0}
-@media (max-width:720px){.row>.l,.row>.r,.mh>.l,.mh>.r{padding-left:12px;padding-right:12px}.mh .c{font-size:22px}.opts{grid-template-columns:1fr}}
+@media (max-width:720px){.flow{grid-auto-flow:row;grid-template-columns:1fr 1fr}.row>.l,.row>.r,.mh>.l,.mh>.r{padding-left:12px;padding-right:12px}.mh .c{font-size:22px}.opts{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <main>
 <div class="top"><h1 id="name"></h1><ol class="phase" id="phase"></ol></div>
 <p class="status" id="status"></p>
-<p class="news" id="news"></p>
 ${xh.flow}
+<p class="news" id="news"></p>
 <div id="body"></div>
 ${firstBox}
 ${xh.clashes}

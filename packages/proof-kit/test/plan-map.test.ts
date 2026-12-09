@@ -96,6 +96,28 @@ const place = (v: View, id: string) =>
 	(v.places.find((p) => p.id === id)?.values ?? []).map((x) => x.label);
 
 describe("plan map", () => {
+	it("keeps a comma inside a number in the step name, and shows who acts at each step", () => {
+		expect(planMap.stepName("1회 2,000원 적립, 회원만")).toBe("1회 2,000원 적립");
+		expect(planMap.stepName("티켓 발급,주최자만")).toBe("티켓 발급");
+		const s = {
+			contract: "points.compact",
+			hidden: [{ input: "witness:card" }],
+			story: {
+				labels: { "witness:card": "카드 번호" },
+				steps: [
+					{ actor: "손님", does: "1회 2,000원 적립, 회원만", circuit: "earn" },
+					{ actor: "가게", does: "포인트 사용, 잔액 안에서", circuit: "spend" },
+				],
+			},
+		};
+		const x = planMap.planExtras(s);
+		expect(x.flow.map((f) => f.name)).toEqual(["1회 2,000원 적립", "포인트 사용"]);
+		const html = planMap.render(s, [planMap.view(s, null, "A")]);
+		expect(html).toContain("1회 2,000원 적립");
+		expect(html).not.toMatch(/>1회 2</);
+		expect(html).toMatch(/class="who">손님</);
+		expect(html).toMatch(/class="who">가게</);
+	});
 	it("puts every spec value in the promised place", () => {
 		const p = planMap.promises(spec);
 		const where = Object.fromEntries(p.map((x) => [x.input, [...x.places].join(",")]));
