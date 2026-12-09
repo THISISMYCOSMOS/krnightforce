@@ -403,6 +403,7 @@ export function planExtras(spec, report = null) {
 					if (id && known.has(id)) uses.add(id);
 				}
 		return {
+			off: !st.circuit,
 			name: String(st.does ?? "")
 				.split(",")[0]
 				.trim(),
@@ -473,7 +474,7 @@ export function planExtras(spec, report = null) {
 /** The plan extras as page fragments. Kept apart from render() so the page layout can move them. */
 export function planExtrasHtml(spec, x) {
 	const flow = x.flow.length
-		? `<nav class="flow" aria-label="흐름">${x.flow.map((f, i) => `<button type="button" data-step="${i}" data-uses="${esc(JSON.stringify(f.uses))}" aria-pressed="false">${esc(f.name)}</button>`).join('<span aria-hidden="true">›</span>')}</nav><p class="flowinfo sub" id="flowinfo" data-steps="${esc(JSON.stringify(x.flow.map((f) => ({ a: f.actor, d: f.does, l: f.labels, s: f.seen }))))}">단계를 누르면 그때 움직이는 값이 아래에서 강조됨</p>`
+		? `<nav class="flow" aria-label="흐름">${x.flow.map((f, i) => `<button type="button" data-step="${i}" data-uses="${esc(JSON.stringify(f.uses))}" aria-pressed="false">${esc(f.name)}${f.off ? ' <span class="sub">체인 밖</span>' : ""}</button>`).join('<span aria-hidden="true">›</span>')}</nav><p class="flowinfo sub" id="flowinfo" data-steps="${esc(JSON.stringify(x.flow.map((f) => ({ a: f.actor, d: f.does, l: f.labels, s: f.seen }))))}">단계를 누르면 그때 움직이는 값이 아래에서 강조됨</p>`
 		: "";
 	const cell = (a) => (a.length ? a.map(esc).join(", ") : "없음");
 	const knows = x.knows.rows.length
@@ -610,7 +611,9 @@ export function render(spec, views, live = null) {
 	// kept for a run that differs from the promise.
 	const stepLine = (s, i) => {
 		const c = check.steps[i];
-		const type = c.type ? ` <span class="ty">${esc(c.type)}</span>` : "";
+		// A step with no circuit is something a person does outside the contract.
+		const off = s.circuit ? "" : ' <span class="ty">체인 밖</span>';
+		const type = `${c.type ? ` <span class="ty">${esc(c.type)}</span>` : ""}${off}`;
 		const more = c.open
 			? `<br><span class="open">미결정</span> <span class="need">필요: ${esc(c.needs)}</span>`
 			: c.chosen

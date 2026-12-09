@@ -322,6 +322,13 @@ describe("plan map", () => {
 		const html2 = planMap.render(done, [planMap.view(done, null, "A")]);
 		expect(html2).toContain("정한 충돌");
 		expect(html2).not.toContain("표 확인 전");
+		// A step a person takes outside the contract has no circuit and says so.
+		const people: Spec = structuredClone(s2);
+		people.story.steps.splice(1, 0, { actor: "운영자", does: "신청 심사, 서류 확인", seen: "신청 서류" });
+		const withPeople = planMap.render(people, [planMap.view(people, null, "A")]);
+		expect(planMap.planExtras(people).flow[1]).toMatchObject({ name: "신청 심사", uses: [] });
+		expect(withPeople).toContain('신청 심사 <span class="sub">체인 밖</span>');
+		expect(html).not.toContain(">체인 밖<");
 		// A spec without any of these fields draws no empty boxes.
 		const plain = planMap.render(spec, [planMap.view(spec, null, "A")]);
 		for (const t of ["누가 무엇을 아나", "이 설계의 한계", "추천으로 정한 것", 'class="clash']) {
