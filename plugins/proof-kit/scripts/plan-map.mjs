@@ -604,6 +604,10 @@ section{margin-top:36px}
 .it[open] .idet{display:block;animation:rise .2s ease-out}
 .idet dl{display:grid;grid-template-columns:72px 1fr;gap:4px 12px;margin:0}
 .idet dt{color:var(--sub)}.idet dd{margin:0}
+.more{font-size:12px;color:var(--sub)}
+.more>summary{cursor:pointer;color:var(--sub)}
+.more dl{display:grid;grid-template-columns:72px 1fr;gap:4px 12px;margin:6px 0 0}
+.more dd{margin:0}
 .fold{border-bottom:1px solid var(--line)}
 .fold>summary{cursor:pointer;padding:12px 0}
 .fold ul{margin:0 0 12px;padding-left:18px;color:var(--sub)}
@@ -630,7 +634,21 @@ const PLACE={none:"자리 미정",device:"숨김",fact:"조건만 증명",public
 // What the chain learned, in the user's words, per kind of difference.
 const LEAK={"fail-exposed":"원래 값이 체인에 그대로 남음","fail-recoverable":"체인 기록만으로 원래 값 복원","fail-recoverable-direct":"체인 기록만으로 원래 값 복원","fail-partial":"체인 기록으로 값 일부 복원","fail-partial-hash":"체인 기록으로 값 일부 복원","fail-path":"고른 칸으로 값이 드러남","fail-split-read":"나눠 읽은 값이 서로 묶이지 않음","fail-foreign-path":"남의 경로로도 통과"};
 let cur=0;
-function item(x){return '<div class="it"'+(x.id?' id="d-'+e(x.id)+'"':'')+'><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.step&&x.step!==x.name?' <span class="sub">· '+e(x.step)+'</span>':'')+'<br>'+e(x.meaning)+'</span><span class="chev">›</span></button><div class="idet"><dl>'+(x.next?'<dt>다음 행동</dt><dd>'+e(x.next)+'</dd>':'')+'<dt>엔진 근거</dt><dd class="m">'+e(x.evidence)+'</dd></dl></div></div>'}
+// What a difference means and what to do, in the user's words. The engine's own sentence
+// stays under 자세히; a kind not in this table shows only the engine's sentence there.
+const PLAIN={
+ "fail-exposed":["{v} 평문이 체인 기록에 그대로 남음","{v} 값을 커밋으로 가리고 평문은 사용자 기기에만 보관"],
+ "fail-recoverable":["{v} 값이 해시 뒤에 있지만 엔트로피가 낮아 후보 대입으로 복원됨","값마다 새 난수(솔트)를 섞어 커밋하고, 난수는 사용자 기기에만 보관"],
+ "fail-recoverable-direct":["{v} 값이 체인 기록에서 바로 계산됨","{v} 값을 새 난수(솔트)와 함께 커밋하고, 계산에 쓰는 기록은 체인에 남기지 않음"],
+ "fail-partial":["{v} 값 일부가 체인 기록으로 좁혀짐","값 전체를 새 난수와 함께 커밋. 일부만 가리는 마스킹은 쓰지 않음"],
+ "fail-partial-hash":["{v} 값 일부가 해시 대입으로 좁혀짐","값 전체를 새 난수와 함께 커밋. 일부만 가리는 마스킹은 쓰지 않음"],
+ "fail-path":["{v} 값에 따라 고르는 칸(갈래)이 체인에 드러나 값이 추정됨","값과 무관한 고정 칸에 기록하거나 칸 이름을 커밋으로 가림"],
+ "fail-split-read":["{v} 값을 나눠 읽어, 검사한 값과 기록한 값이 달라도 통과함","비밀 값은 한 번만 읽고 그 값으로 검사와 기록을 모두 처리"],
+ "fail-foreign-path":["남의 {v} 경로로도 증명이 통과함","경로의 리프를 내 비밀로 다시 계산해 묶음 루트와 대조"]};
+function plain(x,label){const t=PLAIN[x.row];return t?{real:t[0].split("{v}").join(label||x.name),next:t[1].split("{v}").join(label||x.name)}:null}
+function more(x){return '<details class="more"><summary>자세히</summary><dl><dt>엔진 설명</dt><dd>'+e(x.meaning)+'</dd>'+(x.next?'<dt>엔진 조치</dt><dd>'+e(x.next)+'</dd>':'')+'<dt>엔진 근거</dt><dd class="m">'+e(x.evidence)+'</dd></dl></details>'}
+function item(x){const p=x.row&&x.row.startsWith("fail-")?plain(x):null;if(p||(x.row&&x.row.startsWith("fail-")))return '<div class="it" id="d-'+e(x.id)+'"><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.step&&x.step!==x.name?' <span class="sub">· '+e(x.step)+'</span>':'')+'<br>'+e(p?p.real:LEAK[x.row]||"약속과 다르게 드러남")+'</span><span class="chev">›</span></button><div class="idet"><dl>'+(p?'<dt>다음 행동</dt><dd>'+e(p.next)+'</dd>':'')+'</dl>'+more(x)+'</div></div>';
+ return '<div class="it"'+(x.id?' id="d-'+e(x.id)+'"':'')+'><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.step&&x.step!==x.name?' <span class="sub">· '+e(x.step)+'</span>':'')+'<br>'+e(x.meaning)+'</span><span class="chev">›</span></button><div class="idet"><dl>'+(x.next?'<dt>다음 행동</dt><dd>'+e(x.next)+'</dd>':'')+'<dt>엔진 근거</dt><dd class="m">'+e(x.evidence)+'</dd></dl></div></div>'}
 function stampText(t){return String(t).replace(/^가린 값만 체인에/,"가린 값만")}
 function row(x,place,v){
  const st=x.result.st,diff=st==="diff";
@@ -649,8 +667,8 @@ function row(x,place,v){
  const mid=place==="none"||place==="code"?name:'';
  const ask='「'+x.label+'」 자리를 바꾸고 싶어. 가능한 선택지와 각각 무엇이 달라지는지 알려 줘.';
  const fix='「'+x.label+'」 값이 약속과 달리 체인 기록으로 드러남. 약속대로 숨기도록 고쳐 줘.';
- const dd=diff?(v.diffs.find(d=>d.id===(x.result.id||x.input))||{}):null;
- const det=diff?'<dl class="det">'+(x.why?'<dt>약속</dt><dd>'+e(x.why)+'</dd>':'')+'<dt>실제</dt><dd>'+e(dd.meaning)+'</dd>'+(dd.next?'<dt>다음 행동</dt><dd>'+e(dd.next)+'</dd>':'')+'<dt>고치려면</dt><dd><button class="copy" data-copy="'+e(fix)+'">'+e(fix)+' (복사)</button></dd></dl>':'<div class="det">'+(x.why?'<span>'+(x.assumed?'추천 이유: ':'이유: ')+e(x.why)+'</span>':'')+(st!=="none"&&!v.pending?'<span>실행 결과: '+e(x.result.text)+'</span>':'')+'<code>'+e(x.input)+'</code>'+(place!=="code"?'<span>바꾸려면 Claude에게 이렇게 말하기</span><button class="copy" data-copy="'+e(ask)+'">'+e(ask)+' (복사)</button>':'')+'</div>';
+ const dd=diff?(v.diffs.find(d=>d.id===(x.result.id||x.input))||{}):null;const pl=diff?plain(dd,x.label):null;
+ const det=diff?'<dl class="det">'+(x.why?'<dt>약속</dt><dd>'+e(x.why)+'</dd>':'')+'<dt>실제</dt><dd>'+e(pl?pl.real:LEAK[dd.row]||"약속과 다르게 드러남")+'</dd>'+(pl?'<dt>다음 행동</dt><dd>'+e(pl.next)+'</dd>':'')+'<dt>고치려면</dt><dd><button class="copy" data-copy="'+e(fix)+'">'+e(fix)+' (복사)</button></dd><dt></dt><dd>'+more(dd)+'</dd></dl>':'<div class="det">'+(x.why?'<span>'+(x.assumed?'추천 이유: ':'이유: ')+e(x.why)+'</span>':'')+(st!=="none"&&!v.pending?'<span>실행 결과: '+e(x.result.text)+'</span>':'')+'<code>'+e(x.input)+'</code>'+(place!=="code"?'<span>바꾸려면 Claude에게 이렇게 말하기</span><button class="copy" data-copy="'+e(ask)+'">'+e(ask)+' (복사)</button>':'')+'</div>';
  return '<div class="row '+place+(diff?' diff':'')+'" role="button" tabindex="0" aria-expanded="'+diff+'" data-id="'+e(x.input)+'" data-place="'+place+'" data-stamp="'+e(x.result.text)+'"><div class="l">'+L+'</div><div class="b">'+mid+'</div><div class="r">'+R+'</div></div>'+det;
 }
 function remember(){try{const pos={};document.querySelectorAll(".row[data-id]").forEach(c=>{const n=c.querySelector(".v"),r=n.getBoundingClientRect();pos[c.dataset.id]={x:r.left+scrollX,place:c.dataset.place,stamp:c.dataset.stamp}});sessionStorage.setItem("pk",JSON.stringify({cur,y:scrollY,pos}))}catch{}}
