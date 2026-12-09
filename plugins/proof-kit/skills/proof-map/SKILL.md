@@ -33,6 +33,8 @@ The map shows each hidden input, the circuits that use it, and what each circuit
 
 **The map draws itself while the plan is made.** A PostToolUse hook (`scripts/hooks/redraw-map.mjs`) redraws `privacy-map.html` beside any `privacy-spec.json` that is written, from the spec alone and with `--live`, so an open page reloads by itself. A draft spec is fine: with only a `story` the page shows the steps and lists the values named in `story.labels` under `자리 미정` (no place yet), with a progress line (steps, values with a place, values without). The Stop hook redraws the same page with the engine report after it attacks a changed contract. Run the command below yourself only for two versions side by side, a different output file, or a report the hooks did not make. After the spec changes, the page reads `실행 전` again until the next run: a result under an older spec is not shown as current.
 
+**The plan check is on the plan.** Above section 1 the page lists the plan sentences. Each carries its sentence type from `story.steps[].type` (본인 값의 사실, 집단 소속, 1회 제한, 합계, 비교, 시각, 현실 사실, 취소); a sentence of type 합계, 비교, 현실 사실 or 취소 reads `미결정` with what it needs until `steps[].needs` records the user's choice. Below them one line gives the five lifecycle answers (종료, 탈퇴, 분실, 변경, 동시 호출); `not handled` reads `미처리`. None of this is tested by a run, and section 3 says so. When you explain the map, read out every `미결정` and `미처리` before the places.
+
 Step names and value names come from `story` in the spec (`steps[].does`, `labels`). Explain it top to bottom: the promise, then each difference, then what was not tested. When there are no differences, still read out the untested line.
 
 ```bash

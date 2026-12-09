@@ -47,7 +47,7 @@ Most users have never written a Compact contract. They can say who should see wh
 
 The user should see the plan take shape, not read it at the end. A hook redraws the plan map (`privacy-map.html` beside the spec) every time `privacy-spec.json` is written, and an open page reloads by itself. So save the spec as a draft as soon as there is something agreed, and save it again at each agreement:
 
-1. **After step 1 is agreed**: write `privacy-spec.json` with `contract` (the planned file name) and `story` only. In `story.labels`, name every value the plan mentions, including the ones from the inventory you are about to propose. The map shows the steps and lists those values under `자리 미정` (no place yet).
+1. **After step 1 is agreed**: write `privacy-spec.json` with `contract` (the planned file name) and `story` only, including each step's `type`, the `lifecycle` answers and, for a sentence that needed a choice, the option the user picked as `needs` (`references/privacy-spec.md`). The map shows the type after each sentence, marks a sentence whose choice is still open `미결정` and a lifecycle answer nobody handled `미처리`, so save even when something is open and save again when it is settled. In `story.labels`, name every value the plan mentions, including the ones from the inventory you are about to propose. The map shows the steps and lists those values under `자리 미정` (no place yet).
 2. **After the step 2 gate**: add `hidden` and `mayReveal` for every item the user agreed to. If the user agrees item by item, save after each. Values move from `자리 미정` to their place.
 3. **After step 3**: complete the file (`range`, `fact` sentences, `unlinkable`, `vouchedBy`, `acceptedLeakage`).
 

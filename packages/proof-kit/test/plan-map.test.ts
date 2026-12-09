@@ -29,6 +29,7 @@ import { attack, loadCompiled, loadSpec } from "../src/index.js";
  */
 type Value = { input: string; label: string; result: { st: string; text: string } };
 type View = {
+	check?: { open: number; unhandled: number };
 	places: { id: string; values: Value[] }[];
 	progress?: { steps: number; placed: number; undecided: number };
 	undecided?: Value[];
@@ -48,6 +49,14 @@ const planMap = (await import(
 	view: (spec: Spec | null, report: unknown, title: string, source?: string) => View;
 	render: (spec: Spec | null, views: View[], live?: { stamp: string; src: string }) => string;
 	undecided: (spec: Spec) => string[];
+	planCheck: (spec: Spec) => {
+		steps: { type: string | null; needs: string | null; chosen: string | null; open: boolean }[];
+		typed: number;
+		open: number;
+		unhandled: number;
+		asked: boolean;
+		lifecycle: { label: string; state: string; text: string }[];
+	};
 	promises: (spec: Spec) => { input: string; places: Set<string> }[];
 	resultFor: (report: unknown, input: string) => unknown;
 };
@@ -137,6 +146,54 @@ describe("plan map", () => {
 		// The finished spec leaves nothing open.
 		expect(planMap.undecided(spec)).toEqual([]);
 		expect(planMap.render(draft, [v])).toContain("자리 미정");
+	});
+
+	it("puts the plan check on the plan: sentence types, open choices, lifecycle answers", () => {
+		const auction = {
+			story: {
+				actors: ["입찰자", "주최자"],
+				steps: [
+					{ actor: "입찰자", does: "봉인 입찰", circuit: "bid", type: "own-fact" },
+					{ actor: "주최자", does: "최고가 낙찰", circuit: "settle", type: "compare" },
+					{ actor: "주최자", does: "낙찰 취소", circuit: "cancel" },
+				],
+				lifecycle: {
+					ends: "마감 시각, 주최자 공개 값",
+					leaves: "not handled",
+					loses: "재입찰 없음 (assumed)",
+				},
+			},
+		};
+		const c = planMap.planCheck(auction);
+		expect(c.steps.map((x) => x.type)).toEqual(["본인 값의 사실", "비교", null]);
+		// A comparison of several people's hidden values is open until the user's choice is written.
+		expect(c.steps.map((x) => x.open)).toEqual([false, true, false]);
+		expect(c.open).toBe(1);
+		expect(c.lifecycle.map((x) => x.state)).toEqual([
+			"answered",
+			"unhandled",
+			"assumed",
+			"unasked",
+			"unasked",
+		]);
+		expect(c.unhandled).toBe(3);
+		const html = planMap.render(auction, [planMap.view(auction, null, "A")]);
+		expect(html).toContain("미결정");
+		expect(html).toContain("재입찰 없음 (가정)");
+		expect(html).toContain("미처리");
+
+		const settled = structuredClone(auction);
+		Object.assign(settled.story.steps[1], { needs: "커밋 뒤 공개, 공개하지 않으면 탈락" });
+		const c2 = planMap.planCheck(settled);
+		expect(c2.open).toBe(0);
+		expect(c2.steps[1].chosen).toBe("커밋 뒤 공개, 공개하지 않으면 탈락");
+		// A story without types or lifecycle (older specs) shows the plan as before.
+		const plain = planMap.planCheck(spec);
+		expect(plain.typed + plain.open + plain.unhandled).toBe(0);
+		expect(plain.asked).toBe(false);
+		// With a report the check stays on the page and is named as not tested by a run.
+		const report = { units: [], summary: { failures: 0, untestable: 0, runs: 0 } };
+		expect(planMap.view(auction, report, "A")).toMatchObject({ check: { open: 1, unhandled: 3 } });
 	});
 
 	it("reloads an open page only with --live, and only when what it shows changed", () => {

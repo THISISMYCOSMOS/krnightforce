@@ -165,6 +165,7 @@ export function view(spec, report, title, source = null) {
 	});
 	return {
 		title,
+		check: planCheck(spec),
 		contract: report.source ?? report.contract,
 		places: PLACES.map((pl) => ({
 			...pl,
@@ -217,6 +218,77 @@ export function view(spec, report, title, source = null) {
 	};
 }
 
+// The plan check of /proof:spec step 1 (design-tips.md, Part D): a type per plan sentence
+// with what that type needs, and the five lifecycle answers. None of it is tested by a run.
+const TYPES = {
+	"own-fact": { label: "본인 값의 사실", needs: "그 값을 보증할 쪽" },
+	membership: { label: "집단 소속", needs: "등록하는 쪽. 집단 크기가 곧 익명 범위" },
+	once: { label: "1회 제한", needs: "'1회'의 단위, 사용자가 보관할 비밀" },
+	total: { label: "합계", needs: "선택이 공개되거나, 집계자 한 명을 믿어야 함", open: true },
+	compare: {
+		label: "비교",
+		needs: "사람마다 두 번 호출하고 공개하지 않은 사람을 처리하거나, 모든 값을 보는 주최자",
+		open: true,
+	},
+	time: { label: "시각", needs: "시각의 출처. 기준 시각은 공개됨" },
+	"real-world": {
+		label: "현실 사실",
+		needs: "증명으로는 확인 못 함. 확인하고 보증할 쪽",
+		open: true,
+	},
+	cancel: { label: "취소", needs: "이미 발급한 것을 무효로 만드는 방법", open: true },
+};
+const LIFECYCLE = [
+	["ends", "종료"],
+	["leaves", "탈퇴"],
+	["loses", "분실"],
+	["changes", "변경"],
+	["rush", "동시 호출"],
+];
+
+/**
+ * The plan check as the page shows it. A sentence whose type cannot hold as one circuit
+ * (total, compare, real-world, cancel) is 미결정 until the spec records what the user chose
+ * (`steps[].needs`); a lifecycle answer of "not handled" is 미처리; a key with no answer was
+ * not asked yet. It reads the spec only and decides nothing about the contract.
+ */
+export function planCheck(spec) {
+	const story = spec?.story;
+	const steps = (story?.steps ?? []).map((st) => {
+		const t = TYPES[st.type];
+		const chosen = typeof st.needs === "string" && st.needs.trim() ? st.needs.trim() : null;
+		return {
+			type: t ? t.label : null,
+			needs: t ? t.needs : null,
+			chosen,
+			open: Boolean(t?.open) && !chosen,
+		};
+	});
+	const life = story?.lifecycle;
+	const lifecycle = LIFECYCLE.map(([key, label]) => {
+		const raw = typeof life?.[key] === "string" ? life[key].trim() : "";
+		if (!raw) return { label, state: "unasked", text: "아직 묻지 않음" };
+		if (/^not handled$/i.test(raw)) return { label, state: "unhandled", text: "미처리" };
+		const assumed = /\(assumed[^)]*\)/i.test(raw);
+		const text = raw.replace(/\s*\(assumed[^)]*\)/i, "");
+		return {
+			label,
+			state: assumed ? "assumed" : "answered",
+			text: assumed ? `${text} (가정)` : text,
+		};
+	});
+	return {
+		steps,
+		typed: steps.filter((x) => x.type).length,
+		open: steps.filter((x) => x.open).length,
+		lifecycle: steps.length ? lifecycle : [],
+		asked: Boolean(life),
+		unhandled: life
+			? lifecycle.filter((x) => x.state !== "answered" && x.state !== "assumed").length
+			: 0,
+	};
+}
+
 /**
  * Values the story names (story.labels) that have no place in the spec yet. While the plan
  * is being made these are the open decisions, so the page lists them instead of hiding them.
@@ -233,6 +305,7 @@ function pendingView(spec, title, source) {
 	return {
 		title,
 		pending: true,
+		check: planCheck(spec),
 		progress: {
 			steps: (spec?.story?.steps ?? []).length,
 			placed: spec2.length,
@@ -279,8 +352,27 @@ const esc = (s) =>
 /** The whole page. Data is embedded; the page needs no network. */
 export function render(spec, views, live = null) {
 	const steps = spec?.story?.steps ?? [];
+	const check = planCheck(spec);
+	// The plan check sits on the plan itself: the type after each sentence, and one more
+	// line only where something is still open or the user chose an option. No color: red is
+	// kept for a run that differs from the promise.
+	const stepLine = (s, i) => {
+		const c = check.steps[i];
+		const type = c.type ? ` <span class="ty">${esc(c.type)}</span>` : "";
+		const more = c.open
+			? `<br><span class="open">미결정</span> <span class="need">필요: ${esc(c.needs)}</span>`
+			: c.chosen
+				? `<br><span class="need">정한 것: ${esc(c.chosen)}</span>`
+				: "";
+		return `<li><span>${esc(s.actor)}</span><span>${esc(s.does)}${type}${more}</span></li>`;
+	};
+	const life = check.lifecycle.length
+		? check.asked
+			? `<p class="life"><span>수명 주기</span><span>${check.lifecycle.map((x) => `${esc(x.label)} ${x.state === "unhandled" || x.state === "unasked" ? `<span class="open">${esc(x.text)}</span>` : esc(x.text)}`).join(" · ")}</span></p>`
+			: `<p class="life"><span>수명 주기</span><span>아직 묻지 않음 (종료, 탈퇴, 분실, 변경, 동시 호출)</span></p>`
+		: "";
 	const plan = steps.length
-		? `<ol class="steps">${steps.map((s) => `<li><span>${esc(s.actor)}</span><span>${esc(s.does)}</span></li>`).join("")}</ol>`
+		? `<ol class="steps">${steps.map(stepLine).join("")}</ol>${life}`
 		: `<p class="sub">기획 문장 없음. /proof:spec이 privacy-spec.json에 story를 쓰면 여기에 표시</p>`;
 	const data = JSON.stringify(views).replace(/</g, "\\u003c");
 	// Live reload: the page loads the stamp script again and again; when the stamp differs
@@ -311,6 +403,10 @@ h2{font-size:14px;font-weight:600;margin:0}
 .sub{color:var(--sub)}
 .steps{margin:12px 0 0;padding:0;list-style:none;color:var(--sub)}
 .steps li{display:grid;grid-template-columns:72px 1fr;gap:8px}
+.ty{margin-left:6px;padding:0 6px;border:1px solid var(--line);border-radius:4px;font-size:12px;white-space:nowrap}
+.open{color:var(--ink);font-weight:500}
+.need{font-size:13px}
+.life{display:grid;grid-template-columns:72px 1fr;gap:8px;margin:8px 0 0;color:var(--sub)}
 section{margin-top:40px}
 .sh{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-bottom:12px;border-bottom:1px solid var(--line)}
 .seg{display:flex;background:var(--s2);border-radius:8px;padding:2px}
@@ -356,7 +452,7 @@ function draw(){
  document.getElementById("name").textContent=v.contract.split(/[\\/]/).pop();document.getElementById("path").textContent=v.contract;
  const seg=V.length>1?'<div class="seg" role="group" aria-label="버전">'+V.map((w,i)=>'<button data-v="'+i+'" aria-pressed="'+(i===cur)+'">'+e(w.title)+'</button>').join("")+'</div>':'';
  let h='<section><div class="sh"><h2>내 약속</h2>'+seg+'</div>';
- if(v.pending&&v.progress) h+='<p class="sub" id="progress">기획 진행: 기획 문장 '+v.progress.steps+'단계 · 자리 정한 값 '+v.progress.placed+'개 · 자리 미정 '+v.progress.undecided+'개</p>';
+ if(v.pending&&v.progress) h+='<p class="sub" id="progress">기획 진행: 기획 문장 '+v.progress.steps+'단계 · 자리 정한 값 '+v.progress.placed+'개 · 자리 미정 '+v.progress.undecided+'개'+(v.check&&v.check.open?' · 미결정 '+v.check.open+'건':'')+(v.check&&v.check.unhandled?' · 미처리 '+v.check.unhandled+'건':'')+'</p>';
  const none=v.pending&&v.progress&&v.progress.placed===0?'아직 정하지 않음':'없음';
  for(const p of v.places) h+='<div class="row"><span class="k">'+e(p.label)+'</span><div>'+(p.values.length?p.values.map(val).join(""):'<span class="sub">'+none+'</span>')+'</div></div>';
  if(v.undecided&&v.undecided.length) h+='<div class="row"><span class="k">자리 미정</span><div>'+v.undecided.map(val).join("")+'</div></div>';
@@ -369,6 +465,7 @@ function draw(){
  if(v.checks.length) h+='<p class="head">명세가 허용한 공개 '+v.checks.length+'건, 명세 문장과 실제 기록을 맞춰 볼 것</p>'+v.checks.map(item).join("");
  h+='</section><section><div class="sh"><h2>시험 안 한 범위</h2></div>';
  h+='<p>미시험 '+c.untestable+'건 · 복원 시도 없음 '+c.assumed+'건 · 엔진 미확인 명세 항목 '+c.unchecked+'건</p><p class="sub">확인 범위는 공격 목록(A1 노출, A2 복원, A5 경로, T2 나눠 읽기, T4 남의 경로) 안의 실행 '+c.runs+'회. 다른 값 없음은 안전 증명 아님</p>';
+ if(v.check&&(v.check.typed||v.check.asked)) h+='<p class="sub">기획 점검(문장 유형 '+v.check.typed+'개, 수명 주기)은 실행으로 확인하지 않음'+(v.check.open?' · 미결정 '+v.check.open+'건':'')+(v.check.unhandled?' · 미처리 '+v.check.unhandled+'건':'')+'</p>';
  h+=v.untested.map(item).join("")+'</section>';
  const b=document.getElementById("body");b.innerHTML=h;
  b.querySelectorAll(".it>button").forEach(x=>x.onclick=()=>{const it=x.parentElement,o=!it.hasAttribute("open");it.toggleAttribute("open",o);x.setAttribute("aria-expanded",o)});
