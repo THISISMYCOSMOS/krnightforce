@@ -66,6 +66,8 @@ const planMap = (await import(
 		unhandled: number;
 		asked: boolean;
 		lifecycle: { label: string; state: string; text: string }[];
+		benefit: { state: string; oneSided: boolean | null; adopter?: string } | null;
+		conflicts: { between: string[]; chosen: string | null; open: boolean }[];
 	};
 	promises: (spec: Spec) => { input: string; places: Set<string> }[];
 	resultFor: (report: unknown, input: string) => unknown;
@@ -185,8 +187,9 @@ describe("plan map", () => {
 			"assumed",
 			"unasked",
 			"unasked",
+			"unasked",
 		]);
-		expect(c.unhandled).toBe(3);
+		expect(c.unhandled).toBe(4);
 		const html = planMap.render(auction, [planMap.view(auction, null, "A")]);
 		expect(html).toContain("미결정");
 		expect(html).toContain("재입찰 없음 (가정)");
@@ -203,7 +206,44 @@ describe("plan map", () => {
 		expect(plain.asked).toBe(false);
 		// With a report the check stays on the page and is named as not tested by a run.
 		const report = { units: [], summary: { failures: 0, untestable: 0, runs: 0 } };
-		expect(planMap.view(auction, report, "A")).toMatchObject({ check: { open: 1, unhandled: 3 } });
+		expect(planMap.view(auction, report, "A")).toMatchObject({ check: { open: 1, unhandled: 4 } });
+	});
+
+	it("shows who gains from the hiding and promises that collide, open until the user picks", () => {
+		const ticket: Spec = {
+			story: {
+				actors: ["관람객", "주최자"],
+				steps: [{ actor: "관람객", does: "입장", circuit: "enter", type: "once" }],
+				lifecycle: { reissue: "새 표 발급, 옛 표는 무효 목록에 올림" },
+				benefit: { adopter: "주최자", gains: { 관람객: "좌석이 알려지지 않음", 주최자: "nothing" } },
+				conflicts: [{ between: ["분실하면 재발급", "누가 가진 표인지 아무도 모름"] }],
+			},
+		};
+		const c = planMap.planCheck(ticket);
+		expect(c.benefit).toMatchObject({ state: "one-sided", oneSided: true, adopter: "주최자" });
+		expect(c.conflicts[0].open).toBe(true);
+		expect(c.open).toBe(2);
+		const html = planMap.render(ticket, [planMap.view(ticket, null, "A")]);
+		expect(html).toContain("숨김의 이득");
+		expect(html).toContain("도입하는 쪽(주최자)이 얻는 것 없음");
+		expect(html).toContain("분실하면 재발급 대 누가 가진 표인지 아무도 모름");
+		expect(html).toContain("재발급 새 표 발급, 옛 표는 무효 목록에 올림");
+
+		const settled = structuredClone(ticket);
+		settled.story.benefit.gains.주최자 = "암표 신고가 줄어듦";
+		settled.story.conflicts[0].chosen = "재발급 때 주최자는 옛 표와 새 표가 같은 사람임을 앎";
+		const c2 = planMap.planCheck(settled);
+		expect(c2.open).toBe(0);
+		expect(c2.benefit).toMatchObject({ state: "answered", oneSided: false });
+		// The user may keep a one-sided hiding on purpose; then it is recorded, not open.
+		const kept = structuredClone(ticket);
+		kept.story.benefit.accepted = "주최자 이득 없이 시작, 규제 대응용";
+		kept.story.conflicts = [];
+		expect(planMap.planCheck(kept).open).toBe(0);
+		// Before the question is asked the line says so and nothing is counted as open.
+		const unasked = planMap.planCheck({ story: { steps: ticket.story.steps } });
+		expect(unasked.benefit).toMatchObject({ state: "unasked" });
+		expect(unasked.open).toBe(0);
 	});
 
 	it("never counts a linking clue as a difference: no failure, no red count", () => {

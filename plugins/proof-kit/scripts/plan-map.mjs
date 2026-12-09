@@ -277,6 +277,7 @@ const LIFECYCLE = [
 	["ends", "종료"],
 	["leaves", "탈퇴"],
 	["loses", "분실"],
+	["reissue", "재발급"],
 	["changes", "변경"],
 	["rush", "동시 호출"],
 ];
@@ -316,10 +317,58 @@ export function planCheck(spec) {
 			text: assumed ? `${text} (가정)` : text,
 		};
 	});
+	// Who gains from the hiding (`story.benefit`): the side that has to adopt the service
+	// must gain something, or the hiding helps one side only and nobody deploys it.
+	const none = (v) =>
+		typeof v !== "string" || !v.trim() || /^(nothing|none|없음)\b/i.test(v.trim());
+	const b = story?.benefit;
+	let benefit = null;
+	if (steps.length) {
+		if (!b || typeof b !== "object") {
+			benefit = { state: "unasked", text: "아직 묻지 않음", oneSided: null };
+		} else {
+			const gains = Object.entries(b.gains ?? {}).map(([who, g]) => ({
+				who,
+				text: none(g) ? "없음" : String(g).trim(),
+				none: none(g),
+			}));
+			const adopter = typeof b.adopter === "string" ? b.adopter.trim() : "";
+			const hit = gains.find((g) => g.who === adopter);
+			const accepted =
+				typeof b.accepted === "string" && b.accepted.trim() ? b.accepted.trim() : null;
+			const oneSided = Boolean(adopter) && (!hit || hit.none);
+			benefit = {
+				state: !adopter ? "unasked" : oneSided && !accepted ? "one-sided" : "answered",
+				adopter,
+				gains,
+				accepted,
+				oneSided,
+				text: !adopter
+					? "도입하는 쪽 아직 묻지 않음"
+					: oneSided
+						? `도입하는 쪽(${adopter})이 얻는 것 없음`
+						: "",
+			};
+		}
+	}
+	// Two promises that cannot both hold (`story.conflicts[]`), open until the user picks.
+	const conflicts = (Array.isArray(story?.conflicts) ? story.conflicts : []).map((c) => {
+		const chosen = typeof c?.chosen === "string" && c.chosen.trim() ? c.chosen.trim() : null;
+		return {
+			between: (Array.isArray(c?.between) ? c.between : []).map(String),
+			chosen,
+			open: !chosen,
+		};
+	});
+	const extraOpen =
+		conflicts.filter((c) => c.open).length +
+		(benefit && story?.benefit && benefit.state !== "answered" ? 1 : 0);
 	return {
 		steps,
+		benefit,
+		conflicts,
 		typed: steps.filter((x) => x.type).length,
-		open: steps.filter((x) => x.open).length,
+		open: steps.filter((x) => x.open).length + extraOpen,
 		lifecycle: steps.length ? lifecycle : [],
 		asked: Boolean(life),
 		unhandled: life
@@ -441,7 +490,19 @@ export function render(spec, views, live = null) {
 	const life = check.lifecycle.length
 		? check.asked
 			? `<p class="life"><span>수명 주기</span><span>${check.lifecycle.map((x) => `${esc(x.label)} ${x.state === "unhandled" || x.state === "unasked" ? `<span class="open">${esc(x.text)}</span>` : esc(x.text)}`).join(" · ")}</span></p>`
-			: `<p class="life"><span>수명 주기</span><span>아직 묻지 않음 (종료, 탈퇴, 분실, 변경, 동시 호출)</span></p>`
+			: `<p class="life"><span>수명 주기</span><span>아직 묻지 않음 (종료, 탈퇴, 분실, 재발급, 변경, 동시 호출)</span></p>`
+		: "";
+	// Same line style as the lifecycle: who gains from the hiding, and promises that collide.
+	const bf = check.benefit;
+	const gainLine = bf
+		? `<p class="life"><span>숨김의 이득</span><span>${
+				bf.gains?.length
+					? `${bf.gains.map((g) => `${esc(g.who)}${g.who === bf.adopter ? "(도입)" : ""} ${esc(g.text)}`).join(" · ")}${bf.state === "one-sided" ? ` · <span class="open">${esc(bf.text)}</span>` : bf.state === "unasked" ? ` · <span class="open">${esc(bf.text)}</span>` : bf.accepted ? ` · 정한 것: ${esc(bf.accepted)}` : ""}`
+					: esc(bf.text)
+			}</span></p>`
+		: "";
+	const clashLine = check.conflicts.length
+		? `<p class="life"><span>약속 충돌</span><span>${check.conflicts.map((c) => `${esc(c.between.join(" 대 "))} ${c.open ? `<span class="open">미결정</span>` : `정한 것: ${esc(c.chosen)}`}`).join(" · ")}</span></p>`
 		: "";
 	// What a one-off drawing does not do: name what has to be decided before anything else.
 	const first = [
@@ -457,12 +518,21 @@ export function render(spec, views, live = null) {
 					.filter((x) => x.state === "unhandled" || x.state === "unasked")
 					.map((x) => `<li><b>${esc(x.label)}</b> · ${esc(x.text)}</li>`)
 			: []),
+		...check.conflicts
+			.filter((c) => c.open)
+			.map(
+				(c) =>
+					`<li><b>${esc(c.between.join(" 대 "))}</b> · 두 약속을 함께 지킬 수 없음. 하나를 골라야 함</li>`,
+			),
+		...(bf && spec?.story?.benefit && bf.state !== "answered"
+			? [`<li><b>숨김의 이득</b> · ${esc(bf.text)}</li>`]
+			: []),
 	];
 	const firstBox = first.length
 		? `<div class="first"><h2>먼저 정할 것 ${first.length}건</h2><ul>${first.join("")}</ul></div>`
 		: "";
 	const plan = steps.length
-		? `<section class="plan"><div class="sh"><h2>기획 문장</h2></div><ol class="steps">${steps.map(stepLine).join("")}</ol>${life}</section>`
+		? `<section class="plan"><div class="sh"><h2>기획 문장</h2></div><ol class="steps">${steps.map(stepLine).join("")}</ol>${life}${gainLine}${clashLine}</section>`
 		: `<section class="plan"><p class="sub">기획 문장 없음. /proof:spec이 privacy-spec.json에 story를 쓰면 여기에 표시</p></section>`;
 	// Rows keep one order for the whole planning talk (the order values were first named),
 	// so a value that changes place moves sideways across the line and nothing else moves.
@@ -580,7 +650,7 @@ h2{font-size:14px;font-weight:600;margin:0}
 .mf{display:flex;justify-content:space-between;gap:16px;padding:10px 20px;border-top:1px solid var(--line);font-size:12px;color:var(--sub)}
 .empty{padding:20px;text-align:center;color:var(--sub);border-top:1px solid var(--line)}
 .first{margin:20px 0 0;padding:2px 0 2px 14px;border-left:2px solid var(--ink)}
-.first ul{margin:4px 0 0;padding-left:18px}
+.first ul{margin:4px 0 0;padding:0;list-style:none}
 .first b{font-weight:600}
 section{margin-top:36px}
 .sh{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-bottom:10px;border-bottom:1px solid var(--line)}
@@ -588,11 +658,11 @@ section{margin-top:36px}
 .seg button{padding:4px 12px;border-radius:6px;color:var(--sub);white-space:nowrap}
 .seg button[aria-pressed=true]{background:var(--bg);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
 .steps{margin:12px 0 0;padding:0;list-style:none;color:var(--sub)}
-.steps li{display:grid;grid-template-columns:72px 1fr;gap:8px}
+.steps li{display:grid;grid-template-columns:84px 1fr;gap:8px}
 .ty{margin-left:6px;padding:0 6px;border:1px solid var(--line);border-radius:4px;font-size:12px;white-space:nowrap}
 .open{color:var(--ink);font-weight:500}
 .need{font-size:13px}
-.life{display:grid;grid-template-columns:72px 1fr;gap:8px;margin:8px 0 0;color:var(--sub)}
+.life{display:grid;grid-template-columns:84px 1fr;gap:8px;margin:8px 0 0;color:var(--sub)}
 .head{font-size:16px;font-weight:600;margin:16px 0 4px}
 .head .n{color:var(--red)}
 .it{border-bottom:1px solid var(--line)}
