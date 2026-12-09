@@ -377,6 +377,124 @@ export function planCheck(spec) {
 }
 
 /**
+ * What the plan says beyond the places, all from optional `story` fields the engine does not
+ * read: the flow (which values move at each step and who sees what then), the who-knows
+ * table, the limits of this design in on-site words, every decision made by recommendation,
+ * and change requests that collide with a promise. Nothing here is tested by a run.
+ */
+export function planExtras(spec, report = null) {
+	const story = spec?.story ?? {};
+	const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
+	const list = (v) => (Array.isArray(v) ? v : []);
+	const known = new Set([
+		...promises(spec).map((p) => p.input),
+		...Object.keys(story.labels ?? {}),
+	]);
+	// A step moves the values it names (`uses`), the values the spec reveals in its circuit,
+	// and, once the code has run, the inputs the engine saw in that circuit.
+	const flow = list(story.steps).map((st) => {
+		const uses = new Set(list(st.uses).map(String));
+		for (const m of list(spec?.mayReveal))
+			if (m?.circuit && m.circuit === st.circuit) uses.add(m.input);
+		for (const u of list(report?.units))
+			if (u?.circuit && u.circuit === st.circuit)
+				for (const i of list(u.inputs)) {
+					const id = typeof i === "string" ? i : i?.input;
+					if (id && known.has(id)) uses.add(id);
+				}
+		return {
+			name: String(st.does ?? "")
+				.split(",")[0]
+				.trim(),
+			actor: st.actor ?? "",
+			does: st.does ?? "",
+			uses: [...uses],
+			labels: [...uses].map((i) => labelOf(spec, i)),
+			seen: str(st.seen),
+		};
+	});
+	const k = story.knows;
+	const knows = {
+		rows: list(k?.rows).map((r) => ({
+			who: String(r?.who ?? ""),
+			sees: list(r?.sees).map(String),
+			not: list(r?.not).map(String),
+		})),
+		confirmed: k?.confirmed === true,
+	};
+	const limits = list(story.limits)
+		.map((l) =>
+			typeof l === "string"
+				? { text: l.trim(), after: null }
+				: { text: str(l?.text), after: str(l?.after) },
+		)
+		.filter((l) => l.text);
+	// Every decision the user did not make: places set by recommendation, lifecycle answers
+	// marked "(assumed)", and other decisions written to `story.assumptions`.
+	const assumed = [
+		...promises(spec)
+			.filter((p) => p.assumed)
+			.map((p) => ({
+				what: labelOf(spec, p.input),
+				chose: [...p.places].map((id) => PLACES.find((x) => x.id === id)?.label ?? id).join(", "),
+				why: p.why ?? null,
+			})),
+		...planCheck(spec)
+			.lifecycle.filter((x) => x.state === "assumed")
+			.map((x) => ({ what: x.label, chose: x.text.replace(/\s*\(가정\)$/, ""), why: null })),
+		...list(story.assumptions)
+			.map((a) => ({ what: str(a?.what), chose: str(a?.chose), why: str(a?.why) }))
+			.filter((a) => a.what),
+	];
+	// A conflict that names what leaks, the values it touches or its options came from a
+	// change request (or was worked out in detail); it goes on the map before any code changes.
+	const clashes = list(story.conflicts)
+		.map((c) => ({
+			between: list(c?.between).map(String),
+			leaks: str(c?.leaks),
+			values: list(c?.values).map(String),
+			options: list(c?.options)
+				.map((o) => ({ name: str(o?.name), cost: str(o?.cost) }))
+				.filter((o) => o.name),
+			chosen: str(c?.chosen),
+		}))
+		.filter((c) => c.leaks || c.values.length || c.options.length);
+	return {
+		flow,
+		knows,
+		limits,
+		assumed,
+		reviewed: story.assumedReviewed === true,
+		clashes,
+		clashOpen: clashes.filter((c) => !c.chosen).length,
+	};
+}
+
+/** The plan extras as page fragments. Kept apart from render() so the page layout can move them. */
+export function planExtrasHtml(spec, x) {
+	const flow = x.flow.length
+		? `<nav class="flow" aria-label="흐름">${x.flow.map((f, i) => `<button type="button" data-step="${i}" data-uses="${esc(JSON.stringify(f.uses))}" aria-pressed="false">${esc(f.name)}</button>`).join('<span aria-hidden="true">›</span>')}</nav><p class="flowinfo sub" id="flowinfo" data-steps="${esc(JSON.stringify(x.flow.map((f) => ({ a: f.actor, d: f.does, l: f.labels, s: f.seen }))))}">단계를 누르면 그때 움직이는 값이 아래에서 강조됨</p>`
+		: "";
+	const cell = (a) => (a.length ? a.map(esc).join(", ") : "없음");
+	const knows = x.knows.rows.length
+		? `<details class="fold box"${x.knows.confirmed ? "" : " open"}><summary>누가 무엇을 아나 ${x.knows.rows.length}줄 <span class="sub">· ${x.knows.confirmed ? "확인함" : "확인 전. 틀린 줄이 있으면 말해 주기"}</span></summary><table class="kn"><thead><tr><th>누가</th><th>아는 것</th><th>모르는 것</th></tr></thead><tbody>${x.knows.rows.map((r) => `<tr><th>${esc(r.who)}</th><td>${cell(r.sees)}</td><td>${cell(r.not)}</td></tr>`).join("")}</tbody></table></details>`
+		: "";
+	const limits = x.limits.length
+		? `<details class="fold box"><summary>이 설계의 한계 ${x.limits.length}개 <span class="sub">· 최근: ${esc(x.limits[x.limits.length - 1].text)}</span></summary><ul>${x.limits.map((l) => `<li>${esc(l.text)}${l.after ? ` <span class="sub">(${esc(l.after)} 뒤)</span>` : ""}</li>`).join("")}</ul></details>`
+		: "";
+	const assumed = x.assumed.length
+		? `<details class="fold box"><summary>추천으로 정한 것 ${x.assumed.length}개 <span class="sub">· ${x.reviewed ? "확인함" : "구현 전에 한 번 확인"}</span></summary><ul>${x.assumed.map((a) => `<li><b>${esc(a.what)}</b>${a.chose ? ` · ${esc(a.chose)}` : ""}${a.why ? ` <span class="sub">· ${esc(a.why)}</span>` : ""}</li>`).join("")}</ul></details>`
+		: "";
+	const clashes = x.clashes
+		.map(
+			(c) =>
+				`<div class="clash${c.chosen ? "" : " on"}"><h2>${c.chosen ? "정한 충돌" : "정하는 중인 충돌"} · ${esc(c.between.join(" 대 "))}</h2>${c.leaks ? `<p>새는 것: ${esc(c.leaks)}</p>` : ""}${c.values.length ? `<p class="sub">걸린 값: ${c.values.map((v) => esc(labelOf(spec, v))).join(", ")}</p>` : ""}${c.options.length ? `<div class="opts">${c.options.map((o) => `<div><b>${esc(o.name)}</b>${o.cost ? `<br><span class="sub">${esc(o.cost)}</span>` : ""}</div>`).join("")}</div>` : ""}${c.chosen ? `<p>정한 것: ${esc(c.chosen)}</p>` : ""}</div>`,
+		)
+		.join("");
+	return { flow, knows, limits, assumed, clashes };
+}
+
+/**
  * Values the story names (story.labels) that have no place in the spec yet. While the plan
  * is being made these are the open decisions, so the page lists them instead of hiding them.
  */
@@ -473,6 +591,20 @@ const esc = (s) =>
 export function render(spec, views, live = null) {
 	const steps = spec?.story?.steps ?? [];
 	const check = planCheck(spec);
+	const extras = planExtras(spec);
+	const xh = planExtrasHtml(spec, extras);
+	// Cards carry what the plan says about them: caught in an open conflict, or decided by
+	// the user (shown only when some other value was set by recommendation).
+	const inClash = new Set(extras.clashes.filter((c) => !c.chosen).flatMap((c) => c.values));
+	for (const v of views) {
+		const all = [...(v.undecided ?? []), ...v.places.flatMap((p) => p.values)];
+		const someAssumed = all.some((c) => c.assumed);
+		for (const c of all) {
+			c.clash = inClash.has(c.input);
+			c.direct = someAssumed && !c.assumed && c.result?.text !== "자리 미정";
+		}
+		v.check = { ...(v.check ?? { open: 0, unhandled: 0, typed: 0 }), clash: extras.clashOpen };
+	}
 	// The plan check sits on the plan itself: the type after each sentence, and one more
 	// line only where something is still open or the user chose an option. No color: red is
 	// kept for a run that differs from the promise.
@@ -526,12 +658,18 @@ export function render(spec, views, live = null) {
 		...(bf && spec?.story?.benefit && bf.state !== "answered"
 			? [`<li><b>숨김의 이득</b> · ${esc(bf.text)}</li>`]
 			: []),
+		...(extras.knows.rows.length && !extras.knows.confirmed
+			? ["<li><b>누가 무엇을 아나</b> · 표 확인 전</li>"]
+			: []),
+		...(extras.assumed.length && !extras.reviewed && views.some((v) => !v.pending)
+			? [`<li><b>추천으로 정한 것 ${extras.assumed.length}개</b> · 확인 없이 구현됨</li>`]
+			: []),
 	];
 	const firstBox = first.length
 		? `<div class="first"><h2>먼저 정할 것 ${first.length}건</h2><ul>${first.join("")}</ul></div>`
 		: "";
 	const plan = steps.length
-		? `<ol class="steps">${steps.map(stepLine).join("")}</ol>${life}${gainLine}${clashLine}${firstBox}`
+		? `${xh.flow}${xh.clashes}<ol class="steps">${steps.map(stepLine).join("")}</ol>${life}${gainLine}${clashLine}${firstBox}${xh.knows}${xh.limits}${xh.assumed}`
 		: `<p class="sub">기획 문장 없음. /proof:spec이 privacy-spec.json에 story를 쓰면 여기에 표시</p>`;
 	const data = JSON.stringify(views).replace(/</g, "\\u003c");
 	// Live reload: the page loads the stamp script again and again; when the stamp differs
@@ -577,6 +715,22 @@ h2{font-size:14px;font-weight:600;margin:0}
 .first{margin:16px 0 0;padding:12px 16px;border:1px solid var(--ink);border-radius:8px}
 .first ul{margin:6px 0 0;padding-left:18px}
 .first b{font-weight:600}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:20px 0 0;color:var(--sub)}
+.flow button{padding:4px 12px;border:1px solid var(--line);border-radius:999px;color:var(--ink);font-weight:500}
+.flow button[aria-pressed=true]{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.flowinfo{margin:6px 0 0;font-size:13px}
+.board.pick .chip:not(.hl),.tray.pick .chip:not(.hl){opacity:.35}
+.chip.hl{border-color:var(--acc)}
+.box{margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:0 12px}
+.box>summary{padding:10px 0}
+.kn{width:100%;border-collapse:collapse;margin:0 0 12px;font-size:13px}
+.kn th,.kn td{text-align:left;vertical-align:top;padding:6px 8px 6px 0;border-top:1px solid var(--line);font-weight:400}
+.kn thead th,.kn tbody th{color:var(--sub);white-space:nowrap}
+.clash{margin:12px 0 0;padding:12px 16px;border:1px solid var(--line);border-radius:8px}
+.clash.on{border-color:var(--ink)}
+.clash p{margin:4px 0 0}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.opts>div{padding:8px 12px;background:var(--s1);border:1px solid var(--line);border-radius:8px}
 section{margin-top:40px}
 .sh{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-bottom:12px;border-bottom:1px solid var(--line)}
 .seg{display:flex;background:var(--s2);border-radius:8px;padding:2px}
@@ -625,7 +779,7 @@ section{margin-top:40px}
 @keyframes rise{from{opacity:0;transform:translateY(4px)}}
 #body{transition:opacity .15s}
 #body.out{opacity:0}
-@media (max-width:720px){.board,.tray .chips{grid-template-columns:1fr}}
+@media (max-width:720px){.board,.tray .chips,.opts{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -647,7 +801,7 @@ function item(x){return '<div class="it"'+(x.id?' id="d-'+e(x.id)+'"':'')+'><but
 function chip(x,place){
  const ask='「'+x.label+'」 자리를 바꾸고 싶어. 가능한 선택지와 각각 무엇이 달라지는지 알려 줘.';
  const ex=[x.facts.length?'조건: '+x.facts.join(', '):'',x.share?x.share+'도 봄':''].filter(Boolean).join(' · ');
- return '<details class="chip '+x.result.st+'" data-id="'+e(x.input)+'" data-place="'+e(place)+'" data-stamp="'+e(x.result.text)+'"><summary><span><span class="nm">'+e(x.label)+'</span>'+(x.assumed?' <span class="tag">추천으로 정함</span>':'')+(ex?'<br><span class="ex">'+e(ex)+'</span>':'')+'</span><span class="stamp '+x.result.st+'">'+e(x.result.text)+'</span></summary><div class="body">'
+ return '<details class="chip '+x.result.st+'" data-id="'+e(x.input)+'" data-place="'+e(place)+'" data-stamp="'+e(x.result.text)+'"><summary><span><span class="nm">'+e(x.label)+'</span>'+(x.assumed?' <span class="tag">추천으로 정함</span>':'')+(x.direct?' <span class="tag">직접 정함</span>':'')+(x.clash?' <span class="tag">충돌 정하는 중</span>':'')+(ex?'<br><span class="ex">'+e(ex)+'</span>':'')+'</span><span class="stamp '+x.result.st+'">'+e(x.result.text)+'</span></summary><div class="body">'
   +(x.why?'<span>'+(x.assumed?'추천 이유: ':'이유: ')+e(x.why)+'</span>':'')
   +(x.result.st==="diff"?'<a href="#d-'+e(x.result.id||x.input)+'">무엇이 다른지 보기</a>':'')
   +'<code>'+e(x.input)+'</code>'
@@ -681,6 +835,7 @@ function draw(){
  if(v.pending){const todo=[und.length?'자리 미정 '+und.length+'개':'',ck.open?'미결정 '+ck.open+'건':'',ck.unhandled?'수명 주기 빈칸 '+ck.unhandled+'건':''].filter(Boolean);
   st=(todo.length?'기획 중 · '+todo.join(' · '):'기획 정리됨 · 값 '+all.length+'개 모두 자리 정함')+' <span class="sub">· 아직 실행 전</span>'}
  else{const n=new Set(v.diffs.map(d=>d.id)).size;st=(n?'<span class="n">약속과 다른 값 '+n+'개</span>':'시험 범위에서 약속과 다른 값 없음')+(c.untestable?' <span class="sub">· 미시험 '+c.untestable+'건</span>':'')}
+ if(ck.clash)st='정하는 중인 충돌 '+ck.clash+'건 <span class="sub">·</span> '+st;
  document.getElementById("status").innerHTML=st;
  const seg=V.length>1?'<div class="seg" role="group" aria-label="버전">'+V.map((w,i)=>'<button data-v="'+i+'" aria-pressed="'+(i===cur)+'">'+e(w.title)+'</button>').join("")+'</div>':'';
  let h='<section><div class="sh"><h2>내 약속: 값마다 어디에 남나</h2>'+seg+'</div>';
@@ -713,10 +868,24 @@ function draw(){
  }
  h+='</section>';
  const b=document.getElementById("body");b.innerHTML=h;
+ if(typeof pick!=="undefined")showPick();
  b.querySelectorAll(".it>button").forEach(x=>x.onclick=()=>{const it=x.parentElement,o=!it.hasAttribute("open");it.toggleAttribute("open",o);x.setAttribute("aria-expanded",o)});
  b.querySelectorAll(".seg button").forEach(x=>x.onclick=()=>{const n=+x.dataset.v;if(n===cur)return;b.classList.add("out");setTimeout(()=>{cur=n;draw();b.classList.remove("out")},150)});
  b.querySelectorAll(".copy").forEach(x=>x.onclick=()=>{const t=x.dataset.copy;const done=()=>{x.textContent="복사됨. Claude 대화에 붙여 넣기"};if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done,()=>{});else{const a=document.createElement("textarea");a.value=t;document.body.append(a);a.select();try{document.execCommand("copy");done()}catch{}a.remove()}});
 }
+let pick=-1;
+function showPick(){
+ const info=document.getElementById("flowinfo");if(!info)return;
+ const btns=[...document.querySelectorAll(".flow button")],on=btns[pick];
+ btns.forEach((b,i)=>b.setAttribute("aria-pressed",i===pick));
+ const uses=on?JSON.parse(on.dataset.uses):[];
+ document.querySelectorAll(".chip").forEach(c=>c.classList.toggle("hl",uses.includes(c.dataset.id)));
+ document.querySelectorAll(".board,.tray").forEach(b=>b.classList.toggle("pick",!!on&&uses.length>0));
+ if(!on){info.textContent="단계를 누르면 그때 움직이는 값이 아래에서 강조됨";return}
+ const s=JSON.parse(info.dataset.steps)[pick];
+ info.innerHTML='<b>'+e(s.a)+'</b> · '+e(s.d)+'<br>이때 움직이는 값: '+(s.l.length?s.l.map(e).join(", "):"아직 적지 않음")+(s.s?'<br>이때 누가 무엇을 보나: '+e(s.s):'');
+}
+document.addEventListener("click",ev=>{const b=ev.target.closest(".flow button");if(!b)return;const n=+b.dataset.step;pick=pick===n?-1:n;showPick()});
 draw();
 try{const k=JSON.parse(sessionStorage.getItem("pk")||"null");sessionStorage.removeItem("pk");if(k){if(V[k.cur]&&k.cur!==cur){cur=k.cur;draw()}scrollTo(0,k.y);if(k.pos)replay(k)}}catch{}
 ${liveJs}

@@ -69,6 +69,18 @@ const planMap = (await import(
 		benefit: { state: string; oneSided: boolean | null; adopter?: string } | null;
 		conflicts: { between: string[]; chosen: string | null; open: boolean }[];
 	};
+	planExtras: (
+		spec: Spec,
+		report?: unknown,
+	) => {
+		flow: { name: string; uses: string[]; labels: string[]; seen: string | null }[];
+		knows: { rows: { who: string; sees: string[]; not: string[] }[]; confirmed: boolean };
+		limits: { text: string; after: string | null }[];
+		assumed: { what: string; chose: string | null; why: string | null }[];
+		reviewed: boolean;
+		clashes: { between: string[]; leaks: string | null; chosen: string | null }[];
+		clashOpen: number;
+	};
 	promises: (spec: Spec) => { input: string; places: Set<string> }[];
 	resultFor: (report: unknown, input: string) => unknown;
 };
@@ -253,6 +265,68 @@ describe("plan map", () => {
 		const unasked = planMap.planCheck({ story: { steps: ticket.story.steps } });
 		expect(unasked.benefit).toMatchObject({ state: "unasked" });
 		expect(unasked.open).toBe(0);
+	});
+
+	it("puts the flow, who knows what, on-site limits, recommendations and change conflicts on the plan", () => {
+		const s2: Spec = structuredClone(spec);
+		const first = s2.hidden[0].input as string;
+		s2.hidden[0].assumed = true;
+		s2.hidden[0].why = "묻지 않고 정함";
+		Object.assign(s2.story.steps[0], { uses: [first], seen: "입구 직원이 좌석을 봄" });
+		Object.assign(s2.story, {
+			lifecycle: { loses: "재발급 없음 (assumed)" },
+			knows: { rows: [{ who: "판매자 본인", sees: ["배지 등급"], not: ["누가 몇 점 줬는지"] }] },
+			limits: ["입구에서 통신이 필요함", { text: "캡처로는 입장 못 함", after: "입장" }],
+			assumptions: [{ what: "공연 규모", chose: "좌석 1~500" }],
+			conflicts: [
+				{ between: ["분실하면 재발급", "누가 가졌는지 모름"] },
+				{
+					between: ["양도 때 실명 확인", "주최자도 모름"],
+					leaks: "주최자가 받는 사람의 실명을 앎",
+					values: [first],
+					options: [{ name: "횟수만 제한", cost: "암표를 다 막지는 못함" }, { name: "실명 확인" }],
+				},
+			],
+		});
+		const x = planMap.planExtras(s2);
+		expect(x.flow[0]).toMatchObject({ uses: [first], seen: "입구 직원이 좌석을 봄" });
+		expect(x.knows).toMatchObject({ confirmed: false, rows: [{ who: "판매자 본인" }] });
+		expect(x.limits.map((l) => l.text)).toEqual(["입구에서 통신이 필요함", "캡처로는 입장 못 함"]);
+		// A place, a lifecycle answer and a plain decision, all made by recommendation.
+		expect(x.assumed.map((a) => a.what)).toHaveLength(3);
+		expect(x.assumed.map((a) => a.what)).toContain("공연 규모");
+		// Only the conflict that says what leaks is a change conflict.
+		expect(x.clashes).toHaveLength(1);
+		expect(x.clashOpen).toBe(1);
+
+		const views = [planMap.view(s2, null, "A")];
+		const html = planMap.render(s2, views);
+		expect(html).toContain('class="flow"');
+		expect(html).toContain("누가 무엇을 아나 1줄");
+		expect(html).toContain("확인 전");
+		expect(html).toContain("이 설계의 한계 2개");
+		expect(html).toContain("추천으로 정한 것 3개");
+		expect(html).toContain("정하는 중인 충돌 · 양도 때 실명 확인 대 주최자도 모름");
+		expect(html).toContain("새는 것: 주최자가 받는 사람의 실명을 앎");
+		// The page data carries the count for the headline and the tags for the cards.
+		expect(html).toContain('"clash":1');
+		expect(html).toMatch(/"clash":true/);
+		expect(html).toMatch(/"direct":true/);
+
+		const done: Spec = structuredClone(s2);
+		done.story.knows.confirmed = true;
+		done.story.assumedReviewed = true;
+		done.story.conflicts[1].chosen = "횟수만 제한";
+		const y = planMap.planExtras(done);
+		expect(y).toMatchObject({ reviewed: true, clashOpen: 0, knows: { confirmed: true } });
+		const html2 = planMap.render(done, [planMap.view(done, null, "A")]);
+		expect(html2).toContain("정한 충돌");
+		expect(html2).not.toContain("표 확인 전");
+		// A spec without any of these fields draws no empty boxes.
+		const plain = planMap.render(spec, [planMap.view(spec, null, "A")]);
+		for (const t of ["누가 무엇을 아나", "이 설계의 한계", "추천으로 정한 것", 'class="clash']) {
+			expect(plain).not.toContain(t);
+		}
 	});
 
 	it("never counts a linking clue as a difference: no failure, no red count", () => {
