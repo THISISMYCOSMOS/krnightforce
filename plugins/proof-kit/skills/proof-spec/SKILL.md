@@ -30,7 +30,7 @@ A contract is two things (Kachina): what it does, and what it reveals. You help 
 9. **Say what the proof does not guarantee** (real-world truth of inputs, completeness of submission, deletion) before designing circuits. First-time builders often assume a proof covers these.
 10. **Bind every witness.** An input nothing constrains is the most common real circuit bug ([evidence](https://github.com/THISISMYCOSMOS/krnightforce/blob/main/docs/evidence.md)). For each witness, name what binds it in the `bound by` column of `circuit-design.md` before writing the skeleton. An empty cell is a design gap: stop and ask.
 11. **Give tips before the test, and say which ones the test covers.** Proposing a place for each value (`references/design-tips.md`, Part A) and checking the design table for common mistakes (Part B) is your job, not only fixing failures afterwards. Most of those mistakes are not tested by `/proof:attack` (nullifier and salt reuse, caller identity, an input read once and bound by nothing, time from the caller); mark them untested every time, before and after the attack run.
-12. **Before the first engine run, every statement about what is hidden is a plan.** Until `/proof:attack` has run on this contract, say "planned" (Korean `실행 전`) for every place you propose, never "hidden" or "safe" as a result. To show the plan, draw the plan map from the spec alone (`/proof:map`, no report): every value is marked `실행 전` there.
+12. **Before the first engine run, every statement about what is hidden is a plan.** Until `/proof:attack` has run on this contract, say "planned" (Korean `실행 전`) for every place you propose, never "hidden" or "safe" as a result. The plan map shows the plan as it forms: it redraws by itself every time you save `privacy-spec.json` (see "The map follows the talk"), and every value is marked `실행 전` there until the engine runs.
 
 Lessons from a real build (Korean, repository only): [lessons-first-build.md](https://github.com/THISISMYCOSMOS/krnightforce/blob/main/docs/design-guide/lessons-first-build.md).
 
@@ -42,6 +42,18 @@ Most users have never written a Compact contract. They can say who should see wh
 2. **Keep internal ids out of what the user agrees to.** Attack ids (A1, T2, T4), probe numbers (p29) and criterion numbers go in part 5 of the proposal and in the files, not in the inventory or in part 2.
 3. **When the user does not know, propose and mark it.** Carry on with the recommended answer and mark it "(assumed — please confirm)" in the table, then list every such mark at the end of the step. Never block on a question the user cannot answer; never drop the mark silently.
 4. **Say what the user must keep.** Every secret and nonce the design gives the user is something their device must store. Say what is lost if it is lost (they cannot prove again, cannot vote, cannot enter).
+
+## The map follows the talk
+
+The user should see the plan take shape, not read it at the end. A hook redraws the plan map (`privacy-map.html` beside the spec) every time `privacy-spec.json` is written, and an open page reloads by itself. So save the spec as a draft as soon as there is something agreed, and save it again at each agreement:
+
+1. **After step 1 is agreed**: write `privacy-spec.json` with `contract` (the planned file name) and `story` only. In `story.labels`, name every value the plan mentions, including the ones from the inventory you are about to propose. The map shows the steps and lists those values under `자리 미정` (no place yet).
+2. **After the step 2 gate**: add `hidden` and `mayReveal` for every item the user agreed to. If the user agrees item by item, save after each. Values move from `자리 미정` to their place.
+3. **After step 3**: complete the file (`range`, `fact` sentences, `unlinkable`, `vouchedBy`, `acceptedLeakage`).
+
+Only write what the user agreed to; a proposal still waiting for an answer stays out of the file (the value stays under `자리 미정`). The first time the map is drawn, tell the user once to open `privacy-map.html` in a browser and keep it next to the conversation. After that, do not announce every redraw; say what changed in the plan. When the contract compiles and is attacked (step 5, or the Stop hook after any change), the same page fills in with the run results.
+
+A draft is not a result: until the engine has run, every place on the map is a plan (pitfall 12).
 
 ## Flow
 
@@ -56,7 +68,7 @@ Start from an idea, or from an existing contract.
 - **Several people's hidden values.** "The highest bid wins", "the average is public": one person's proof sees only that person's device and the public ledger, so no single circuit compares or adds values that stay hidden from everyone. Name the options (`patterns.md`, "Compare hidden values of several people"; for totals, "Hidden inputs, public total") and let the user pick.
 - **"Once" and "members".** Who counts as a member, and the unit of "once" (per event, per season, ever) (`patterns.md`, "Decide the unit of once").
 
-Ask "Is this right?" Once the user agrees, keep the plan as the `story` of `privacy-spec.json` (`references/privacy-spec.md`): the roles, each step in the user's words with its circuit and its sentence type, what it leaves on the ledger, and the five lifecycle answers. The map can then show the attack results by role and step instead of by function name.
+Ask "Is this right?" Once the user agrees, keep the plan as the `story` of `privacy-spec.json` (`references/privacy-spec.md`): the roles, each step in the user's words with its circuit and its sentence type, what it leaves on the ledger, and the five lifecycle answers. The map can then show the attack results by role and step instead of by function name. Save this draft now (see "The map follows the talk").
 
 **Step 2. Hide judgement.** Before asking what to hide, give the data inventory: list the information that usually exists in this situation, not only what the user mentioned, following `references/data-inventory.md`. Give a proposal for every item, with a reason, using the defaults by kind of value in `references/design-tips.md` Part A: **hide**, **show to everyone**, **show to one verifier only** (`shareWith`), or **leave off chain**. Anything the app does not need is proposed hidden or left off chain. Flag combinations of public items that can identify a person. Map each item to the Midnight mechanism that carries it (`references/midnight-terms.md`), explaining each term precisely the first time. Say what the proof will not guarantee (pitfall 9).
 - **GATE.** Ask "Is this right?" and do NOT start circuit design until the user agrees. If the user changes an item, update the table and ask again.
@@ -64,7 +76,7 @@ Ask "Is this right?" Once the user agrees, keep the plan as the `story` of `priv
 **Step 3. Design.**
 - Ask the four questions that are still open, one at a time, each with an example from their app: which values must stay hidden; what may be revealed, values or facts, and why; which actions must not be linkable; who vouches for each value the user supplies. Answers already settled in step 2 are not asked again.
 - Give the design proposal in the five parts of `references/design-output.md`: what goes where; what each circuit reveals; building block per value with its pitfall; works / does not work; how it will be checked.
-- Ask the user to agree to part 2. Then write `privacy-spec.json` next to the contract in the format of `references/privacy-spec.md`, and offer the plan map from the spec alone (`/proof:map`): the user sees each value in its promised place, marked `실행 전`, before any code exists.
+- Ask the user to agree to part 2. Then write `privacy-spec.json` next to the contract in the format of `references/privacy-spec.md`, completing the draft saved in steps 1 and 2. The plan map redraws by itself: the user sees each value in its promised place, marked `실행 전`, before any code exists.
 - Save the design as `circuit-design.md` next to `privacy-spec.json`, in the format of `references/circuit-design.md`: one row per circuit and input, with what binds each witness. List every empty `bound by` under `## Design gaps` and ask who vouches; do not start the skeleton while a gap is open unless the user accepts it in words.
 - Fill `## App promises (not checked)` in `circuit-design.md` (`references/circuit-design.md`, rule 10): the promises the DApp code must keep (a nonce made once and stored, secrets never sent to a server or a log, a witness that returns the same value on each read). Tell the user in one line that no run of the contract checks them.
 - Fill `## Kept by the user` in `circuit-design.md` (`references/design-tips.md`, Part D3): one row per secret or nonce the user's device must store, with what is lost if it is lost and how it is recovered. An empty recovery cell is a design gap: ask, as for an empty `bound by`.

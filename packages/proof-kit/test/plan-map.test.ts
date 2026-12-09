@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,6 +30,8 @@ import { attack, loadCompiled, loadSpec } from "../src/index.js";
 type Value = { input: string; label: string; result: { st: string; text: string } };
 type View = {
 	places: { id: string; values: Value[] }[];
+	progress?: { steps: number; placed: number; undecided: number };
+	undecided?: Value[];
 	unlisted: Value[];
 	diffs: { name: string; step: string; meaning: string; next: string }[];
 	untested: { name: string }[];
@@ -43,7 +46,8 @@ const planMap = (await import(
 	new URL("../../../plugins/proof-kit/scripts/plan-map.mjs", import.meta.url).href
 )) as {
 	view: (spec: Spec | null, report: unknown, title: string, source?: string) => View;
-	render: (spec: Spec | null, views: View[]) => string;
+	render: (spec: Spec | null, views: View[], live?: { stamp: string; src: string }) => string;
+	undecided: (spec: Spec) => string[];
 	promises: (spec: Spec) => { input: string; places: Set<string> }[];
 	resultFor: (report: unknown, input: string) => unknown;
 };
@@ -115,6 +119,46 @@ describe("plan map", () => {
 		const html = planMap.render(spec, [v]);
 		expect(html).toContain("아직 실행 전");
 		expect(v.counts).toBeNull();
+	});
+
+	it("shows a plan still being made: steps, and the values that have no place yet", () => {
+		// What /proof:spec saves right after step 1: the story only.
+		const draft = { contract: "pass.compact", story: spec.story };
+		const v = planMap.view(draft, null, "A", "privacy-spec.json");
+		expect(v.progress).toEqual({ steps: 2, placed: 0, undecided: 4 });
+		expect(v.undecided?.map((x) => x.label)).toEqual(["발급자 비밀", "생년", "패스 비밀", "시즌"]);
+		expect(new Set(v.undecided?.map((x) => x.result.text))).toEqual(new Set(["자리 미정"]));
+		// After the user agreed to one item: it moves to its place, the rest stay open.
+		const next = { ...draft, hidden: [{ input: "witness:birth_year" }] };
+		const v2 = planMap.view(next, null, "A", "privacy-spec.json");
+		expect(v2.progress).toEqual({ steps: 2, placed: 1, undecided: 3 });
+		expect(place(v2, "device")).toEqual(["생년"]);
+		expect(planMap.undecided(next)).not.toContain("witness:birth_year");
+		// The finished spec leaves nothing open.
+		expect(planMap.undecided(spec)).toEqual([]);
+		expect(planMap.render(draft, [v])).toContain("자리 미정");
+	});
+
+	it("reloads an open page only with --live, and only when what it shows changed", () => {
+		const dir = mkdtempSync(join(tmpdir(), "plan-map-live-"));
+		const specPath = join(dir, "privacy-spec.json");
+		const out = join(dir, "privacy-map.html");
+		const script = fileURLToPath(
+			new URL("../../../plugins/proof-kit/scripts/plan-map.mjs", import.meta.url),
+		);
+		const draw = (s: Spec) => {
+			writeFileSync(specPath, JSON.stringify(s));
+			execFileSync(process.execPath, [script, "--spec", specPath, "--out", out, "--live"]);
+			return readFileSync(`${out}.live.js`, "utf8");
+		};
+		const first = draw({ story: spec.story });
+		expect(readFileSync(out, "utf8")).toContain("privacy-map.html.live.js");
+		expect(draw({ story: spec.story })).toBe(first);
+		expect(draw(spec)).not.toBe(first);
+		// Without --live the page stays one file that loads nothing.
+		execFileSync(process.execPath, [script, "--spec", specPath, "--out", join(dir, "plain.html")]);
+		expect(existsSync(join(dir, "plain.html.live.js"))).toBe(false);
+		expect(readFileSync(join(dir, "plain.html"), "utf8")).not.toContain("__pkLive");
 	});
 
 	it("lists steps that use no secret in one line, not as untested", () => {

@@ -29,10 +29,20 @@
  * It never decides a verdict: results come from the reports, meanings and next steps from
  * next-steps.mjs.
  *
+ * While the plan is still being made the spec is a draft: a story with no places yet, then
+ * places for some values. The page shows how far the plan has come (steps, values with a
+ * place, values named in the story that have no place yet), so it can be redrawn after
+ * every agreed step of /proof:spec.
+ *
+ * With --live the page reloads itself when the file is written again: a small stamp file
+ * (<out>.live.js) is written beside it and the open page asks for it every two seconds.
+ * A page opened from disk cannot read files, but it can load a script, so no server is needed.
+ *
  *   node plan-map.mjs --spec privacy-spec.json [report.json [report-b.json]]
- *        [--title <a> [--title <b>]] [--out privacy-map.html]
+ *        [--title <a> [--title <b>]] [--out privacy-map.html] [--live]
  */
 
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -207,12 +217,36 @@ export function view(spec, report, title, source = null) {
 	};
 }
 
+/**
+ * Values the story names (story.labels) that have no place in the spec yet. While the plan
+ * is being made these are the open decisions, so the page lists them instead of hiding them.
+ */
+export function undecided(spec) {
+	const placed = promises(spec).map((p) => p.input);
+	const has = (input) => placed.some((k) => k === input || input.startsWith(`${k}.`));
+	return Object.keys(spec?.story?.labels ?? {}).filter((input) => !has(input));
+}
+
 function pendingView(spec, title, source) {
 	const spec2 = promises(spec);
+	const open = undecided(spec);
 	return {
 		title,
 		pending: true,
-		contract: source ?? "privacy-spec.json",
+		progress: {
+			steps: (spec?.story?.steps ?? []).length,
+			placed: spec2.length,
+			undecided: open.length,
+		},
+		undecided: open.map((input) => ({
+			input,
+			label: labelOf(spec, input),
+			share: null,
+			facts: [],
+			result: { st: "none", text: "자리 미정" },
+		})),
+		// The planned contract name when the draft has one; the page title reads better than a path.
+		contract: spec?.contract ?? source ?? "privacy-spec.json",
 		places: PLACES.map((pl) => ({
 			...pl,
 			values: spec2
@@ -243,12 +277,18 @@ const esc = (s) =>
 	);
 
 /** The whole page. Data is embedded; the page needs no network. */
-export function render(spec, views) {
+export function render(spec, views, live = null) {
 	const steps = spec?.story?.steps ?? [];
 	const plan = steps.length
 		? `<ol class="steps">${steps.map((s) => `<li><span>${esc(s.actor)}</span><span>${esc(s.does)}</span></li>`).join("")}</ol>`
 		: `<p class="sub">기획 문장 없음. /proof:spec이 privacy-spec.json에 story를 쓰면 여기에 표시</p>`;
 	const data = JSON.stringify(views).replace(/</g, "\\u003c");
+	// Live reload: the page loads the stamp script again and again; when the stamp differs
+	// from the one it was drawn with, the file was rewritten, so it reloads (keeping the
+	// chosen version and the scroll position).
+	const liveJs = live
+		? `const LIVE=${JSON.stringify(live)};window.__pkLive=s=>{if(s!==LIVE.stamp){try{sessionStorage.setItem("pk",JSON.stringify({cur,y:scrollY}))}catch{}location.reload()}};setInterval(()=>{const t=document.createElement("script");t.src=LIVE.src+"?"+Date.now();t.onload=t.onerror=()=>t.remove();document.head.append(t)},2000);try{const k=JSON.parse(sessionStorage.getItem("pk")||"null");sessionStorage.removeItem("pk");if(k){if(V[k.cur]){cur=k.cur;draw()}scrollTo(0,k.y)}}catch{}`
+		: "";
 	return `<!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -316,7 +356,10 @@ function draw(){
  document.getElementById("name").textContent=v.contract.split(/[\\/]/).pop();document.getElementById("path").textContent=v.contract;
  const seg=V.length>1?'<div class="seg" role="group" aria-label="버전">'+V.map((w,i)=>'<button data-v="'+i+'" aria-pressed="'+(i===cur)+'">'+e(w.title)+'</button>').join("")+'</div>':'';
  let h='<section><div class="sh"><h2>내 약속</h2>'+seg+'</div>';
- for(const p of v.places) h+='<div class="row"><span class="k">'+e(p.label)+'</span><div>'+(p.values.length?p.values.map(val).join(""):'<span class="sub">없음</span>')+'</div></div>';
+ if(v.pending&&v.progress) h+='<p class="sub" id="progress">기획 진행: 기획 문장 '+v.progress.steps+'단계 · 자리 정한 값 '+v.progress.placed+'개 · 자리 미정 '+v.progress.undecided+'개</p>';
+ const none=v.pending&&v.progress&&v.progress.placed===0?'아직 정하지 않음':'없음';
+ for(const p of v.places) h+='<div class="row"><span class="k">'+e(p.label)+'</span><div>'+(p.values.length?p.values.map(val).join(""):'<span class="sub">'+none+'</span>')+'</div></div>';
+ if(v.undecided&&v.undecided.length) h+='<div class="row"><span class="k">자리 미정</span><div>'+v.undecided.map(val).join("")+'</div></div>';
  if(v.unlisted.length) h+='<div class="row"><span class="k">명세에 없는 값</span><div>'+v.unlisted.map(val).join("")+'</div></div>';
  if(v.quiet.length) h+='<p class="sub">비밀을 쓰지 않는 단계: '+v.quiet.map(e).join(", ")+' (실행에서 숨긴 입력 없음)</p>';
  if(v.pending){h+='</section><section><p class="head">아직 실행 전</p><p class="sub">위 약속은 명세에 적은 말이고 엔진이 아직 확인하지 않음. 계약을 컴파일하고 /proof:attack을 돌리면 결과 칸이 채워짐</p></section>';const b=document.getElementById("body");b.innerHTML=h;return}
@@ -332,6 +375,7 @@ function draw(){
  b.querySelectorAll(".seg button").forEach(x=>x.onclick=()=>{const n=+x.dataset.v;if(n===cur)return;b.classList.add("out");setTimeout(()=>{cur=n;draw();b.classList.remove("out")},150)});
 }
 draw();
+${liveJs}
 addEventListener("hashchange",()=>{const t=document.getElementById(decodeURIComponent(location.hash.slice(1)));if(t&&!t.hasAttribute("open"))t.querySelector("button").click()});
 </script>
 </body>
@@ -345,15 +389,17 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
 	let out = "privacy-map.html";
 	const titles = [];
 	const reports = [];
+	let live = false;
 	for (let i = 0; i < args.length; i++) {
 		if (args[i] === "--spec") specPath = args[++i];
 		else if (args[i] === "--out") out = args[++i];
 		else if (args[i] === "--title") titles.push(args[++i]);
+		else if (args[i] === "--live") live = true;
 		else reports.push(args[i]);
 	}
 	if (reports.length > 2 || (reports.length === 0 && !specPath)) {
 		process.stderr.write(
-			"usage: plan-map.mjs [--spec privacy-spec.json] [<report.json> [<report-b.json>]] [--title a [--title b]] [--out file.html]\n" +
+			"usage: plan-map.mjs [--spec privacy-spec.json] [<report.json> [<report-b.json>]] [--title a [--title b]] [--out file.html] [--live]\n" +
 				"  with --spec and no report: the promises only, marked 실행 전 (before any engine run)\n",
 		);
 		process.exit(2);
@@ -364,6 +410,18 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
 				view(spec, JSON.parse(readFileSync(f, "utf8")), titles[i] ?? (i === 0 ? "A안" : "B안")),
 			)
 		: [view(spec, null, titles[0] ?? "A안", specPath)];
-	writeFileSync(out, render(spec, views));
+	if (live) {
+		// The stamp is a hash of what the page shows, so writing the same plan again does not
+		// reload an open page.
+		const stamp = createHash("sha256")
+			.update(JSON.stringify([spec?.story ?? null, views]))
+			.digest("hex")
+			.slice(0, 16);
+		writeFileSync(out, render(spec, views, { stamp, src: `${basename(out)}.live.js` }));
+		writeFileSync(
+			`${out}.live.js`,
+			`window.__pkLive&&window.__pkLive(${JSON.stringify(stamp)});\n`,
+		);
+	} else writeFileSync(out, render(spec, views));
 	process.stdout.write(`${out}\n`);
 }

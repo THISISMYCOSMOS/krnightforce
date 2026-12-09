@@ -31,12 +31,16 @@ The map shows each hidden input, the circuits that use it, and what each circuit
 2. **약속과 다른 곳**: every failure, and every fixed tag on an action the spec calls unlinkable (`link-clue`, a clue, not an attack result), with its meaning and next step (from `scripts/next-steps.mjs`, Korean rows) and the engine evidence folded.
 3. **시험 안 한 범위**: untested counts, always shown, with the attack list and "다른 값 없음은 안전 증명 아님".
 
+**The map draws itself while the plan is made.** A PostToolUse hook (`scripts/hooks/redraw-map.mjs`) redraws `privacy-map.html` beside any `privacy-spec.json` that is written, from the spec alone and with `--live`, so an open page reloads by itself. A draft spec is fine: with only a `story` the page shows the steps and lists the values named in `story.labels` under `자리 미정` (no place yet), with a progress line (steps, values with a place, values without). The Stop hook redraws the same page with the engine report after it attacks a changed contract. Run the command below yourself only for two versions side by side, a different output file, or a report the hooks did not make. After the spec changes, the page reads `실행 전` again until the next run: a result under an older spec is not shown as current.
+
 Step names and value names come from `story` in the spec (`steps[].does`, `labels`). Explain it top to bottom: the promise, then each difference, then what was not tested. When there are no differences, still read out the untested line.
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-map.mjs" --spec privacy-spec.json [report.json [report-b.json]] \
-  [--title "취약 버전" --title "수정 버전"] --out privacy-map.html
+  [--title "취약 버전" --title "수정 버전"] --out privacy-map.html [--live]
 ```
+
+`--live` writes `privacy-map.html.live.js` beside the page; the open page asks for it every two seconds and reloads when the map was rewritten. Both files are generated: they can be left out of git.
 
 ## Engine detail map (Mermaid)
 
