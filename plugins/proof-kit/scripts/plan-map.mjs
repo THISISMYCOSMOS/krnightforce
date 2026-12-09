@@ -187,6 +187,7 @@ export function view(spec, report, title, source = null) {
 	});
 	const detail = (it) => ({
 		id: it.input,
+		row: it.row ?? null,
 		name: labelOf(spec, it.input ?? ""),
 		// A clue can name several circuits ("transfer, enter"): each in the user's words.
 		step: (it.circuit ?? "")
@@ -461,9 +462,17 @@ export function render(spec, views, live = null) {
 		? `<div class="first"><h2>먼저 정할 것 ${first.length}건</h2><ul>${first.join("")}</ul></div>`
 		: "";
 	const plan = steps.length
-		? `<ol class="steps">${steps.map(stepLine).join("")}</ol>${life}${firstBox}`
-		: `<p class="sub">기획 문장 없음. /proof:spec이 privacy-spec.json에 story를 쓰면 여기에 표시</p>`;
+		? `<section class="plan"><div class="sh"><h2>기획 문장</h2></div><ol class="steps">${steps.map(stepLine).join("")}</ol>${life}</section>`
+		: `<section class="plan"><p class="sub">기획 문장 없음. /proof:spec이 privacy-spec.json에 story를 쓰면 여기에 표시</p></section>`;
+	// Rows keep one order for the whole planning talk (the order values were first named),
+	// so a value that changes place moves sideways across the line and nothing else moves.
+	const order = [
+		...Object.keys(spec?.story?.labels ?? {}),
+		...(spec?.hidden ?? []).map((h) => h.input),
+		...(spec?.mayReveal ?? []).map((m) => m.input),
+	].filter((x, i, a) => a.indexOf(x) === i);
 	const data = JSON.stringify(views).replace(/</g, "\\u003c");
+	const ord = JSON.stringify(order).replace(/</g, "\\u003c");
 	// Live reload: the page loads the stamp script again and again; when the stamp differs
 	// from the one it was drawn with, the file was rewritten. Before reloading it remembers
 	// where every value sat and what its stamp said, so the new page can move each value from
@@ -478,66 +487,103 @@ export function render(spec, views, live = null) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(basename(views[0]?.contract ?? "contract"))} · 프라이버시 지도</title>
 <style>
-:root{--bg:#fff;--s1:#fafafa;--s2:#f2f2f2;--ink:#171717;--sub:#666;--line:#eaeaea;--red:#da2f35;--redbg:#fff5f5;--acc:#0000fe;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#000;--s1:#0a0a0a;--s2:#171717;--ink:#ededed;--sub:#a1a1a1;--line:#2e2e2e;--red:#ff6166;--redbg:#2a0d0e;--acc:#6b8afd;color-scheme:dark}}
+:root{--bg:#fff;--s1:#fafafa;--s2:#f2f2f2;--ink:#171717;--sub:#666;--faint:#a8a8a8;--line:#eaeaea;--red:#da2f35;--redbg:#fff5f5;--acc:#0000fe;--hid:#0a0a0a;--hidink:#ededed;--hidsub:#8f8f8f;--hidline:#262626;--hidacc:#9aa8ff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--s1:#0a0a0a;--s2:#171717;--ink:#ededed;--sub:#a1a1a1;--faint:#5c5c5c;--line:#2e2e2e;--red:#ff6166;--redbg:#2a0d0e;--acc:#6b8afd;--hid:#141414;--hidink:#ededed;--hidsub:#8f8f8f;--hidline:#2a2a2a;--hidacc:#9aa8ff;color-scheme:dark}}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 14px/1.6 "Noto Sans KR",system-ui,sans-serif;word-break:keep-all}
-main{max-width:1040px;margin:0 auto;padding:32px 24px 64px}
+main{max-width:1040px;margin:0 auto;padding:28px 24px 64px}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:4px}
 code,.m{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12px;font-variant-ligatures:none;color:var(--sub)}
-h1{font-size:20px;font-weight:600;margin:0}
+h1{font-size:16px;font-weight:600;margin:0}
 h2{font-size:14px;font-weight:600;margin:0}
 .sub{color:var(--sub)}
-.phase{display:flex;gap:8px;margin:12px 0 0;padding:0;list-style:none;color:var(--sub);font-size:13px}
-.phase li+li::before{content:"›";margin-right:8px}
+.top{display:flex;align-items:baseline;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.phase{display:flex;gap:8px;margin:0;padding:0;list-style:none;color:var(--sub);font-size:13px}
+.phase li+li::before{content:"›";margin-right:8px;color:var(--faint)}
 .phase .on{color:var(--ink);font-weight:600}
-.status{font-size:20px;font-weight:600;margin:20px 0 0}
+.status{font-size:20px;font-weight:600;margin:16px 0 0;line-height:1.4}
 .status .n{color:var(--red)}
-.news{margin:8px 0 0;padding:8px 12px;border-left:2px solid var(--acc);background:var(--s1);font-size:13px}
-.news b{font-weight:600}
-.steps{margin:20px 0 0;padding:0;list-style:none;color:var(--sub)}
+.news{min-height:24px;margin:6px 0 0;font-size:13px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.news b{color:var(--ink);font-weight:600}
+.news .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--acc);margin:0 8px 1px 0}
+/* The line between what stays hidden and what the chain shows is the page's main structure. */
+.map{margin-top:16px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.mh,.row{display:grid;grid-template-columns:1fr 2px 1fr}
+.mh>.l,.mh>.r{padding:14px 20px 12px}
+.mh .l,.row>.l{background:var(--hid);color:var(--hidink)}
+.mh .b,.row>.b{background:var(--ink);position:relative}
+.mh .b .on{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);padding:1px 10px;border:1px dashed var(--sub);border-radius:999px;background:var(--bg);font-size:12px;white-space:nowrap;z-index:1}
+.mh .k{font-size:12px;color:var(--sub)}
+.mh .l .k{color:var(--hidsub)}
+.mh .c{font-size:28px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}
+.mh .c small{font-size:14px;font-weight:500;margin-left:6px}
+.mh .r .c small{color:var(--sub)}
+.mh .l .c small{color:var(--hidsub)}
+.mh .r{text-align:right}
+.row>.l,.row>.r{padding:10px 20px;min-height:52px;display:flex;align-items:center;gap:10px;border-top:1px solid var(--line)}
+.row>.l{border-top-color:var(--hidline);justify-content:flex-end;text-align:right}
+.row>.r{justify-content:flex-start}
+.row{cursor:pointer;position:relative}
+.row:hover>.r{background:var(--s1)}
+.row:hover>.l{background:#161616}
+.v{display:inline-grid;gap:1px;max-width:100%}
+.v .nm{font-weight:500}
+.v .ex{font-size:12px;color:var(--hidsub)}
+.r .v .ex{color:var(--sub)}
+.v.pub .nm{color:var(--ink)}
+.gets{display:grid;gap:1px;font-size:13px;color:var(--sub)}
+.gets .what{color:var(--ink)}
+.gets .none{color:var(--faint)}
+.st{font-size:12px;color:var(--sub)}
+.st.ok::before{content:"✓ ";color:var(--ink)}
+.st.untested,.st.gone{color:var(--faint)}
+.st.untested::before,.st.gone::before{content:"실행 · "}
+.tag{display:inline-block;margin-left:6px;padding:0 5px;border:1px solid currentColor;border-radius:4px;font-size:11px;font-weight:400;opacity:.7;white-space:nowrap}
+/* A value whose place is not decided yet sits on the line itself. */
+.row.none>.l,.row.none>.r{min-height:52px}
+.row.none .v,.row.code .v{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:max-content;max-width:none;padding:4px 14px;border:1px dashed var(--sub);border-radius:999px;background:var(--bg);color:var(--ink);white-space:nowrap;text-align:center;z-index:1}
+.row.none .v .ex{color:var(--sub)}
+.row.code .v{border-style:solid}
+/* A proof crosses the line; the value does not. */
+.row.fact>.b::after{content:"";position:absolute;left:-14px;right:-14px;top:50%;border-top:1px solid var(--ink)}
+.row.fact>.b::before{content:"";position:absolute;right:-16px;top:calc(50% - 3px);border:3px solid transparent;border-left:5px solid var(--ink)}
+/* A run that differs from the promise: the only red on the page. */
+.row.diff>.l{box-shadow:inset 3px 0 0 var(--red)}
+.row.diff>.r{background:var(--redbg)}
+.row.diff .gets .what{color:var(--red);font-weight:600}
+.row.diff .gets a{color:var(--red);font-size:12px}
+/* What just changed: a thin mark that fades, never a badge on every card. */
+.row.changed>.l::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--hidacc);animation:fade 9s ease-in forwards}
+.row.changed>.l,.row.changed>.r{position:relative}
+.row.changed .just{display:inline;font-size:11px;color:var(--acc);font-weight:600;margin-left:6px;animation:fade 9s ease-in forwards}
+.just{display:none}
+.row.changed>.l .just{color:var(--hidacc)}
+@keyframes fade{0%,70%{opacity:1}100%{opacity:0}}
+.v.moving{transition:transform .8s cubic-bezier(.2,.8,.2,1);background:var(--bg);color:var(--ink);border-radius:999px;padding:0 10px;box-shadow:0 0 0 1px var(--line);z-index:2;position:relative}
+.v.moving .ex{display:none}
+.det{display:none;grid-column:1/-1;padding:12px 20px 16px;border-top:1px solid var(--line);background:var(--bg);font-size:13px;color:var(--sub)}
+.row[aria-expanded=true]+.det{display:grid;gap:6px}
+.det a{color:var(--red)}
+.copy{justify-self:start;padding:2px 10px;border:1px solid var(--line);border-radius:6px;color:var(--ink)}
+.mf{display:flex;justify-content:space-between;gap:16px;padding:10px 20px;border-top:1px solid var(--line);font-size:12px;color:var(--sub)}
+.empty{padding:20px;text-align:center;color:var(--sub);border-top:1px solid var(--line)}
+.first{margin:20px 0 0;padding:2px 0 2px 14px;border-left:2px solid var(--ink)}
+.first ul{margin:4px 0 0;padding-left:18px}
+.first b{font-weight:600}
+section{margin-top:36px}
+.sh{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.seg{display:flex;background:var(--s2);border-radius:8px;padding:2px}
+.seg button{padding:4px 12px;border-radius:6px;color:var(--sub);white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--bg);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+.steps{margin:12px 0 0;padding:0;list-style:none;color:var(--sub)}
 .steps li{display:grid;grid-template-columns:72px 1fr;gap:8px}
 .ty{margin-left:6px;padding:0 6px;border:1px solid var(--line);border-radius:4px;font-size:12px;white-space:nowrap}
 .open{color:var(--ink);font-weight:500}
 .need{font-size:13px}
 .life{display:grid;grid-template-columns:72px 1fr;gap:8px;margin:8px 0 0;color:var(--sub)}
-.first{margin:16px 0 0;padding:12px 16px;border:1px solid var(--ink);border-radius:8px}
-.first ul{margin:6px 0 0;padding-left:18px}
-.first b{font-weight:600}
-section{margin-top:40px}
-.sh{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-bottom:12px;border-bottom:1px solid var(--line)}
-.seg{display:flex;background:var(--s2);border-radius:8px;padding:2px}
-.seg button{padding:4px 12px;border-radius:6px;color:var(--sub);white-space:nowrap}
-.seg button[aria-pressed=true]{background:var(--bg);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
-.tray{margin-top:16px;padding:12px;border:1px dashed var(--sub);border-radius:8px}
-.tray>h3,.col>h3{font-size:13px;font-weight:600;margin:0}
-.tray .chips{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
-.board{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px}
-.col{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:12px;min-height:120px}
-.col>p{margin:2px 0 10px;color:var(--sub);font-size:12px}
-.col .chips{display:grid;gap:8px}
-.empty{color:var(--sub);font-size:13px}
-.chip{background:var(--bg);border:1px solid var(--line);border-radius:8px;position:relative}
-.chip>summary{list-style:none;cursor:pointer;padding:10px 12px;display:grid;gap:6px}
-.chip>summary::-webkit-details-marker{display:none}
-.chip .nm{font-weight:500}
-.chip .ex{color:var(--sub);font-size:12px}
-.tag{display:inline-block;padding:0 6px;border-radius:4px;background:var(--s2);font-size:12px;color:var(--sub);white-space:nowrap}
-.stamp{justify-self:start;padding:1px 8px;border:1px solid var(--sub);border-radius:999px;font-size:12px;color:var(--sub)}
-.stamp.none{border-style:dashed}
-.stamp.ok{border-color:var(--ink);color:var(--ink)}
-.stamp.untested,.stamp.gone{border-style:dotted}
-.stamp.diff{border-color:var(--red);color:var(--red);font-weight:600}
-.chip.diff{border-color:var(--red);background:var(--redbg)}
-.chip .body{padding:0 12px 12px;font-size:13px;color:var(--sub);display:grid;gap:6px}
-.chip .body a{color:var(--red)}
-.copy{justify-self:start;padding:2px 10px;border:1px solid var(--line);border-radius:6px;color:var(--ink)}
-.chip.changed{box-shadow:0 0 0 2px var(--acc)}
-.chip.changed>summary::after{content:"방금 바뀜";position:absolute;top:-9px;right:10px;padding:0 6px;border-radius:4px;background:var(--acc);color:#fff;font-size:11px}
-.chip.moving{transition:transform .7s cubic-bezier(.2,.8,.2,1);z-index:2}
 .head{font-size:16px;font-weight:600;margin:16px 0 4px}
 .head .n{color:var(--red)}
 .it{border-bottom:1px solid var(--line)}
@@ -545,106 +591,126 @@ section{margin-top:40px}
 .it .nm{font-weight:500}
 .it .chev{color:var(--sub);transition:transform .2s}
 .it[open]>button .chev{transform:rotate(90deg)}
-.det{display:none;padding:0 0 16px}
-.it[open] .det{display:block;animation:rise .2s ease-out}
-.det dl{display:grid;grid-template-columns:72px 1fr;gap:4px 12px;margin:0}
-.det dt{color:var(--sub)}.det dd{margin:0}
+.it .idet{display:none;padding:0 0 16px}
+.it[open] .idet{display:block;animation:rise .2s ease-out}
+.idet dl{display:grid;grid-template-columns:72px 1fr;gap:4px 12px;margin:0}
+.idet dt{color:var(--sub)}.idet dd{margin:0}
 .fold{border-bottom:1px solid var(--line)}
 .fold>summary{cursor:pointer;padding:12px 0}
 .fold ul{margin:0 0 12px;padding-left:18px;color:var(--sub)}
 @keyframes rise{from{opacity:0;transform:translateY(4px)}}
 #body{transition:opacity .15s}
 #body.out{opacity:0}
-@media (max-width:720px){.board,.tray .chips{grid-template-columns:1fr}}
+@media (max-width:720px){.row>.l,.row>.r,.mh>.l,.mh>.r{padding-left:12px;padding-right:12px}.mh .c{font-size:22px}}
 </style>
 </head>
 <body>
 <main>
-<h1 id="name"></h1>
-<p class="m" id="path"></p>
-<ol class="phase" id="phase"></ol>
+<div class="top"><h1 id="name"></h1><ol class="phase" id="phase"></ol></div>
 <p class="status" id="status"></p>
-<div id="news"></div>
-${plan}
+<p class="news" id="news"></p>
 <div id="body"></div>
+${firstBox}
+${plan}
+<div id="rest"></div>
 </main>
 <script>
-const V=${data};
-const HINT={device:"체인에 아무것도 안 감",fact:"조건이 맞다는 것만 체인에",public:"값 그대로 체인에"};
+const V=${data},ORD=${ord};
 const e=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const PLACE={none:"자리 미정",device:"숨김",fact:"조건만 증명",public:"공개",code:"약속에 없음"};
+// What the chain learned, in the user's words, per kind of difference.
+const LEAK={"fail-exposed":"원래 값이 체인에 그대로 남음","fail-recoverable":"체인 기록만으로 원래 값 복원","fail-recoverable-direct":"체인 기록만으로 원래 값 복원","fail-partial":"체인 기록으로 값 일부 복원","fail-partial-hash":"체인 기록으로 값 일부 복원","fail-path":"고른 칸으로 값이 드러남","fail-split-read":"나눠 읽은 값이 서로 묶이지 않음","fail-foreign-path":"남의 경로로도 통과"};
 let cur=0;
-function item(x){return '<div class="it"'+(x.id?' id="d-'+e(x.id)+'"':'')+'><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.step&&x.step!==x.name?' <span class="sub">· '+e(x.step)+'</span>':'')+'<br>'+e(x.meaning)+'</span><span class="chev">›</span></button><div class="det"><dl>'+(x.next?'<dt>다음 행동</dt><dd>'+e(x.next)+'</dd>':'')+'<dt>엔진 근거</dt><dd class="m">'+e(x.evidence)+'</dd></dl></div></div>'}
-function chip(x,place){
+function item(x){return '<div class="it"'+(x.id?' id="d-'+e(x.id)+'"':'')+'><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.step&&x.step!==x.name?' <span class="sub">· '+e(x.step)+'</span>':'')+'<br>'+e(x.meaning)+'</span><span class="chev">›</span></button><div class="idet"><dl>'+(x.next?'<dt>다음 행동</dt><dd>'+e(x.next)+'</dd>':'')+'<dt>엔진 근거</dt><dd class="m">'+e(x.evidence)+'</dd></dl></div></div>'}
+function stampText(t){return String(t).replace(/^가린 값만 체인에/,"가린 값만")}
+function row(x,place,v){
+ const st=x.result.st,diff=st==="diff";
+ const ex=x.share?x.share+'도 봄':'';
+ const name='<span class="v" data-id="'+e(x.input)+'"><span class="nm">'+e(x.label)+(x.assumed?'<span class="tag">추천으로 정함</span>':'')+(place==="code"?'<span class="tag">약속에 없음</span>':'')+'<span class="just">방금</span></span>'+(ex?'<span class="ex">'+e(ex)+'</span>':'')+'</span>';
+ const run=v.pending||st==="none"?'':'<span class="st '+st+'">'+(place==="public"||st!=="ok"?'':'체인에는 ')+e(stampText(x.result.text))+'</span>';
+ let L='',R='';
+ if(place==="none"||place==="code"){L='';R=''}
+ else if(place==="public"){R='<span class="gets">'+name.replace('class="v"','class="v pub"')+(diff?'':run)+'</span>'}
+ else{
+  L=name;
+  const what=place==="fact"?'<span class="what">조건만: '+e(x.facts.join(", ")||"조건이 맞다는 것")+'</span>':'';
+  R='<span class="gets">'+what+run+'</span>';
+ }
+ if(diff){const d=v.diffs.find(d=>d.id===(x.result.id||x.input))||{};R='<span class="gets">'+(place==="public"?name:'')+'<span class="what">'+e(LEAK[d.row]||"약속과 다르게 드러남")+'</span><a href="#d-'+e(x.result.id||x.input)+'">무엇이 다른지 보기</a></span>'}
+ const mid=place==="none"||place==="code"?name:'';
  const ask='「'+x.label+'」 자리를 바꾸고 싶어. 가능한 선택지와 각각 무엇이 달라지는지 알려 줘.';
- const ex=[x.facts.length?'조건: '+x.facts.join(', '):'',x.share?x.share+'도 봄':''].filter(Boolean).join(' · ');
- return '<details class="chip '+x.result.st+'" data-id="'+e(x.input)+'" data-place="'+e(place)+'" data-stamp="'+e(x.result.text)+'"><summary><span><span class="nm">'+e(x.label)+'</span>'+(x.assumed?' <span class="tag">추천으로 정함</span>':'')+(ex?'<br><span class="ex">'+e(ex)+'</span>':'')+'</span><span class="stamp '+x.result.st+'">'+e(x.result.text)+'</span></summary><div class="body">'
-  +(x.why?'<span>'+(x.assumed?'추천 이유: ':'이유: ')+e(x.why)+'</span>':'')
-  +(x.result.st==="diff"?'<a href="#d-'+e(x.result.id||x.input)+'">무엇이 다른지 보기</a>':'')
-  +'<code>'+e(x.input)+'</code>'
-  +(place!=="code"?'<span>바꾸려면 Claude에게 이렇게 말하기</span><button class="copy" data-copy="'+e(ask)+'">'+e(ask)+' (복사)</button>':'')
-  +'</div></details>'}
-function remember(){try{const pos={};document.querySelectorAll(".chip").forEach(c=>{const r=c.getBoundingClientRect();pos[c.dataset.id]={x:r.left+scrollX,y:r.top+scrollY,place:c.dataset.place,stamp:c.dataset.stamp}});sessionStorage.setItem("pk",JSON.stringify({cur,y:scrollY,pos}))}catch{}}
-const PLACE={none:"자리 미정",device:"내 기기에만",fact:"조건만 증명",public:"체인에 공개",code:"코드에 새로 생김"};
+ const det='<div class="det">'+(x.why?'<span>'+(x.assumed?'추천 이유: ':'이유: ')+e(x.why)+'</span>':'')+(st!=="none"&&!v.pending?'<span>실행 결과: '+e(x.result.text)+'</span>':'')+'<code>'+e(x.input)+'</code>'+(place!=="code"?'<span>바꾸려면 Claude에게 이렇게 말하기</span><button class="copy" data-copy="'+e(ask)+'">'+e(ask)+' (복사)</button>':'')+'</div>';
+ return '<div class="row '+place+(diff?' diff':'')+'" role="button" tabindex="0" aria-expanded="false" data-id="'+e(x.input)+'" data-place="'+place+'" data-stamp="'+e(x.result.text)+'"><div class="l">'+L+'</div><div class="b">'+mid+'</div><div class="r">'+R+'</div></div>'+det;
+}
+function remember(){try{const pos={};document.querySelectorAll(".row[data-id]").forEach(c=>{const n=c.querySelector(".v"),r=n.getBoundingClientRect();pos[c.dataset.id]={x:r.left+scrollX,place:c.dataset.place,stamp:c.dataset.stamp}});sessionStorage.setItem("pk",JSON.stringify({cur,y:scrollY,pos}))}catch{}}
 function replay(k){
  const news=[];
- document.querySelectorAll(".chip").forEach(c=>{
-  const o=k.pos[c.dataset.id],nm=c.querySelector(".nm").textContent;
-  if(!o){c.classList.add("changed");news.push('<b>'+e(nm)+'</b> 새로 생김 ('+e(PLACE[c.dataset.place])+')');return}
+ document.querySelectorAll(".row[data-id]").forEach(c=>{
+  const o=k.pos[c.dataset.id],nm=c.querySelector(".nm").firstChild.textContent;
+  if(!o){c.classList.add("changed");news.push('<b>'+e(nm)+'</b> 새로 생김');return}
   const moved=o.place!==c.dataset.place,stamped=o.stamp!==c.dataset.stamp;
   if(moved)news.push('<b>'+e(nm)+'</b> '+e(PLACE[o.place])+' → '+e(PLACE[c.dataset.place]));
-  else if(stamped)news.push('<b>'+e(nm)+'</b> '+e(o.stamp)+' → '+e(c.dataset.stamp));
+  else if(stamped)news.push('<b>'+e(nm)+'</b> '+e(stampText(c.dataset.stamp)));
   if(moved||stamped)c.classList.add("changed");
-  const r=c.getBoundingClientRect(),dx=o.x-(r.left+scrollX),dy=o.y-(r.top+scrollY);
-  if(moved&&(dx||dy)){c.style.transform='translate('+dx+'px,'+dy+'px)';requestAnimationFrame(()=>requestAnimationFrame(()=>{c.classList.add("moving");c.style.transform=""}));c.addEventListener("transitionend",()=>c.classList.remove("moving"),{once:true})}
+  const n=c.querySelector(".v"),r=n.getBoundingClientRect(),dx=o.x-(r.left+scrollX);
+  const base=c.dataset.place==="none"||c.dataset.place==="code"?"translate(-50%,-50%) ":"";
+  if(moved&&dx){n.style.transform=base+'translateX('+dx+'px)';requestAnimationFrame(()=>requestAnimationFrame(()=>{n.classList.add("moving");n.style.transform=base.trim()}));n.addEventListener("transitionend",()=>n.classList.remove("moving"),{once:true})}
  });
- const gone=Object.keys(k.pos).filter(id=>!document.querySelector('.chip[data-id="'+CSS.escape(id)+'"]'));
+ const ch=document.querySelectorAll(".row.changed");if(ch.length>3)ch.forEach(c=>c.classList.remove("changed"));
+ const gone=Object.keys(k.pos).filter(id=>!document.querySelector('.row[data-id="'+CSS.escape(id)+'"]'));
  if(gone.length)news.push('지도에서 빠진 값 '+gone.length+'개');
- document.getElementById("news").innerHTML=news.length?'<p class="news">방금 바뀐 것 '+news.length+'개: '+news.slice(0,4).join(' · ')+(news.length>4?' · 외 '+(news.length-4)+'개':'')+'</p>':'';
+ document.getElementById("news").innerHTML=news.length?'<span class="dot"></span>'+(news.length>1?'방금 '+news.length+'개 바뀜 · ':'방금 바뀜 · ')+news.slice(0,3).join(' · ')+(news.length>3?' · 외 '+(news.length-3)+'개':''):'';
 }
 function draw(){
  const v=V[cur],c=v.counts,ck=v.check||{open:0,unhandled:0,typed:0};
- document.getElementById("name").textContent=v.contract.split(/[\\\\/]/).pop();document.getElementById("path").textContent=v.contract;
- const all=v.places.flatMap(p=>p.values),und=v.undecided||[];
- const ph=v.pending?(all.length?1:0):2;
+ document.getElementById("name").textContent=v.contract.split(/[\\\\/]/).pop();
+ const und=v.undecided||[];
+ const rows=[];
+ for(const p of v.places)for(const x of p.values)rows.push([x,p.id]);
+ for(const x of und)rows.push([x,"none"]);
+ for(const x of v.unlisted)rows.push([x,"code"]);
+ const seen=new Set();const uniq=rows.filter(([x])=>!seen.has(x.input)&&seen.add(x.input));
+ const at=id=>{const i=ORD.indexOf(id);return i<0?1e6:i};
+ uniq.sort((a,b)=>at(a[0].input)-at(b[0].input)||a[0].input.localeCompare(b[0].input));
+ const n=id=>uniq.filter(r=>r[1]===id).length;
+ const hid=n("device")+n("fact"),pub=n("public"),fact=n("fact"),open=n("none");
+ const ph=v.pending?(uniq.length-open?1:0):2;
  document.getElementById("phase").innerHTML=["기획 문장","값의 자리","실행 확인"].map((t,i)=>'<li'+(i===ph?' class="on"':'')+'>'+t+'</li>').join("");
  let st;
- if(v.pending){const todo=[und.length?'자리 미정 '+und.length+'개':'',ck.open?'미결정 '+ck.open+'건':'',ck.unhandled?'수명 주기 빈칸 '+ck.unhandled+'건':''].filter(Boolean);
-  st=(todo.length?'기획 중 · '+todo.join(' · '):'기획 정리됨 · 값 '+all.length+'개 모두 자리 정함')+' <span class="sub">· 아직 실행 전</span>'}
- else{const n=new Set(v.diffs.map(d=>d.id)).size;st=(n?'<span class="n">약속과 다른 값 '+n+'개</span>':'시험 범위에서 약속과 다른 값 없음')+(c.untestable?' <span class="sub">· 미시험 '+c.untestable+'건</span>':'')}
+ if(v.pending){const todo=[open?'자리 미정 '+open+'개':'',ck.open?'미결정 '+ck.open+'건':'',ck.unhandled?'수명 주기 빈칸 '+ck.unhandled+'건':''].filter(Boolean);
+  st=(todo.length?'기획 중 · '+todo.join(' · '):'기획 정리됨 · 값 '+uniq.length+'개 모두 자리 정함')+' <span class="sub">· 아직 실행 전</span>'}
+ else{const k=new Set(v.diffs.map(d=>d.id)).size;st=(k?'<span class="n">약속과 다른 값 '+k+'개</span>':'시험 범위에서 약속과 다른 값 없음')+(c.untestable?' <span class="sub">· 미시험 '+c.untestable+'건</span>':'')}
  document.getElementById("status").innerHTML=st;
  const seg=V.length>1?'<div class="seg" role="group" aria-label="버전">'+V.map((w,i)=>'<button data-v="'+i+'" aria-pressed="'+(i===cur)+'">'+e(w.title)+'</button>').join("")+'</div>':'';
- let h='<section><div class="sh"><h2>내 약속: 값마다 어디에 남나</h2>'+seg+'</div>';
- if(v.pending&&v.progress) h+='<p class="sub" id="progress">기획 진행: 기획 문장 '+v.progress.steps+'단계 · 자리 정한 값 '+v.progress.placed+'개 · 자리 미정 '+v.progress.undecided+'개'+(ck.open?' · 미결정 '+ck.open+'건':'')+(ck.unhandled?' · 미처리 '+ck.unhandled+'건':'')+'</p>';
- if(und.length) h+='<div class="tray"><h3>자리 미정 '+und.length+'개</h3><div class="chips">'+und.map(x=>chip(x,"none")).join("")+'</div></div>';
- const none=v.pending&&v.progress&&v.progress.placed===0?'아직 정하지 않음':'없음';
- h+='<div class="board">';
- for(const p of v.places) h+='<div class="col" data-col="'+p.id+'"><h3>'+e(p.label)+'</h3><p>'+HINT[p.id]+'</p><div class="chips">'+(p.values.length?p.values.map(x=>chip(x,p.id)).join(""):'<span class="empty">'+none+'</span>')+'</div></div>';
- h+='</div>';
- if(v.unlisted.length) h+='<div class="tray"><h3>약속에 없는데 코드에 새로 생긴 값 '+v.unlisted.length+'개</h3><div class="chips">'+v.unlisted.map(x=>chip(x,"code")).join("")+'</div></div>';
- const assumed=all.filter(x=>x.assumed).length;
- if(assumed) h+='<p class="sub">추천으로 정한 값 '+assumed+'개. 직접 정하지 않은 자리이므로 값을 눌러 이유를 보고, 다르면 바꾸기</p>';
- if(v.quiet.length) h+='<p class="sub">비밀을 쓰지 않는 단계: '+v.quiet.map(e).join(", ")+' (실행에서 숨긴 입력 없음)</p>';
- h+='</section>';
- if(v.pending){h+='<section><p class="head">아직 실행 전</p><p class="sub">위 약속은 명세에 적은 말이고 엔진이 아직 확인하지 않음. 계약이 컴파일되면 값마다 실행 결과가 찍히고, 약속과 다르면 그 값이 빨갛게 바뀜</p>'}
+ let h=seg?'<div class="sh" style="border:0;padding:0;margin-top:12px"><span class="sub">버전</span>'+seg+'</div>':'';
+ h+='<div class="map" role="table" aria-label="값마다 숨김과 공개"><div class="mh"><div class="l"><div class="k">숨김 · 내 기기와 증명 안</div><div class="c">'+hid+'<small>개'+(fact?' (조건만 증명 '+fact+')':'')+'</small></div></div><div class="b">'+(open?'<span class="on">자리 미정 '+open+'</span>':'')+'</div><div class="r"><div class="k">공개 · 체인, 누구나 봄</div><div class="c">'+pub+'<small>개</small></div></div></div>';
+ h+=uniq.length?uniq.map(([x,p])=>row(x,p,v)).join(""):'<div class="empty">값 없음</div>';
+ const assumed=uniq.filter(([x])=>x.assumed).length;
+ const foot=[open?'선 위: 자리 미정 '+open+'개':'',assumed?'추천으로 정한 값 '+assumed+'개, 눌러서 이유 보기':'',v.pending?'오른쪽은 약속, 실행 전':'오른쪽은 실행 '+c.runs+'회에서 체인에 남은 것'].filter(Boolean);
+ h+='<div class="mf"><span>'+foot.join(' · ')+'</span>'+(v.quiet.length?'<span>비밀 없는 단계: '+v.quiet.map(e).join(", ")+'</span>':'')+'</div></div>';
+ const b=document.getElementById("body");b.innerHTML=h;
+ let r='';
+ if(v.pending){r+='<section><p class="head">아직 실행 전</p><p class="sub">위 약속은 명세에 적은 말이고 엔진이 아직 확인하지 않음. 계약이 컴파일되면 값마다 실행 결과가 찍히고, 약속과 다르면 그 줄이 빨갛게 바뀜</p>'}
  else{
-  h+='<section><div class="sh"><h2>약속과 다른 곳</h2></div>';
-  if(v.noSpec) h+='<p class="head"><span class="n">명세 없이 판정</span></p><p class="sub">'+e(v.noSpec)+'</p>';
-  h+=v.diffs.length?'<p class="head"><span class="n">'+v.diffs.length+'건</span></p>'+v.diffs.map(item).join(""):'<p class="head">시험 범위에서 약속과 다른 값 없음</p>';
-  if(v.clues.length) h+='<p class="head">연결 단서 '+v.clues.length+'건</p><p class="sub">실패가 아님. 이어지면 안 된다고 한 동작에 같은 값이면 같은 기록이 남는 곳. 연결 여부를 실행으로 확인한 것은 아님</p>'+v.clues.map(item).join("");
-  if(v.checks.length) h+='<p class="head">명세가 허용한 공개 '+v.checks.length+'건, 명세 문장과 실제 기록을 맞춰 볼 것</p>'+v.checks.map(item).join("");
-  h+='</section><section><div class="sh"><h2>시험 안 한 범위</h2></div>';
-  h+='<p>미시험 '+c.untestable+'건 · 복원 시도 없음 '+c.assumed+'건 · 엔진 미확인 명세 항목 '+c.unchecked+'건</p><p class="sub">확인 범위는 공격 목록(A1 노출, A2 복원, A5 경로, T2 나눠 읽기, T4 남의 경로) 안의 실행 '+c.runs+'회. 다른 값 없음은 안전 증명 아님</p>';
-  if(ck.typed||ck.asked) h+='<p class="sub">기획 점검(문장 유형 '+ck.typed+'개, 수명 주기)은 실행으로 확인하지 않음'+(ck.open?' · 미결정 '+ck.open+'건':'')+(ck.unhandled?' · 미처리 '+ck.unhandled+'건':'')+'</p>';
-  h+=v.untested.map(item).join("");
+  r+='<section><div class="sh"><h2>약속과 다른 곳</h2></div>';
+  if(v.noSpec) r+='<p class="head"><span class="n">명세 없이 판정</span></p><p class="sub">'+e(v.noSpec)+'</p>';
+  r+=v.diffs.length?'<p class="head"><span class="n">'+v.diffs.length+'건</span></p>'+v.diffs.map(item).join(""):'<p class="head">시험 범위에서 약속과 다른 값 없음</p>';
+  if(v.clues.length) r+='<p class="head">연결 단서 '+v.clues.length+'건</p><p class="sub">실패가 아님. 이어지면 안 된다고 한 동작에 같은 값이면 같은 기록이 남는 곳. 연결 여부를 실행으로 확인한 것은 아님</p>'+v.clues.map(item).join("");
+  if(v.checks.length) r+='<p class="head">명세가 허용한 공개 '+v.checks.length+'건, 명세 문장과 실제 기록을 맞춰 볼 것</p>'+v.checks.map(item).join("");
+  r+='</section><section><div class="sh"><h2>시험 안 한 범위</h2></div>';
+  r+='<p>미시험 '+c.untestable+'건 · 복원 시도 없음 '+c.assumed+'건 · 엔진 미확인 명세 항목 '+c.unchecked+'건</p><p class="sub">확인 범위는 공격 목록(A1 노출, A2 복원, A5 경로, T2 나눠 읽기, T4 남의 경로) 안의 실행 '+c.runs+'회. 다른 값 없음은 안전 증명 아님</p>';
+  if(ck.typed||ck.asked) r+='<p class="sub">기획 점검(문장 유형 '+ck.typed+'개, 수명 주기)은 실행으로 확인하지 않음'+(ck.open?' · 미결정 '+ck.open+'건':'')+(ck.unhandled?' · 미처리 '+ck.unhandled+'건':'')+'</p>';
+  r+=v.untested.map(item).join("");
  }
  if(v.notes&&v.notes.length){
-  if(v.pending) h+='</section><section><div class="sh"><h2>함께 적어 둔 약속</h2></div><p class="sub">실행으로 확인하지 않는 항목</p>';
-  h+=v.notes.map(g=>'<details class="fold"><summary>'+e(g.title)+' '+g.items.length+'개 <span class="sub">· 실행으로 확인하지 않음</span></summary><ul>'+g.items.map(t=>'<li>'+e(t)+'</li>').join("")+'</ul></details>').join("");
+  if(v.pending) r+='</section><section><div class="sh"><h2>함께 적어 둔 약속</h2></div><p class="sub">실행으로 확인하지 않는 항목</p>';
+  r+=v.notes.map(g=>'<details class="fold"><summary>'+e(g.title)+' '+g.items.length+'개 <span class="sub">· 실행으로 확인하지 않음</span></summary><ul>'+g.items.map(t=>'<li>'+e(t)+'</li>').join("")+'</ul></details>').join("");
  }
- h+='</section>';
- const b=document.getElementById("body");b.innerHTML=h;
- b.querySelectorAll(".it>button").forEach(x=>x.onclick=()=>{const it=x.parentElement,o=!it.hasAttribute("open");it.toggleAttribute("open",o);x.setAttribute("aria-expanded",o)});
- b.querySelectorAll(".seg button").forEach(x=>x.onclick=()=>{const n=+x.dataset.v;if(n===cur)return;b.classList.add("out");setTimeout(()=>{cur=n;draw();b.classList.remove("out")},150)});
+ r+='</section>';
+ const R=document.getElementById("rest");R.innerHTML=r;
+ R.querySelectorAll(".it>button").forEach(x=>x.onclick=()=>{const it=x.parentElement,o=!it.hasAttribute("open");it.toggleAttribute("open",o);x.setAttribute("aria-expanded",o)});
+ b.querySelectorAll(".row").forEach(x=>{const t=()=>x.setAttribute("aria-expanded",x.getAttribute("aria-expanded")!=="true");x.onclick=ev=>{if(ev.target.closest("a"))return;t()};x.onkeydown=ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();t()}}});
+ b.querySelectorAll(".seg button").forEach(x=>x.onclick=()=>{const k=+x.dataset.v;if(k===cur)return;b.classList.add("out");setTimeout(()=>{cur=k;draw();b.classList.remove("out")},150)});
  b.querySelectorAll(".copy").forEach(x=>x.onclick=()=>{const t=x.dataset.copy;const done=()=>{x.textContent="복사됨. Claude 대화에 붙여 넣기"};if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done,()=>{});else{const a=document.createElement("textarea");a.value=t;document.body.append(a);a.select();try{document.execCommand("copy");done()}catch{}a.remove()}});
 }
 draw();
