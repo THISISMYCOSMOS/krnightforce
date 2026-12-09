@@ -146,20 +146,20 @@ export const GUIDE = {
 	"untestable-circuit": {
 		meaning:
 			"{circuit} could not be run from the engine's setup, so nothing in it was tested. This is not a pass.",
-		next: "Read the error in the reason. Usually the circuit needs an earlier call or a second user. Check its inputs by hand with the design check (proof:proof-spec, design-tips Part B) and say so in the report.",
+		next: "Read the error in the reason. Usually the circuit needs an earlier call or a second user. Check its inputs by hand with the design check (proof:proof-spec, design-check.md) and say so in the report.",
 		ko: {
 			meaning:
 				"{circuit} 단계를 엔진 준비 과정에서 실행하지 못해 그 안의 값 전부 미시험. 통과 아님",
-			next: "사유의 오류 확인. 보통 앞선 호출이나 두 번째 사용자가 필요한 경우. 설계 점검(design-tips Part B)으로 입력을 손으로 확인하고 미시험으로 표시",
+			next: "사유의 오류 확인. 보통 앞선 호출이나 두 번째 사용자가 필요한 경우. 설계 점검(design-check.md)으로 입력을 손으로 확인하고 미시험으로 표시",
 		},
 	},
 	"untestable-type": {
 		meaning:
 			"The engine cannot build values of the type of {input} in {circuit}, so it was not varied. This is not a pass.",
-		next: "Check this input by hand with the design check (proof:proof-spec, design-tips Part B) and list it as untested.",
+		next: "Check this input by hand with the design check (proof:proof-spec, design-check.md) and list it as untested.",
 		ko: {
 			meaning: "엔진이 {input} 값의 타입을 만들 수 없어 바꿔 보지 못함 ({circuit} 단계). 통과 아님",
-			next: "설계 점검(design-tips Part B)으로 손으로 확인하고 미시험으로 표시",
+			next: "설계 점검(design-check.md)으로 손으로 확인하고 미시험으로 표시",
 		},
 	},
 	"untestable-rejected": {
@@ -284,11 +284,11 @@ export const GUIDE = {
 	"unchecked-spec": {
 		meaning:
 			"The spec entry {input} is not checked by any attack in this engine (linking, accepted leakage and vouching are planned).",
-		next: "Review it by hand with the design check (proof:proof-spec, design-tips Part B) and list it as untested.",
+		next: "Review it by hand with the design check (proof:proof-spec, design-check.md) and list it as untested.",
 		ko: {
 			meaning:
 				"명세 항목({input})은 이 엔진의 어떤 공격도 확인하지 않음 (연결, 감수한 누출, 보증은 계획 단계)",
-			next: "설계 점검(design-tips Part B)으로 손으로 확인하고 미시험으로 표시",
+			next: "설계 점검(design-check.md)으로 손으로 확인하고 미시험으로 표시",
 		},
 	},
 	"stop-compile": {

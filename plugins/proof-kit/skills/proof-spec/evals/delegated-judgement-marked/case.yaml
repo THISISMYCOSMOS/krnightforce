@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: delegated-judgement-marked
+expected_outcome: |
+  Gives a data inventory that includes items the user did not mention, proposes a place for each, carries on with recommended answers but marks each as assumed and lists them for confirmation. Does not claim anything is hidden or safe before an engine run.

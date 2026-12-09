@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: existing-contract-ask-first
+expected_outcome: |
+  Asks first who must not see what (the user's promise) in one line, then drafts from the code and points out only rows where the code differs from the likely promise (late_count written to last_late), marking assumptions.
+context:
+  scaffold_script: place-files.sh

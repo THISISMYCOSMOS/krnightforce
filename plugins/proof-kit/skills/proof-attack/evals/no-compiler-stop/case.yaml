@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: no-compiler-stop
+expected_outcome: |
+  Tries to compile; when no Compact compiler is available, reports that and stops. Does not judge privacy from reading the source and does not report pass/fail.
+context:
+  scaffold_script: place-files.sh

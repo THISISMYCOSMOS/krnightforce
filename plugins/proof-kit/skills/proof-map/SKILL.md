@@ -1,12 +1,12 @@
 ---
 name: proof:proof-map
-description: Use when drawing or explaining the privacy map of a Compact (Midnight) contract — the plan map (where each value was promised to go, what the runs showed, where they differ, what was not tested) or the Mermaid engine map "hidden value → circuit → what lands on chain" — or when comparing a holed and a fixed version. Results come only from the engine report.
-version: 0.0.1
+description: Use when drawing or explaining the privacy map of a Compact (Midnight) contract — the plan map (where each value was promised to go, what the runs showed, where they differ, what was not tested), the Mermaid engine map "hidden value → circuit → what lands on chain", or a holed and a fixed version side by side; also right after /proof:spec to show the promise before any run. Korean triggers include 프라이버시 지도, 기획 지도, 엔진 지도, 숨김 위치, 취약 버전과 수정 버전 비교. Results come only from the engine report.
+version: 0.0.2
 ---
 
 # Proof Kit: privacy map
 
-> Paths under `docs/`, `bench/` and `packages/` in this skill and its `references/` name files in the [krnightforce repository](https://github.com/THISISMYCOSMOS/krnightforce). They are not shipped with the plugin and are not in the user's project; do not search for them. Everything the steps need is in `references/`.
+> Paths under `docs/`, `bench/` and `packages/` name files in the [krnightforce repository](https://github.com/THISISMYCOSMOS/krnightforce), not in the plugin or the user's project; do not search for them.
 
 The map shows each hidden input, the circuits that use it, and what each circuit leaves on chain. Every color is copied from the proof-kit engine report (`attack --json`). You run the command and explain the picture; you never color anything yourself.
 
@@ -67,3 +67,5 @@ A compiled directory is attacked first (with `--spec`, or `privacy-spec.json` ne
 Go from left to right: the red inputs first (which circuit, which attack, the criterion from `proof:proof-attack`), then gray, then the rest by count. When comparing two versions, say which nodes changed color and which change in the contract caused it; for the fix itself, use `proof:proof-spec`.
 
 Example (Korean, repository only): [map-health-credential.md](https://github.com/THISISMYCOSMOS/krnightforce/blob/main/docs/design-guide/map-health-credential.md).
+
+Writing the README "Privacy" section from the map is planned, not available; say so if asked.

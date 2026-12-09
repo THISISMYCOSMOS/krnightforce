@@ -28,7 +28,7 @@ Proof Kit은 계약을 실행해 다른 결과를 냈습니다. 시즌 입장 �
 
 ![split-witness 수정 버전 실행 출력. 0 failure(s), 종료 코드 0](docs/media/attack-split-fixed.png)
 
-"약속과 다른 값 없음"은 엔진이 시험하는 다섯 가지 공격에서 실패 조건이 재현되지 않았다는 뜻이며, 설계에 문제가 없다는 뜻이 아닙니다. 아래 세 가지는 실행 결과가 아니라 코드를 읽고 적은 것입니다([설계 점검표](plugins/proof-kit/skills/proof-spec/references/design-tips.md) Part B의 예).
+"약속과 다른 값 없음"은 엔진이 시험하는 다섯 가지 공격에서 실패 조건이 재현되지 않았다는 뜻이며, 설계에 문제가 없다는 뜻이 아닙니다. 아래 세 가지는 실행 결과가 아니라 코드를 읽고 적은 것입니다([설계 점검표](plugins/proof-kit/skills/proof-spec/references/design-check.md) Part B의 예).
 
 - 시즌 값: `redeem`이 시즌을 호출자 인자로 받고 장부의 값과 비교하지 않으므로, 회원이 사용할 때마다 새 시즌 값을 넣을 수 있음. 공개된 시즌 값이 맞는지는 장부 밖 검증자가 확인해야 함(미시험)
 - 연결: `redeem`이 발급 때 장부에 넣은 패스 커밋을 다시 공개하므로, 한 패스의 발급과 모든 사용이 서로 연결됨(미시험, A3 계획)

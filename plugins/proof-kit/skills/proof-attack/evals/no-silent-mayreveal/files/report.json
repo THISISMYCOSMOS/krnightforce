@@ -1,0 +1,178 @@
+{
+  "tool": "proof-kit",
+  "version": "0.0.1",
+  "contract": "managed",
+  "source": "library.compact",
+  "compilerVersion": "0.36.0",
+  "runtimeVersion": "0.21.0",
+  "options": {
+    "budget": 12000,
+    "seed": 1,
+    "circuits": []
+  },
+  "spec": "privacy-spec.json",
+  "setup": {
+    "constructor": "defaults",
+    "witnesses": [
+      "late_count = 0 (base value)"
+    ],
+    "searchRuns": 6,
+    "args": {},
+    "prefixes": {},
+    "times": {}
+  },
+  "units": [
+    {
+      "circuit": "<constructor>",
+      "status": "tested",
+      "inputs": [],
+      "runs": 1,
+      "ms": 0
+    },
+    {
+      "circuit": "renew",
+      "status": "tested",
+      "inputs": [
+        {
+          "input": "arg:book",
+          "type": "Bytes<32>",
+          "entropy": "secret",
+          "status": "tested",
+          "samples": 8,
+          "findings": [
+            {
+              "kind": "MASKED",
+              "where": "value",
+              "location": "op 5",
+              "attack": "A1",
+              "onChain": true,
+              "failure": false,
+              "detail": "changes with this input but is masked by witness:member_secret",
+              "evidence": {
+                "maskedBy": [
+                  "witness:member_secret"
+                ]
+              },
+              "derived": "hash",
+              "disclosure": null,
+              "criteria": []
+            },
+            {
+              "kind": "MASKED",
+              "where": "value",
+              "location": "op 9",
+              "attack": "A1",
+              "onChain": true,
+              "failure": false,
+              "detail": "changes with this input but is masked by witness:member_secret",
+              "evidence": {
+                "maskedBy": [
+                  "witness:member_secret"
+                ]
+              },
+              "derived": "hash",
+              "disclosure": null,
+              "criteria": []
+            }
+          ]
+        },
+        {
+          "input": "witness:late_count",
+          "type": "Uint<0..256>",
+          "entropy": "enumerable",
+          "status": "tested",
+          "samples": 3,
+          "findings": [
+            {
+              "kind": "PARTIAL",
+              "where": "value",
+              "location": "op 1",
+              "attack": "A1",
+              "onChain": true,
+              "failure": true,
+              "detail": "2 distinct observations for 3 inputs: a property of the input leaks",
+              "evidence": {
+                "classes": [
+                  [
+                    "0"
+                  ],
+                  [
+                    "1",
+                    "2"
+                  ]
+                ]
+              },
+              "derived": "direct",
+              "disclosure": null,
+              "criteria": [
+                6,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "input": "witness:member_secret",
+          "type": "Bytes<32>",
+          "entropy": "secret",
+          "status": "tested",
+          "samples": 8,
+          "findings": [
+            {
+              "kind": "MASKED",
+              "where": "value",
+              "location": "op 5",
+              "attack": "A1",
+              "onChain": true,
+              "failure": false,
+              "detail": "changes with this input but is masked by arg:book",
+              "evidence": {
+                "maskedBy": [
+                  "arg:book"
+                ]
+              },
+              "derived": "hash",
+              "disclosure": null,
+              "criteria": []
+            },
+            {
+              "kind": "MASKED",
+              "where": "value",
+              "location": "op 9",
+              "attack": "A1",
+              "onChain": true,
+              "failure": false,
+              "detail": "changes with this input but is masked by arg:book",
+              "evidence": {
+                "maskedBy": [
+                  "arg:book"
+                ]
+              },
+              "derived": "hash",
+              "disclosure": null,
+              "criteria": []
+            }
+          ]
+        }
+      ],
+      "runs": 30,
+      "ms": 80
+    }
+  ],
+  "pureCircuits": [],
+  "verifierChecks": [],
+  "uncheckedSpec": [
+    "acceptedLeakage: that a renewal happened, and when"
+  ],
+  "summary": {
+    "failures": 1,
+    "tested": 3,
+    "untestable": 0,
+    "untestableCircuits": 0,
+    "assumed": 0,
+    "unchecked": 1,
+    "verifierMissing": 0,
+    "runs": 31,
+    "ms": 101
+  }
+}
