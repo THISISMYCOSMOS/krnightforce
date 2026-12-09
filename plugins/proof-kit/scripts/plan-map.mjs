@@ -414,6 +414,7 @@ export function planExtras(spec, report = null) {
 					if (id && known.has(id)) uses.add(id);
 				}
 		return {
+			off: !st.circuit,
 			name: stepName(String(st.does ?? "")),
 			actor: st.actor ?? "",
 			does: st.does ?? "",
@@ -482,7 +483,7 @@ export function planExtras(spec, report = null) {
 /** The plan extras as page fragments. Kept apart from render() so the page layout can move them. */
 export function planExtrasHtml(spec, x) {
 	const flow = x.flow.length
-		? `<nav class="flow" aria-label="흐름">${x.flow.map((f, i) => `<button type="button" data-step="${i}" data-uses="${esc(JSON.stringify(f.uses))}" aria-pressed="false"><span class="who">${esc(f.actor || "누가?")}</span><span class="what">${esc(f.name)}</span><span class="n">${f.uses.length ? `값 ${f.uses.length}개` : "값 없음"}</span></button>`).join("")}</nav><p class="flowinfo sub" id="flowinfo" data-steps="${esc(JSON.stringify(x.flow.map((f) => ({ a: f.actor, d: f.does, l: f.labels, s: f.seen }))))}"></p>`
+		? `<nav class="flow" aria-label="흐름">${x.flow.map((f, i) => `<button type="button" data-step="${i}" data-uses="${esc(JSON.stringify(f.uses))}" aria-pressed="false"${f.off ? ' class="off"' : ""}><span class="who">${esc(f.actor || "누가?")}</span><span class="what">${esc(f.name)}</span><span class="n">${f.off ? "체인 밖" : f.uses.length ? `값 ${f.uses.length}개` : "값 없음"}</span></button>`).join("")}</nav><p class="flowinfo sub" id="flowinfo" data-steps="${esc(JSON.stringify(x.flow.map((f) => ({ a: f.actor, d: f.does, l: f.labels, s: f.seen }))))}"></p>`
 		: "";
 	const cell = (a) => (a.length ? a.map(esc).join(", ") : "없음");
 	const knows = x.knows.rows.length
@@ -619,7 +620,9 @@ export function render(spec, views, live = null) {
 	// kept for a run that differs from the promise.
 	const stepLine = (s, i) => {
 		const c = check.steps[i];
-		const type = c.type ? ` <span class="ty">${esc(c.type)}</span>` : "";
+		// A step with no circuit is something a person does outside the contract.
+		const off = s.circuit ? "" : ' <span class="ty">체인 밖</span>';
+		const type = `${c.type ? ` <span class="ty">${esc(c.type)}</span>` : ""}${off}`;
 		const more = c.open
 			? `<br><span class="open">미결정</span> <span class="need">필요: ${esc(c.needs)}</span>`
 			: c.chosen
@@ -805,6 +808,8 @@ h2{font-size:14px;font-weight:600;margin:0}
 .flow .who{font-size:12px;color:var(--sub)}
 .flow .what{font-size:14px;font-weight:500;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .flow .n{font-size:12px;color:var(--faint)}
+.flow .off .what{color:var(--sub)}
+.flow .off .n{color:var(--sub)}
 .flow button:hover .what{text-decoration:underline;text-underline-offset:3px}
 .flow button[aria-pressed=true]{border-top-color:var(--acc)}
 .flow button[aria-pressed=true] .what{color:var(--acc)}
