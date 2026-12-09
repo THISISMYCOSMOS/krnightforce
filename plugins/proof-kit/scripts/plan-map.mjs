@@ -518,7 +518,7 @@ h2{font-size:14px;font-weight:600;margin:0}
 .mh .b .on{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);padding:1px 10px;border:1px dashed var(--sub);border-radius:999px;background:var(--bg);font-size:12px;white-space:nowrap;z-index:1}
 .mh .k{font-size:12px;color:var(--sub)}
 .mh .l .k{color:var(--hidsub)}
-.mh .c{font-size:28px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}
+.mh .c{font-size:32px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}
 .mh .c small{font-size:14px;font-weight:500;margin-left:6px}
 .mh .r .c small{color:var(--sub)}
 .mh .l .c small{color:var(--hidsub)}
@@ -548,17 +548,25 @@ h2{font-size:14px;font-weight:600;margin:0}
 .row.none .v .ex{color:var(--sub)}
 .row.code .v{border-style:solid}
 /* A proof crosses the line; the value does not. */
-.row.fact>.b::after{content:"";position:absolute;left:-14px;right:-14px;top:50%;border-top:1px solid var(--ink)}
-.row.fact>.b::before{content:"";position:absolute;right:-16px;top:calc(50% - 3px);border:3px solid transparent;border-left:5px solid var(--ink)}
+.row.fact>.b::after{content:"";position:absolute;left:0;width:18px;top:50%;border-top:1px solid var(--ink)}
+.row.fact>.b::before{content:"";position:absolute;left:16px;top:calc(50% - 3.5px);border:3.5px solid transparent;border-left:6px solid var(--ink)}
 /* A run that differs from the promise: the only red on the page. */
 .row.diff>.l{box-shadow:inset 3px 0 0 var(--red)}
 .row.diff>.r{background:var(--redbg)}
 .row.diff .gets .what{color:var(--red);font-weight:600}
+.row.diff .gets .why{color:var(--red);font-size:12px}
 .row.diff .gets a{color:var(--red);font-size:12px}
+.row.diff+.det{margin:0;grid-template-columns:72px 1fr;gap:6px 16px;padding:16px 24px 18px;color:var(--ink)}
+.row.diff+.det dt{color:var(--sub)}.row.diff+.det dd{margin:0}
+.row.diff+.det .copy{margin-top:2px}
+/* Where a value that just crossed the line used to be. */
+.ghost{display:inline-block;padding:0 10px;border:1px dashed var(--faint);border-radius:999px;font-size:13px;color:var(--faint);animation:fade 9s ease-in forwards}
+.l .ghost{border-color:var(--hidsub);color:var(--hidsub)}
 /* What just changed: a thin mark that fades, never a badge on every card. */
+.row.diff.changed>.l::before{display:none}
 .row.changed>.l::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--hidacc);animation:fade 9s ease-in forwards}
 .row.changed>.l,.row.changed>.r{position:relative}
-.row.changed .just{display:inline;font-size:11px;color:var(--acc);font-weight:600;margin-left:6px;animation:fade 9s ease-in forwards}
+.row.changed .just{display:inline;font-size:11px;color:var(--acc);font-weight:600;margin-right:6px;animation:fade 9s ease-in forwards}
 .just{display:none}
 .row.changed>.l .just{color:var(--hidacc)}
 @keyframes fade{0%,70%{opacity:1}100%{opacity:0}}
@@ -566,6 +574,7 @@ h2{font-size:14px;font-weight:600;margin:0}
 .v.moving .ex{display:none}
 .det{display:none;grid-column:1/-1;padding:12px 20px 16px;border-top:1px solid var(--line);background:var(--bg);font-size:13px;color:var(--sub)}
 .row[aria-expanded=true]+.det{display:grid;gap:6px}
+.row.diff[aria-expanded=true]+.det{gap:6px 16px}
 .det a{color:var(--red)}
 .copy{justify-self:start;padding:2px 10px;border:1px solid var(--line);border-radius:6px;color:var(--ink)}
 .mf{display:flex;justify-content:space-between;gap:16px;padding:10px 20px;border-top:1px solid var(--line);font-size:12px;color:var(--sub)}
@@ -626,7 +635,7 @@ function stampText(t){return String(t).replace(/^가린 값만 체인에/,"가�
 function row(x,place,v){
  const st=x.result.st,diff=st==="diff";
  const ex=x.share?x.share+'도 봄':'';
- const name='<span class="v" data-id="'+e(x.input)+'"><span class="nm">'+e(x.label)+(x.assumed?'<span class="tag">추천으로 정함</span>':'')+(place==="code"?'<span class="tag">약속에 없음</span>':'')+'<span class="just">방금</span></span>'+(ex?'<span class="ex">'+e(ex)+'</span>':'')+'</span>';
+ const name='<span class="v" data-id="'+e(x.input)+'"><span class="nm"><span class="just">방금</span>'+e(x.label)+(x.assumed?'<span class="tag">추천으로 정함</span>':'')+(place==="code"?'<span class="tag">약속에 없음</span>':'')+'</span>'+(ex?'<span class="ex">'+e(ex)+'</span>':'')+'</span>';
  const run=v.pending||st==="none"?'':'<span class="st '+st+'">'+(place==="public"||st!=="ok"?'':'체인에는 ')+e(stampText(x.result.text))+'</span>';
  let L='',R='';
  if(place==="none"||place==="code"){L='';R=''}
@@ -636,17 +645,19 @@ function row(x,place,v){
   const what=place==="fact"?'<span class="what">조건만: '+e(x.facts.join(", ")||"조건이 맞다는 것")+'</span>':'';
   R='<span class="gets">'+what+run+'</span>';
  }
- if(diff){const d=v.diffs.find(d=>d.id===(x.result.id||x.input))||{};R='<span class="gets">'+(place==="public"?name:'')+'<span class="what">'+e(LEAK[d.row]||"약속과 다르게 드러남")+'</span><a href="#d-'+e(x.result.id||x.input)+'">무엇이 다른지 보기</a></span>'}
+ if(diff){const d=v.diffs.find(d=>d.id===(x.result.id||x.input))||{};const m=/recovered the hidden value (.+?) after (\\d+) candidates/.exec(d.evidence||"");R='<span class="gets">'+(place==="public"?name:'')+'<span class="what">'+e(LEAK[d.row]||"약속과 다르게 드러남")+'</span>'+(m?'<span class="why">후보 '+e(m[2])+'개 대입으로 원래 값('+e(m[1])+') 찾음</span>':'<a href="#d-'+e(x.result.id||x.input)+'">무엇이 다른지 보기</a>')+'</span>'}
  const mid=place==="none"||place==="code"?name:'';
  const ask='「'+x.label+'」 자리를 바꾸고 싶어. 가능한 선택지와 각각 무엇이 달라지는지 알려 줘.';
- const det='<div class="det">'+(x.why?'<span>'+(x.assumed?'추천 이유: ':'이유: ')+e(x.why)+'</span>':'')+(st!=="none"&&!v.pending?'<span>실행 결과: '+e(x.result.text)+'</span>':'')+'<code>'+e(x.input)+'</code>'+(place!=="code"?'<span>바꾸려면 Claude에게 이렇게 말하기</span><button class="copy" data-copy="'+e(ask)+'">'+e(ask)+' (복사)</button>':'')+'</div>';
- return '<div class="row '+place+(diff?' diff':'')+'" role="button" tabindex="0" aria-expanded="false" data-id="'+e(x.input)+'" data-place="'+place+'" data-stamp="'+e(x.result.text)+'"><div class="l">'+L+'</div><div class="b">'+mid+'</div><div class="r">'+R+'</div></div>'+det;
+ const fix='「'+x.label+'」 값이 약속과 달리 체인 기록으로 드러남. 약속대로 숨기도록 고쳐 줘.';
+ const dd=diff?(v.diffs.find(d=>d.id===(x.result.id||x.input))||{}):null;
+ const det=diff?'<dl class="det">'+(x.why?'<dt>약속</dt><dd>'+e(x.why)+'</dd>':'')+'<dt>실제</dt><dd>'+e(dd.meaning)+'</dd>'+(dd.next?'<dt>다음 행동</dt><dd>'+e(dd.next)+'</dd>':'')+'<dt>고치려면</dt><dd><button class="copy" data-copy="'+e(fix)+'">'+e(fix)+' (복사)</button></dd></dl>':'<div class="det">'+(x.why?'<span>'+(x.assumed?'추천 이유: ':'이유: ')+e(x.why)+'</span>':'')+(st!=="none"&&!v.pending?'<span>실행 결과: '+e(x.result.text)+'</span>':'')+'<code>'+e(x.input)+'</code>'+(place!=="code"?'<span>바꾸려면 Claude에게 이렇게 말하기</span><button class="copy" data-copy="'+e(ask)+'">'+e(ask)+' (복사)</button>':'')+'</div>';
+ return '<div class="row '+place+(diff?' diff':'')+'" role="button" tabindex="0" aria-expanded="'+diff+'" data-id="'+e(x.input)+'" data-place="'+place+'" data-stamp="'+e(x.result.text)+'"><div class="l">'+L+'</div><div class="b">'+mid+'</div><div class="r">'+R+'</div></div>'+det;
 }
 function remember(){try{const pos={};document.querySelectorAll(".row[data-id]").forEach(c=>{const n=c.querySelector(".v"),r=n.getBoundingClientRect();pos[c.dataset.id]={x:r.left+scrollX,place:c.dataset.place,stamp:c.dataset.stamp}});sessionStorage.setItem("pk",JSON.stringify({cur,y:scrollY,pos}))}catch{}}
 function replay(k){
  const news=[];
  document.querySelectorAll(".row[data-id]").forEach(c=>{
-  const o=k.pos[c.dataset.id],nm=c.querySelector(".nm").firstChild.textContent;
+  const o=k.pos[c.dataset.id],nm=[...c.querySelector(".nm").childNodes].find(n=>n.nodeType===3).textContent;
   if(!o){c.classList.add("changed");news.push('<b>'+e(nm)+'</b> 새로 생김');return}
   const moved=o.place!==c.dataset.place,stamped=o.stamp!==c.dataset.stamp;
   if(moved)news.push('<b>'+e(nm)+'</b> '+e(PLACE[o.place])+' → '+e(PLACE[c.dataset.place]));
@@ -657,6 +668,7 @@ function replay(k){
   if(moved&&dx){n.style.transform=base+'translateX('+dx+'px)';requestAnimationFrame(()=>requestAnimationFrame(()=>{n.classList.add("moving");n.style.transform=base.trim()}));n.addEventListener("transitionend",()=>n.classList.remove("moving"),{once:true})}
  });
  const ch=document.querySelectorAll(".row.changed");if(ch.length>3)ch.forEach(c=>c.classList.remove("changed"));
+ else ch.forEach(c=>{const o=k.pos[c.dataset.id];if(!o||o.place===c.dataset.place)return;const side=p=>p==="public"?"r":p==="device"||p==="fact"?"l":null;const was=side(o.place),now=side(c.dataset.place);if(!was||was===now)return;const g=document.createElement("span");g.className="ghost";g.textContent=was==="r"?"← "+PLACE[o.place]+"였음":PLACE[o.place]+"이었음 →";c.querySelector("."+was).append(g)});
  const gone=Object.keys(k.pos).filter(id=>!document.querySelector('.row[data-id="'+CSS.escape(id)+'"]'));
  if(gone.length)news.push('지도에서 빠진 값 '+gone.length+'개');
  document.getElementById("news").innerHTML=news.length?'<span class="dot"></span>'+(news.length>1?'방금 '+news.length+'개 바뀜 · ':'방금 바뀜 · ')+news.slice(0,3).join(' · ')+(news.length>3?' · 외 '+(news.length-3)+'개':''):'';
