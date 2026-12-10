@@ -40,8 +40,8 @@ export const GUIDE = {
 		meaning: "Anyone reading the chain sees {input} of {circuit} as it is.",
 		next: 'If it may be public, record it in privacy-spec.json `mayReveal` with the reason (/proof:spec). If not, apply "Hide a value: salted commitment", or "Reveal only a fact" when only a property is needed.',
 		ko: {
-			meaning: "체인을 읽는 누구나 {input} 값을 그대로 확인 가능 ({circuit} 단계)",
-			next: '공개해도 되는 값이면 privacy-spec.json mayReveal에 이유와 함께 기록(/proof:spec). 아니면 "Hide a value: salted commitment" 패턴, 조건만 필요하면 "Reveal only a fact" 패턴 적용',
+			meaning: "{circuit} 단계에서 체인에 남긴 {input} 값을 누구나 그대로 읽을 수 있습니다.",
+			next: "공개해도 되는 값이면 /proof:spec으로 privacy-spec.json의 mayReveal에 값과 이유를 기록하세요. 값을 숨겨야 하면 “Hide a value: salted commitment”, 조건만 공개하면 되면 “Reveal only a fact” 패턴을 적용하세요.",
 		},
 	},
 	"fail-recoverable": {
@@ -49,9 +49,8 @@ export const GUIDE = {
 			"{input} of {circuit} is behind a hash or commitment, but anyone can find it by trying candidates against what is on chain.",
 		next: 'Apply "Hide a value: salted commitment": a fresh nonce per value, kept by the user. Being listed in `mayReveal` does not cover this.',
 		ko: {
-			meaning:
-				"{input} 값은 해시·커밋 뒤에 있지만 후보 대입으로 체인 기록만으로 복원 가능 ({circuit} 단계)",
-			next: '"Hide a value: salted commitment" 패턴 적용: 값마다 새 nonce, 사용자가 보관. mayReveal 기록으로는 해결 안 됨',
+			meaning: "{circuit} 단계에서 {input} 값은 해시나 커밋으로 가려져 있지만, 체인 기록에 후보를 대입해 원래 값을 복원할 수 있습니다.",
+			next: "“Hide a value: salted commitment” 패턴을 적용하세요. 값마다 새 nonce를 쓰고 사용자 기기에 보관하세요. mayReveal에 공개 허용을 기록해도 복원은 여전히 가능합니다.",
 		},
 	},
 	"fail-recoverable-direct": {
@@ -59,9 +58,8 @@ export const GUIDE = {
 			"{circuit} puts a value made one-to-one from {input} on chain (not a hash), so anyone can work back to {input}.",
 		next: 'If {input} may be public, record it in privacy-spec.json `mayReveal` (`kind: "value"`) with the reason. If not, apply "Hide a value: salted commitment", or "Reveal only a fact" when only a property is needed.',
 		ko: {
-			meaning:
-				"{circuit} 단계가 {input} 값을 일대일로 바꾼 값(해시 아님)을 체인에 올려, 거꾸로 계산해 {input} 값을 되찾을 수 있음",
-			next: '공개해도 되는 값이면 privacy-spec.json mayReveal에 kind "value"로 이유와 함께 기록. 아니면 "Hide a value: salted commitment" 패턴, 조건만 필요하면 "Reveal only a fact" 패턴 적용',
+			meaning: "{circuit} 단계는 {input} 값에 역산할 수 있는 일대일 변환을 적용해 체인에 기록합니다. 이 기록을 거꾸로 계산하면 원래 값을 구할 수 있습니다.",
+			next: "공개해도 되는 값이면 privacy-spec.json의 mayReveal에 kind: \"value\"로 이유와 함께 기록하세요. 값을 숨겨야 하면 “Hide a value: salted commitment”, 조건만 공개하면 되면 “Reveal only a fact” 패턴을 적용하세요.",
 		},
 	},
 	"fail-partial": {
@@ -69,8 +67,8 @@ export const GUIDE = {
 			"The chain shows a property of {input} in {circuit}: different values give different public results, though some look the same.",
 		next: 'If that property is meant to be public, record it as `kind: "fact"` in `mayReveal`. If not, apply "Reveal only a fact" and disclose only the yes/no the design needs.',
 		ko: {
-			meaning: "{input} 값의 일부 성질이 체인 기록으로 드러남 ({circuit} 단계)",
-			next: '의도한 공개면 mayReveal에 kind "fact"로 기록. 아니면 "Reveal only a fact" 패턴으로 필요한 참·거짓만 공개',
+			meaning: "{circuit} 단계의 체인 기록을 보면 {input} 값의 일부 성질을 알 수 있습니다.",
+			next: "의도한 공개라면 mayReveal에 kind: \"fact\"로 기록하세요. 의도하지 않은 공개라면 “Reveal only a fact” 패턴으로 필요한 참·거짓만 공개하세요.",
 		},
 	},
 	"fail-partial-hash": {
@@ -78,9 +76,8 @@ export const GUIDE = {
 			"A hash or commitment of {input} in {circuit} goes on chain, and values that share a property give the same record, so the property can be read from it.",
 		next: 'Listing the fact in `mayReveal` does not clear this: a value recovered through a hash fails even when allowed. Apply "Hide a value: salted commitment" (a fresh nonce per value), or "Reveal only a fact" to disclose the yes/no directly instead of through the hash.',
 		ko: {
-			meaning:
-				"{input} 값의 해시·커밋이 체인에 오르고, 같은 성질의 값이면 같은 기록이 되어 그 성질이 드러남 ({circuit} 단계)",
-			next: 'mayReveal에 fact로 기록해도 해결 안 됨(해시에서 되찾은 값은 허용돼도 실패). "Hide a value: salted commitment" 패턴으로 값마다 새 nonce, 또는 "Reveal only a fact" 패턴으로 해시 대신 참·거짓을 직접 공개',
+			meaning: "{circuit} 단계는 {input} 값의 해시나 커밋을 체인에 기록합니다. 같은 성질을 가진 값이 같은 기록을 남겨 해당 성질을 알아낼 수 있습니다.",
+			next: "해시에서 성질을 알아낼 수 있으면 mayReveal에서 공개를 허용해도 실패로 판정합니다. “Hide a value: salted commitment” 패턴으로 값마다 새 nonce를 쓰거나, “Reveal only a fact” 패턴으로 필요한 참·거짓을 직접 공개하세요.",
 		},
 	},
 	"fail-path": {
@@ -88,9 +85,8 @@ export const GUIDE = {
 			"Which ledger cell {circuit} touches, or which steps it runs, depends on {input}, so a watcher learns it.",
 		next: 'Apply "Do not choose ledger cells by a hidden value".',
 		ko: {
-			meaning:
-				"{input} 값에 따라 {circuit} 단계가 건드리는 장부 칸이나 실행 경로가 달라짐. 지켜보는 사람이 값을 알 수 있음",
-			next: '"Do not choose ledger cells by a hidden value" 패턴 적용',
+			meaning: "{input} 값에 따라 {circuit} 단계가 접근하는 장부 칸이나 실행 경로가 달라집니다. 관찰자는 그 차이로 값을 알아낼 수 있습니다.",
+			next: "“Do not choose ledger cells by a hidden value” 패턴을 적용하세요.",
 		},
 	},
 	"fail-split-read": {
@@ -98,9 +94,8 @@ export const GUIDE = {
 			"{circuit} reads {input} more than once, so a user can pass the check with one value and use a different one.",
 		next: 'Apply "Read a secret witness once": read it into a local value once, then check and use that value.',
 		ko: {
-			meaning:
-				"{circuit} 단계가 {input} 값을 두 번 이상 읽음. 확인에는 등록 값, 사용에는 다른 값을 넣어도 통과",
-			next: '"Read a secret witness once" 패턴 적용: 한 번 읽어 지역 값으로 확인과 사용에 함께 씀',
+			meaning: "{circuit} 단계에서 {input} 값을 두 번 이상 읽습니다. 검사할 때 등록된 값을 넣고 실제로 사용할 때 다른 값을 넣어도 통과합니다.",
+			next: "“Read a secret witness once” 패턴을 적용하세요. 한 번 읽은 비밀을 지역 변수에 담고, 검사할 때와 사용할 때 그 변수를 쓰세요.",
 		},
 	},
 	"fail-foreign-path": {
@@ -108,9 +103,8 @@ export const GUIDE = {
 			"{circuit} accepts the Merkle path of another member's leaf, so a caller can act as a member without being one.",
 		next: 'Apply "Membership in a group": compute the leaf in the circuit from the caller\'s own secret and check the path against that leaf.',
 		ko: {
-			meaning:
-				"{circuit} 단계가 다른 회원 리프의 Merkle 경로를 받아들임. 등록되지 않은 사람도 회원처럼 통과",
-			next: '"Membership in a group" 패턴 적용: 호출자 비밀로 리프를 회로 안에서 계산하고 경로의 리프와 대조',
+			meaning: "{circuit} 단계가 다른 회원 리프의 Merkle 경로도 받아들입니다. 등록되지 않은 사람도 회원 자격 검사를 통과할 수 있습니다.",
+			next: "“Membership in a group” 패턴을 적용하세요. 호출자의 비밀로 회로 안에서 리프를 계산하고, 경로의 리프와 대조하세요.",
 		},
 	},
 	"public-declared": {
@@ -118,9 +112,8 @@ export const GUIDE = {
 			"{circuit} puts {input} (or a fact about it) on chain on purpose (the code discloses it), and no privacy-spec.json says whether that is intended.",
 		next: "Write privacy-spec.json with /proof:spec so the engine can tell an intended disclosure from a leak.",
 		ko: {
-			meaning:
-				"{circuit} 단계가 {input} 값(또는 그 사실)을 코드에서 직접 공개. 의도 여부를 적은 프라이버시 명세 없음",
-			next: "/proof:spec으로 privacy-spec.json 작성. 엔진이 의도한 공개와 누출을 구분하게 됨",
+			meaning: "{circuit} 단계는 {input} 값이나 그 값에 관한 사실을 코드에서 직접 공개합니다. 공개가 의도된 것인지 판단할 프라이버시 명세가 없습니다.",
+			next: "/proof:spec으로 privacy-spec.json을 작성하세요. 엔진이 명세를 기준으로 의도한 공개와 누출을 구분합니다.",
 		},
 	},
 	"public-spec": {
@@ -128,9 +121,8 @@ export const GUIDE = {
 			"{circuit} puts {input} (or a fact about it) on chain, and privacy-spec.json `mayReveal` allows it. The engine does not read the spec's fact sentence, so what the spec says and what the engine saw are shown side by side.",
 		next: "Check that the engine saw no more than the spec says. If it shows more (the whole value, or another property), narrow the spec or fix the contract.",
 		ko: {
-			meaning:
-				"{circuit} 단계가 {input} 값(또는 그 사실)을 공개하고 privacy-spec.json mayReveal이 허용. 엔진은 명세의 fact 문장을 읽지 않으므로 명세 문장과 엔진 관찰을 나란히 표시",
-			next: "엔진이 본 것이 명세 문장보다 많지 않은지 확인. 더 많이 드러나면(값 전체, 다른 성질) 명세를 좁히거나 계약 수정",
+			meaning: "{circuit} 단계는 {input} 값이나 그 값에 관한 사실을 공개하며, privacy-spec.json의 mayReveal이 이를 허용합니다. 엔진은 fact 문장의 의미까지 판정하지 않습니다. 사용자가 직접 비교할 수 있도록 명세 문장과 관찰 결과를 나란히 보여 줍니다.",
+			next: "실제로 공개된 내용이 명세에서 허용한 범위 안에 있는지 확인하세요. 값 전체나 다른 성질까지 드러나면 명세의 허용 범위를 좁히거나 계약을 수정하세요.",
 		},
 	},
 	"no-spec": {
@@ -138,9 +130,8 @@ export const GUIDE = {
 			"This run used no privacy-spec.json (none was given and none sits next to the contract), so it was judged without your promise: every value the code discloses directly passes as declared.",
 		next: "Pass the spec with `--spec <path>` (or put privacy-spec.json next to the contract) and run again.",
 		ko: {
-			meaning:
-				"이번 실행은 privacy-spec.json 없이 판정(지정 없음, 계약 옆에도 없음). 내 약속 없이 판정해 코드가 직접 공개한 값은 모두 선언된 공개로 통과",
-			next: "--spec <경로>로 명세를 넘기거나 계약 옆에 privacy-spec.json을 두고 다시 실행",
+			meaning: "이번 실행은 명세 파일을 지정하지 않았고 계약 파일 옆에도 privacy-spec.json이 없어, 코드에서 직접 공개한 값을 모두 선언된 공개로 처리했습니다.",
+			next: "--spec <경로>로 명세 파일을 지정하거나, 계약 파일 옆에 privacy-spec.json을 두고 다시 실행하세요.",
 		},
 	},
 	"untestable-circuit": {
@@ -148,9 +139,8 @@ export const GUIDE = {
 			"{circuit} could not be run from the engine's setup, so nothing in it was tested. This is not a pass.",
 		next: "Read the error in the reason. Usually the circuit needs an earlier call or a second user. Check its inputs by hand with the design check (proof:proof-spec, design-tips Part B) and say so in the report.",
 		ko: {
-			meaning:
-				"{circuit} 단계를 엔진 준비 과정에서 실행하지 못해 그 안의 값 전부 미시험. 통과 아님",
-			next: "사유의 오류 확인. 보통 앞선 호출이나 두 번째 사용자가 필요한 경우. 설계 점검(design-tips Part B)으로 입력을 손으로 확인하고 미시험으로 표시",
+			meaning: "엔진이 준비 과정에서 {circuit} 단계를 실행하지 못했습니다. 이 단계의 모든 값은 테스트하지 않은 상태입니다.",
+			next: "실패 사유에 표시된 오류를 확인하세요. 이 단계에 앞선 호출이나 두 번째 사용자가 필요한 경우가 있습니다. 설계 점검 문서(design-tips Part B)를 따라 입력을 직접 확인하고 테스트하지 않은 값으로 표시하세요.",
 		},
 	},
 	"untestable-type": {
@@ -158,8 +148,8 @@ export const GUIDE = {
 			"The engine cannot build values of the type of {input} in {circuit}, so it was not varied. This is not a pass.",
 		next: "Check this input by hand with the design check (proof:proof-spec, design-tips Part B) and list it as untested.",
 		ko: {
-			meaning: "엔진이 {input} 값의 타입을 만들 수 없어 바꿔 보지 못함 ({circuit} 단계). 통과 아님",
-			next: "설계 점검(design-tips Part B)으로 손으로 확인하고 미시험으로 표시",
+			meaning: "엔진이 {input} 값의 타입에 맞는 테스트 값을 만들 수 없어, {circuit} 단계에서 이 값을 바꿔 보는 테스트를 하지 못했습니다.",
+			next: "설계 점검 문서(design-tips Part B)를 따라 직접 확인하고 테스트하지 않은 값으로 표시하세요.",
 		},
 	},
 	"untestable-rejected": {
@@ -167,9 +157,8 @@ export const GUIDE = {
 			"{circuit} rejects every other value of {input}, so the engine could not vary it. A check may bind it, but that was not shown. This is not a pass.",
 		next: "Find the check that rejects other values and confirm it ties the input to something the contract or an issuer vouches for (bound by, in circuit-design.md).",
 		ko: {
-			meaning:
-				"{circuit} 단계가 {input} 자리에 다른 값을 넣으면 모두 거절해 바꿔 보지 못함. 확인으로 묶였을 수 있으나 미증명. 통과 아님",
-			next: "다른 값을 거절하는 확인을 찾아, 계약이나 발급자가 보증하는 값에 묶이는지 circuit-design.md의 bound by에 기록",
+			meaning: "{circuit} 단계에서 {input} 자리에 넣은 다른 값이 모두 거절됐습니다. 검사가 입력값을 특정 값에 묶고 있을 수 있지만, 이번 실행으로는 확인하지 못했습니다.",
+			next: "다른 값을 거절하는 검사를 찾아보세요. 계약이나 발급자가 보증한 값에 입력값을 묶는지 확인하고, circuit-design.md의 bound by에 기록하세요.",
 		},
 	},
 	"untestable-run-cap": {
@@ -177,8 +166,8 @@ export const GUIDE = {
 			"The run limit for {circuit} was reached before every attack run on {input} happened. This is not a pass.",
 		next: "Run /proof:attack again with a larger `--budget` (the run limit is the budget plus 2000).",
 		ko: {
-			meaning: "{circuit} 단계의 실행 한도에 걸려 {input} 값 공격 실행이 다 끝나지 않음. 통과 아님",
-			next: "/proof:attack을 더 큰 --budget으로 다시 실행 (실행 한도는 budget + 2000)",
+			meaning: "{circuit} 단계가 실행 한도에 도달해 {input} 값의 테스트를 끝내지 못했습니다.",
+			next: "--budget을 높여 /proof:attack을 다시 실행하세요. 실행 한도는 budget + 2000입니다.",
 		},
 	},
 	"untestable-budget": {
@@ -186,9 +175,8 @@ export const GUIDE = {
 			"{input} of {circuit} looks guessable, but it was not found within the candidates tried. It may still be found with more tries. This is not a pass.",
 		next: "Give the value's real range in privacy-spec.json (`range`), or run again with a larger `--budget`.",
 		ko: {
-			meaning:
-				"{input} 값은 추측 가능한 값으로 보이나 시도한 후보 안에서 찾지 못함 ({circuit} 단계). 더 시도하면 찾을 수 있음. 통과 아님",
-			next: "privacy-spec.json에 실제 범위(range) 기록, 또는 더 큰 --budget으로 다시 실행",
+			meaning: "{circuit} 단계의 {input} 값은 추측할 수 있는 값으로 보이지만, 이번에 시도한 후보에서는 찾지 못했습니다. 후보를 더 시도하면 찾을 수도 있습니다.",
+			next: "privacy-spec.json의 range에 실제 값의 범위를 기록하거나, --budget을 높여 다시 실행하세요.",
 		},
 	},
 	"untestable-hash-log": {
@@ -196,9 +184,8 @@ export const GUIDE = {
 			"The engine could not recognize the compiled contract's runtime import, so it could not tell hashes from plain values for {input} in {circuit}. This is not a pass.",
 		next: "Compile with Compact compiler 0.36.0 and the matching @midnight-ntwrk/compact-runtime, then run again.",
 		ko: {
-			meaning:
-				"엔진이 컴파일된 계약의 런타임 import를 알아보지 못해 {input} 값의 해시와 평문을 구분 못 함 ({circuit} 단계). 통과 아님",
-			next: "Compact 컴파일러 0.36.0과 맞는 @midnight-ntwrk/compact-runtime으로 컴파일 후 다시 실행",
+			meaning: "엔진이 컴파일된 계약의 런타임 import를 인식하지 못해 {circuit} 단계의 {input} 값이 해시인지 평문인지 구분하지 못했습니다.",
+			next: "Compact 컴파일러 0.36.0과 호환되는 @midnight-ntwrk/compact-runtime을 사용해 다시 컴파일한 뒤 실행하세요.",
 		},
 	},
 	"note-assumed-entropy": {
@@ -206,9 +193,8 @@ export const GUIDE = {
 			"{input} of {circuit} goes on chain as a hash or tag, and the engine assumed from its name and type that it cannot be guessed. Recovery was not tried.",
 		next: "If the value is not truly random (a date, an id number, a small count), give its range in privacy-spec.json (`range`) and run again.",
 		ko: {
-			meaning:
-				"{input} 값이 해시·태그로 체인에 오름. 이름과 타입만 보고 추측 불가 값으로 가정, 복원 시도 없음 ({circuit} 단계)",
-			next: "완전한 무작위 값이 아니면(날짜, 번호, 작은 개수) privacy-spec.json에 range 기록 후 다시 실행",
+			meaning: "{circuit} 단계에서 {input} 값은 해시나 태그로 체인에 남습니다. 엔진은 이름과 타입만 보고 추측할 수 없는 값으로 가정해 복원을 시도하지 않았습니다.",
+			next: "날짜, 번호, 작은 개수처럼 완전히 무작위인 값이 아니라면 privacy-spec.json에 range를 기록한 뒤 다시 실행하세요.",
 		},
 	},
 	"note-tag": {
@@ -216,9 +202,8 @@ export const GUIDE = {
 			"{input} of {circuit} goes on chain as a tag that is the same every time for the same value, so two actions with the same value can be linked.",
 		next: 'If these actions must not be linkable, apply "One action per member, unlinkable: scoped nullifier". Otherwise nothing.',
 		ko: {
-			meaning:
-				"{input} 값이 같으면 늘 같은 태그로 체인에 오름 ({circuit} 단계). 같은 값을 쓴 두 행동 연결 가능",
-			next: '연결되면 안 되는 행동이면 "One action per member, unlinkable: scoped nullifier" 패턴 적용. 아니면 조치 없음',
+			meaning: "{circuit} 단계에서 {input} 값이 같으면 체인에 같은 태그가 남습니다. 두 동작에서 같은 값을 썼는지 태그로 알 수 있습니다.",
+			next: "두 동작을 연결할 수 없어야 한다면 “One action per member, unlinkable: scoped nullifier” 패턴을 적용하세요. 연결을 허용하는 설계라면 조치가 필요 없는 항목입니다.",
 		},
 	},
 	"link-clue": {
@@ -226,9 +211,8 @@ export const GUIDE = {
 			"privacy-spec.json says {circuit} must not be linkable, but {input} goes on chain there as a fixed tag: calls that use the same {input} leave the same tag, so they can be linked. No attack checks linking yet (A3 is planned); this only reads the tags already found.",
 		next: 'Apply "One action per member, unlinkable: scoped nullifier": mix a scope (round, season) into the tag. If the link is acceptable after all, move it from `unlinkable` to `acceptedLeakage`.',
 		ko: {
-			meaning:
-				"명세는 {circuit} 단계를 연결되면 안 된다고 했지만 {input} 값이 그 단계에서 고정 태그로 체인에 오름. 같은 {input} 값을 쓴 호출은 같은 태그를 남겨 연결 가능. 연결 공격(A3)은 계획 단계, 이미 찾은 태그만 읽은 결과",
-			next: '"One action per member, unlinkable: scoped nullifier" 패턴으로 태그에 범위(회차, 시즌)를 섞음. 연결을 받아들이면 unlinkable에서 acceptedLeakage로 옮김',
+			meaning: "명세에 따르면 {circuit} 단계의 호출은 서로 연결할 수 없어야 합니다. 현재는 같은 {input} 값을 쓴 호출이 체인에 같은 태그를 남겨 연결 단서가 됩니다. 이 결과는 이미 관찰한 태그를 바탕으로 했으며, 연결 공격(A3) 테스트는 계획 단계입니다.",
+			next: "“One action per member, unlinkable: scoped nullifier” 패턴을 적용해 태그에 회차나 시즌 같은 범위를 포함하세요. 연결을 허용하기로 했다면 unlinkable 항목을 acceptedLeakage로 옮기세요.",
 		},
 	},
 	"note-no-hidden": {
@@ -236,9 +220,8 @@ export const GUIDE = {
 			"{circuit} took no hidden input in this run: it uses only public arguments and ledger state, so there was nothing to hide and nothing to attack.",
 		next: "Nothing, if the design says this step uses no secret. If it should use one (an owner key, a member secret), check that the circuit reads the witness.",
 		ko: {
-			meaning:
-				"{circuit} 단계는 이번 실행에서 숨긴 입력 없음. 공개 인자와 장부 상태만 사용해 숨길 값도 공격할 값도 없음",
-			next: "설계상 비밀을 쓰지 않는 단계면 조치 없음. 비밀(소유자 키, 회원 비밀)을 써야 하는 단계면 회로가 witness를 읽는지 확인",
+			meaning: "이번 실행에서 {circuit} 단계는 공개 인자와 장부 상태만 사용했습니다. 테스트할 비공개 입력이 없습니다.",
+			next: "소유자 키나 회원 비밀을 써야 하는 단계라면 회로가 witness를 읽는지 확인하세요. 설계상 비공개 입력을 쓰지 않는 단계라면 조치가 필요 없습니다.",
 		},
 	},
 	"note-setup-follow": {
@@ -246,9 +229,8 @@ export const GUIDE = {
 			"{input} of {circuit} could only be varied together with the setup calls before it, so a leak through a value those calls wrote cannot be seen.",
 		next: "Check by hand whether the earlier call writes {input} (or something made from it) to the ledger.",
 		ko: {
-			meaning:
-				"{input} 값은 앞선 준비 호출과 함께 바꿔야만 시험 가능. 준비 호출이 쓴 값을 통한 누출은 확인 불가 ({circuit} 단계)",
-			next: "앞선 호출이 {input} 값(또는 그로 만든 값)을 장부에 쓰는지 손으로 확인",
+			meaning: "{circuit} 단계에서 {input} 값은 앞선 준비 호출과 함께 바꿔야 테스트할 수 있습니다. 준비 호출이 장부에 쓴 값을 통해 정보가 드러나는지는 확인하지 못했습니다.",
+			next: "앞선 호출이 {input} 값이나 그 값으로 만든 결과를 장부에 쓰는지 직접 확인하세요.",
 		},
 	},
 	"note-setup-wrote": {
@@ -256,9 +238,8 @@ export const GUIDE = {
 			"The value that differed in {circuit} equals a value an earlier setup call wrote, so this may be that write read back, or a real leak of {input}.",
 		next: "Check by hand which ledger cell holds it. The verdict stands until then.",
 		ko: {
-			meaning:
-				"{circuit} 단계에서 달라진 값이 앞선 준비 호출이 쓴 값과 같음. 다시 읽은 값인지 {input} 값의 실제 누출인지 미구분",
-			next: "어느 장부 칸에 있는지 손으로 확인. 그 전까지 판정 유지",
+			meaning: "{circuit} 단계에서 달라진 값이 앞선 준비 호출에서 쓴 값과 같습니다. 이전 기록을 다시 읽은 것인지, {input} 값이 실제로 드러난 것인지 이번 실행으로는 구분할 수 없습니다.",
+			next: "해당 값이 기록된 장부 칸을 직접 확인하세요. 확인할 때까지 현재 판정을 유지하세요.",
 		},
 	},
 	"note-t2-only": {
@@ -266,9 +247,8 @@ export const GUIDE = {
 			"{circuit} rejects every other whole value of {input}, so only the split-read test ran on it, and it showed the reads are not tied together (the failure above). Exposure and recovery were not tested on this input.",
 		next: "Fix the split-read failure first, then run /proof:attack again so the whole-value tests can run.",
 		ko: {
-			meaning:
-				"{circuit} 단계가 {input} 자리의 다른 값을 모두 거절해 나눠 읽기 시험만 실행, 그 시험에서 읽기끼리 묶이지 않음이 드러남(위 실패). 노출·복원 시험은 이 값에 미실행",
-			next: "나눠 읽기 실패를 먼저 고친 뒤 /proof:attack을 다시 실행해 값 전체 시험까지 확인",
+			meaning: "{circuit} 단계는 {input} 자리에 넣은 다른 값을 모두 거절했습니다. 이번에는 나눠 읽기만 테스트했고, 두 읽기에 서로 다른 값을 써도 통과하는 것을 확인했습니다. 노출과 복원은 테스트하지 않았습니다.",
+			next: "나눠 읽기 문제를 먼저 고친 뒤 /proof:attack을 다시 실행해 이 값의 나머지 테스트도 확인하세요.",
 		},
 	},
 	"verifier-missing": {
@@ -276,9 +256,8 @@ export const GUIDE = {
 			"{input} is shared with {party} in the spec, but no circuit puts a masked or hashed value of it on chain, so {party} has nothing to check what it receives against.",
 		next: 'Apply "Keep what a verifier will re-check" or "Show the verifier only".',
 		ko: {
-			meaning:
-				"명세상 {input} 값은 {party}에게 공유되지만 가린 값이나 해시를 체인에 올리는 회로가 없어 대조 기준 없음",
-			next: '"Keep what a verifier will re-check" 또는 "Show the verifier only" 패턴 적용',
+			meaning: "명세는 {input} 값을 {party}에게 공유하도록 정합니다. 가린 값이나 해시를 체인에 기록하는 회로가 없어, 공유한 값과 대조할 기준이 없습니다.",
+			next: "“Keep what a verifier will re-check” 또는 “Show the verifier only” 패턴을 적용하세요.",
 		},
 	},
 	"unchecked-spec": {
@@ -286,25 +265,24 @@ export const GUIDE = {
 			"The spec entry {input} is not checked by any attack in this engine (linking, accepted leakage and vouching are planned).",
 		next: "Review it by hand with the design check (proof:proof-spec, design-tips Part B) and list it as untested.",
 		ko: {
-			meaning:
-				"명세 항목({input})은 이 엔진의 어떤 공격도 확인하지 않음 (연결, 감수한 누출, 보증은 계획 단계)",
-			next: "설계 점검(design-tips Part B)으로 손으로 확인하고 미시험으로 표시",
+			meaning: "현재 엔진의 테스트 범위에 명세 항목({input})이 포함되지 않습니다. 연결, 감수한 노출, 값 보증은 계획 단계에 있습니다.",
+			next: "설계 점검 문서(design-tips Part B)를 따라 직접 확인하고 테스트하지 않은 항목으로 표시하세요.",
 		},
 	},
 	"stop-compile": {
 		meaning: "{input} changed and does not compile, so it was not tested.",
 		next: "Fix the compile error, then let the check run again (or run /proof:attack).",
 		ko: {
-			meaning: "바뀐 계약({input})이 컴파일되지 않아 미시험",
-			next: "컴파일 오류를 고친 뒤 다시 확인(또는 /proof:attack)",
+			meaning: "변경한 계약({input})이 컴파일되지 않아 테스트하지 못했습니다.",
+			next: "컴파일 오류를 고친 뒤 다시 확인하거나 /proof:attack을 실행하세요.",
 		},
 	},
 	"stop-engine": {
 		meaning: "{input} changed and the engine could not run on it, so it was not tested.",
 		next: "Read the engine error. If it says @midnight-ntwrk/compact-runtime is missing, run `npm install @midnight-ntwrk/compact-runtime` in the project.",
 		ko: {
-			meaning: "바뀐 계약({input})에서 엔진이 실행되지 못해 미시험",
-			next: "엔진 오류 확인. @midnight-ntwrk/compact-runtime이 없다는 오류면 프로젝트에서 npm install @midnight-ntwrk/compact-runtime 실행",
+			meaning: "변경한 계약({input})에서 엔진이 실행되지 않아 테스트하지 못했습니다.",
+			next: "엔진 오류를 확인하세요. @midnight-ntwrk/compact-runtime이 없다는 오류가 나오면 프로젝트에서 npm install @midnight-ntwrk/compact-runtime을 실행하세요.",
 		},
 	},
 };
