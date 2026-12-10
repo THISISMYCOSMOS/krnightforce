@@ -54,7 +54,7 @@ const PLACES = [
 	{ id: "public", label: "체인에 공개" },
 ];
 
-const PATH_FACT = "어느 칸(갈래)을 골랐는지만 공개, 값은 숨김";
+const PATH_FACT = "선택한 칸이나 갈래만 공개되고, 값은 숨겨짐";
 
 /** Where the spec promises each input goes. */
 export function promises(spec) {
@@ -111,7 +111,7 @@ export function resultFor(report, input, places = new Set()) {
 			.filter((u) => u.status === "untestable")
 			.map((u) => u.circuit);
 		return down.length > 0
-			? { st: "untested", text: "미시험 (단계 실행 실패)" }
+			? { st: "untested", text: "테스트 안 함 (단계 실행 실패)" }
 			: // The spec names it, but no circuit of the compiled contract takes it: the plan and
 				// the code no longer talk about the same value.
 				{ st: "gone", text: "코드에 없음" };
@@ -121,18 +121,30 @@ export function resultFor(report, input, places = new Set()) {
 	// witness:profile.age), so link to that, not to the spec's parent name.
 	const failed = entries.find((e) => (e.i.findings ?? []).some((f) => f.failure));
 	if (failed) return { st: "diff", text: "약속과 다름", id: failed.i.input };
-	if (entries.some((e) => e.i.status === "untestable")) return { st: "untested", text: "미시험" };
+	if (entries.some((e) => e.i.status === "untestable")) return { st: "untested", text: "테스트 안 함" };
 	if (findings.some((f) => f.evidence?.entropyAssumed))
-		return { st: "untested", text: "미시험 (복원 시도 없음)" };
+		return { st: "untested", text: "테스트 안 함 (복원 시도 없음)" };
 	const onChain = findings.filter((f) => f.onChain);
-	if (onChain.some((f) => f.disclosure === "spec")) return { st: "ok", text: "공개, 명세대로" };
+	if (onChain.some((f) => f.disclosure === "spec")) return { st: "ok", text: "명세대로 공개" };
 	if (onChain.some((f) => f.disclosure === "declared"))
-		return { st: "ok", text: "공개, 코드에서 직접" };
-	const masked = places.has("public") ? "공개 허용, 실제 기록은 가린 값만" : "가린 값만 체인에";
+		return { st: "ok", text: "코드에서 직접 공개" };
+	const masked = places.has("public") ? "공개가 허용됐고 실제로는 가린 값만 기록됨" : "가린 값만 기록됨";
 	if (onChain.some((f) => f.kind === "TAG"))
-		return { st: "ok", text: `${masked} · 같은 값이면 같은 기록` };
+		return { st: "ok", text: `${masked} · 같은 값은 같은 기록을 남김` };
 	if (onChain.some((f) => f.kind === "MASKED")) return { st: "ok", text: masked };
-	return { st: "ok", text: "체인 기록에 흔적 없음" };
+	return { st: "ok", text: "체인에 기록이 남지 않음" };
+}
+
+/**
+ * The particle after a word: the first form after a final consonant, the second after a
+ * vowel ("주체가", "방법이"). Digits read as Korean numbers; anything else gets "이(가)".
+ */
+export function josa(word, withFinal, withoutFinal) {
+	const c = String(word ?? "").trim().slice(-1);
+	const k = c.charCodeAt(0);
+	if (k >= 0xac00 && k <= 0xd7a3) return (k - 0xac00) % 28 ? withFinal : withoutFinal;
+	if (/[0-9]/.test(c)) return "013678".includes(c) ? withFinal : withoutFinal;
+	return `${withFinal}(${withoutFinal})`;
 }
 
 function labelOf(spec, input) {
@@ -239,7 +251,7 @@ function runView(spec, report, title) {
 				id: `c-${it.input}`,
 				name: labelOf(spec, it.input ?? ""),
 				step: stepOf(spec, it.circuit),
-				meaning: `명세: ${it.says ?? "(문장 없음)"} · 실제 기록: ${it.kind}, ${it.detail ?? ""}`,
+				meaning: `명세 문장 · ${it.says ?? "(문장 없음)"} / 실제 기록 · ${it.kind}, ${it.detail ?? ""}`,
 				next: ko(it, "next"),
 				evidence: it.saw ?? evidence(it),
 			})),
@@ -278,22 +290,51 @@ function runView(spec, report, title) {
 // The plan check of /proof:spec step 1 (design-tips.md, Part D): a type per plan sentence
 // with what that type needs, and the five lifecycle answers. None of it is tested by a run.
 const TYPES = {
-	"own-fact": { label: "본인 값의 사실", needs: "그 값을 보증할 쪽" },
-	membership: { label: "집단 소속", needs: "등록하는 쪽. 집단 크기가 곧 익명 범위" },
-	once: { label: "1회 제한", needs: "'1회'의 단위, 사용자가 보관할 비밀" },
-	total: { label: "합계", needs: "선택이 공개되거나, 집계자 한 명을 믿어야 함", open: true },
+	"own-fact": {
+		label: "본인 값에 관한 사실",
+		needs: "해당 값이 맞다고 보증할 주체가 필요합니다.",
+		need: "값을 보증할 주체",
+	},
+	membership: {
+		label: "집단 소속",
+		needs: "구성원을 등록할 주체가 필요합니다. 집단의 크기가 익명성의 범위를 결정합니다.",
+		need: "구성원을 등록할 주체",
+	},
+	once: {
+		label: "1회 제한",
+		needs: "무엇을 기준으로 한 번만 허용할지, 사용자가 어떤 비밀을 보관할지 정해야 합니다.",
+		need: "한 번의 기준과 사용자가 보관할 비밀",
+	},
+	total: {
+		label: "합계",
+		needs: "각자의 선택을 공개하거나, 집계자 한 명을 신뢰해야 합니다.",
+		need: "선택 공개나 신뢰할 집계자",
+		open: true,
+	},
 	compare: {
 		label: "비교",
-		needs: "사람마다 두 번 호출하고 공개하지 않은 사람을 처리하거나, 모든 값을 보는 주최자",
+		needs:
+			"참여자마다 두 번 호출하고 공개하지 않은 참여자를 처리하거나, 전체 값을 볼 수 있는 주최자가 필요합니다.",
+		need: "두 번 호출과 미공개 참여자 처리, 또는 전체 값을 보는 주최자",
 		open: true,
 	},
-	time: { label: "시각", needs: "시각의 출처. 기준 시각은 공개됨" },
+	time: {
+		label: "시각",
+		needs: "시각 정보를 어디서 가져올지 정해야 합니다. 기준 시각은 공개됩니다.",
+		need: "시각 정보의 출처",
+	},
 	"real-world": {
-		label: "현실 사실",
-		needs: "증명으로는 확인 못 함. 확인하고 보증할 쪽",
+		label: "현실의 사실",
+		needs: "증명과 별도로 사실을 확인하고 보증할 주체가 필요합니다.",
+		need: "사실을 확인하고 보증할 주체",
 		open: true,
 	},
-	cancel: { label: "취소", needs: "이미 발급한 것을 무효로 만드는 방법", open: true },
+	cancel: {
+		label: "취소",
+		needs: "이미 발급한 것을 무효로 만들 방법이 필요합니다.",
+		need: "이미 발급한 것을 무효로 만들 방법",
+		open: true,
+	},
 };
 const LIFECYCLE = [
 	["ends", "종료"],
@@ -318,6 +359,7 @@ export function planCheck(spec) {
 		return {
 			type: t ? t.label : null,
 			needs: t ? t.needs : null,
+			need: t ? t.need : null,
 			chosen,
 			open: Boolean(t?.open) && !chosen,
 		};
@@ -325,11 +367,11 @@ export function planCheck(spec) {
 	const life = story?.lifecycle;
 	const lifecycle = LIFECYCLE.map(([key, label]) => {
 		const raw = typeof life?.[key] === "string" ? life[key].trim() : "";
-		if (!raw) return { label, state: "unasked", text: "아직 묻지 않음" };
+		if (!raw) return { label, state: "unasked", text: "질문 전" };
 		// "not handled", with or without a note after it ("not handled (refunds are out of scope)").
 		if (/^not handled/i.test(raw)) {
 			const note = raw.replace(/^not handled\s*/i, "");
-			return { label, state: "unhandled", text: note ? `미처리 ${note}` : "미처리" };
+			return { label, state: "unhandled", text: note ? `미처리 · ${note}` : "미처리" };
 		}
 		const assumed = /\(assumed[^)]*\)/i.test(raw);
 		const text = raw.replace(/\s*\(assumed[^)]*\)/i, "");
@@ -347,7 +389,7 @@ export function planCheck(spec) {
 	let benefit = null;
 	if (steps.length) {
 		if (!b || typeof b !== "object") {
-			benefit = { state: "unasked", text: "아직 묻지 않음", oneSided: null };
+			benefit = { state: "unasked", text: "질문 전", oneSided: null };
 		} else {
 			const gains = Object.entries(b.gains ?? {}).map(([who, g]) => ({
 				who,
@@ -366,9 +408,9 @@ export function planCheck(spec) {
 				accepted,
 				oneSided,
 				text: !adopter
-					? "도입하는 쪽 아직 묻지 않음"
+					? "도입 주체에게 질문 전"
 					: oneSided
-						? `도입하는 쪽(${adopter})이 얻는 것 없음`
+						? `도입 주체(${adopter})가 얻는 이점 없음`
 						: "",
 			};
 		}
@@ -496,18 +538,18 @@ export function planExtras(spec, report = null) {
 export function planExtrasHtml(spec, x) {
 	const cell = (a) => (a.length ? a.map(esc).join(", ") : "없음");
 	const knows = x.knows.rows.length
-		? `<details class="fold box" id="knows"><summary>누가 무엇을 아나 ${x.knows.rows.length}줄 <span class="sub">${x.knows.confirmed ? "확인함" : "확인 전. 틀린 줄이 있으면 말해 주기"}</span></summary><table class="kn"><thead><tr><th>누가</th><th>아는 것</th><th>모르는 것</th></tr></thead><tbody>${x.knows.rows.map((r) => `<tr><th>${esc(r.who)}</th><td>${cell(r.sees)}</td><td>${cell(r.not)}</td></tr>`).join("")}</tbody></table></details>`
+		? `<details class="fold box" id="knows"><summary>참여자별로 아는 정보 ${x.knows.rows.length}줄 <span class="sub">${x.knows.confirmed ? "확인 완료" : "확인 전. 틀린 내용이 있으면 알려 주세요."}</span></summary><table class="kn"><thead><tr><th>참여자</th><th>아는 정보</th><th>모르는 정보</th></tr></thead><tbody>${x.knows.rows.map((r) => `<tr><th>${esc(r.who)}</th><td>${cell(r.sees)}</td><td>${cell(r.not)}</td></tr>`).join("")}</tbody></table></details>`
 		: "";
 	const limits = x.limits.length
-		? `<details class="fold box"><summary>이 설계의 한계 ${x.limits.length}개 <span class="sub">최근: ${esc(x.limits[x.limits.length - 1].text)}</span></summary><ul>${x.limits.map((l) => `<li>${esc(l.text)}${l.after ? ` <span class="sub">(${esc(l.after)} 뒤)</span>` : ""}</li>`).join("")}</ul></details>`
+		? `<details class="fold box"><summary>이 설계의 한계 ${x.limits.length}개 <span class="sub">최근 · ${esc(x.limits[x.limits.length - 1].text)}</span></summary><ul>${x.limits.map((l) => `<li>${esc(l.text)}${l.after ? ` <span class="sub">(${esc(l.after)} 뒤)</span>` : ""}</li>`).join("")}</ul></details>`
 		: "";
 	const assumed = x.assumed.length
-		? `<details class="fold box"><summary>추천으로 정한 것 ${x.assumed.length}개 <span class="sub">${x.reviewed ? "확인함" : "구현 전에 한 번 확인"}</span></summary><ul>${x.assumed.map((a) => `<li><b>${esc(a.what)}</b>${a.chose ? ` · ${esc(a.chose)}` : ""}${a.why ? ` <span class="sub">${esc(a.why)}</span>` : ""}</li>`).join("")}</ul></details>`
+		? `<details class="fold box"><summary>추천안을 적용한 항목 ${x.assumed.length}개 <span class="sub">${x.reviewed ? "확인 완료" : "구현 전 확인 필요"}</span></summary><ul>${x.assumed.map((a) => `<li><b>${esc(a.what)}</b>${a.chose ? ` · ${esc(a.chose)}` : ""}${a.why ? ` <span class="sub">${esc(a.why)}</span>` : ""}</li>`).join("")}</ul></details>`
 		: "";
 	const clashes = x.clashes
 		.map(
 			(c) =>
-				`<div class="clash${c.chosen ? "" : " on"}"><h2>${c.chosen ? "정한 충돌" : "정하는 중인 충돌"}: ${esc(c.between.join(" 대 "))}</h2>${c.leaks ? `<p>새는 것: ${esc(c.leaks)}</p>` : ""}${c.values.length ? `<p class="sub">걸린 값: ${c.values.map((v) => esc(labelOf(spec, v))).join(", ")}</p>` : ""}${c.options.length ? `<div class="opts">${c.options.map((o) => `<div><b>${esc(o.name)}</b>${o.cost ? `<br><span class="sub">${esc(o.cost)}</span>` : ""}</div>`).join("")}</div>` : ""}${c.chosen ? `<p>정한 것: ${esc(c.chosen)}</p>` : ""}</div>`,
+				`<div class="clash${c.chosen ? "" : " on"}"><h2>${c.chosen ? "결정 완료" : "해결할 충돌"} · ${esc(c.between.join(" ↔ "))}</h2>${c.leaks ? `<p>드러나는 정보 · ${esc(c.leaks)}</p>` : ""}${c.values.length ? `<p class="sub">관련 값 · ${c.values.map((v) => esc(labelOf(spec, v))).join(", ")}</p>` : ""}${c.options.length ? `<div class="opts">${c.options.map((o) => `<div><b>${esc(o.name)}</b>${o.cost ? `<br><span class="sub">${esc(o.cost)}</span>` : ""}</div>`).join("")}</div>` : ""}${c.chosen ? `<p>결정 · ${esc(c.chosen)}</p>` : ""}</div>`,
 		)
 		.join("");
 	return { knows, limits, assumed, clashes };
@@ -534,14 +576,14 @@ export function specNotes(spec) {
 			items: (spec?.acceptedLeakage ?? []).map(String),
 		},
 		{
-			title: "서로 이어지면 안 되는 동작",
+			title: "서로 연결되면 안 되는 동작",
 			items: (spec?.unlinkable ?? []).map(
 				(u) =>
 					`${(u.actions ?? []).map((a) => stepOf(spec, a)).join(" ↔ ")}${u.why ? `: ${u.why}` : ""}`,
 			),
 		},
 		{
-			title: "값을 보증하는 쪽",
+			title: "값을 보증하는 주체",
 			items: (spec?.vouchedBy ?? []).map(
 				(v) => `${labelOf(spec, v.input)}: ${v.by}${v.how ? ` (${v.how})` : ""}`,
 			),
@@ -569,7 +611,7 @@ function pendingView(spec, title, source) {
 			facts: [],
 			assumed: false,
 			why: null,
-			result: { st: "none", text: "자리 미정" },
+			result: { st: "none", text: "위치 미정" },
 		})),
 		// The planned contract name when the draft has one; the page title reads better than a path.
 		contract: spec?.contract ?? source ?? "privacy-spec.json",
@@ -620,7 +662,7 @@ export function render(spec, views, live = null) {
 		const someAssumed = all.some((c) => c.assumed);
 		for (const c of all) {
 			c.clash = inClash.has(c.input);
-			c.direct = someAssumed && !c.assumed && c.result?.text !== "자리 미정";
+			c.direct = someAssumed && !c.assumed && c.result?.text !== "위치 미정";
 		}
 		v.check = { ...(v.check ?? { open: 0, unhandled: 0, typed: 0 }), clash: extras.clashOpen };
 	}
@@ -633,28 +675,28 @@ export function render(spec, views, live = null) {
 		const off = s.circuit ? "" : ' <span class="ty">체인 밖</span>';
 		const type = `${c.type ? ` <span class="ty">${esc(c.type)}</span>` : ""}${off}`;
 		const more = c.open
-			? `<br><span class="open">미결정</span> <span class="need">필요: ${esc(c.needs)}</span>`
+			? `<br><span class="open">미결정</span> <span class="need">필요한 것 · ${esc(c.needs)}</span>`
 			: c.chosen
-				? `<br><span class="need">정한 것: ${esc(c.chosen)}</span>`
+				? `<br><span class="need">결정 · ${esc(c.chosen)}</span>`
 				: "";
 		return `<li><span>${esc(s.actor)}</span><span>${esc(s.does)}${type}${more}</span></li>`;
 	};
 	const life = check.lifecycle.length
 		? check.asked
 			? `<p class="life"><span>수명 주기</span><span>${check.lifecycle.map((x) => `<b>${esc(x.label)}</b> ${x.state === "unhandled" || x.state === "unasked" ? `<span class="open">${esc(x.text)}</span>` : esc(x.text)}`).join("<br>")}</span></p>`
-			: `<p class="life"><span>수명 주기</span><span>아직 묻지 않음 (종료, 탈퇴, 분실, 재발급, 변경, 동시 호출)</span></p>`
+			: `<p class="life"><span>수명 주기</span><span>질문 전 (종료, 탈퇴, 분실, 재발급, 변경, 동시 호출)</span></p>`
 		: "";
 	// Same line style as the lifecycle: who gains from the hiding, and promises that collide.
 	const bf = check.benefit;
 	const gainLine = bf
-		? `<p class="life"><span>숨김의 이득</span><span>${
+		? `<p class="life"><span>비공개의 이점</span><span>${
 				bf.gains?.length
-					? `${bf.gains.map((g) => `${esc(g.who)}${g.who === bf.adopter ? "(도입)" : ""} ${esc(g.text)}`).join(", ")}${bf.state === "one-sided" ? `. <span class="open">${esc(bf.text)}</span>` : bf.state === "unasked" ? ` · <span class="open">${esc(bf.text)}</span>` : bf.accepted ? ` · 정한 것: ${esc(bf.accepted)}` : ""}`
+					? `${bf.gains.map((g) => `${esc(g.who)}${g.who === bf.adopter ? "(도입 주체)" : ""} · ${esc(g.text)}`).join("<br>")}${bf.state === "one-sided" || bf.state === "unasked" ? `<br><span class="open">${esc(bf.text)}</span>` : bf.accepted ? `<br>결정 · ${esc(bf.accepted)}` : ""}`
 					: esc(bf.text)
 			}</span></p>`
 		: "";
 	const clashLine = check.conflicts.length
-		? `<p class="life"><span>약속 충돌</span><span>${check.conflicts.map((c) => `${esc(c.between.join(" 대 "))} ${c.open ? `<span class="open">미결정</span>` : `정한 것: ${esc(c.chosen)}`}`).join("<br>")}</span></p>`
+		? `<p class="life"><span>약속 충돌</span><span>${check.conflicts.map((c) => `${esc(c.between.join(" ↔ "))} ${c.open ? `<span class="open">(미결정)</span>` : `· 결정 · ${esc(c.chosen)}`}`).join("<br>")}</span></p>`
 		: "";
 	// What a one-off drawing does not do: name what has to be decided before anything else.
 	const first = [
@@ -663,7 +705,7 @@ export function render(spec, views, live = null) {
 			.filter((x) => x.c.open)
 			.map(
 				(x) =>
-					`<li><b>${esc(stepName(x.s.does))}</b> ${esc(x.c.type)} 문장은 회로 하나로 안 됨. 필요: ${esc(x.c.needs)}</li>`,
+					`<li><b>${esc(stepName(x.s.does))}</b> 단계의 ${esc(x.c.type)} 문장을 구현하려면 회로 하나에 더해 ${esc(x.c.need)}${josa(x.c.need, "이", "가")} 필요합니다.</li>`,
 			),
 		...(check.asked
 			? check.lifecycle
@@ -674,24 +716,24 @@ export function render(spec, views, live = null) {
 			.filter((c) => c.open)
 			.map(
 				(c) =>
-					`<li><b>${esc(c.between.join(" 대 "))}</b> · 두 약속을 함께 지킬 수 없음. 하나를 골라야 함</li>`,
+					`<li><b>${esc(c.between.join(" ↔ "))}</b> · 두 약속 중 어느 쪽을 지킬지 정해야 합니다.</li>`,
 			),
 		...(bf && spec?.story?.benefit && bf.state !== "answered"
-			? [`<li><b>숨김의 이득</b> ${esc(bf.text)}</li>`]
+			? [`<li><b>비공개의 이점</b> · ${esc(bf.text)}</li>`]
 			: []),
 		...(extras.knows.rows.length && !extras.knows.confirmed
-			? ["<li><b>누가 무엇을 아나</b> · 표 확인 전</li>"]
+			? ["<li><b>참여자별로 아는 정보</b> · 확인 전</li>"]
 			: []),
 		...(extras.assumed.length && !extras.reviewed && views.some((v) => !v.pending)
-			? [`<li><b>추천으로 정한 것 ${extras.assumed.length}개</b> · 확인 없이 구현됨</li>`]
+			? [`<li><b>추천안을 적용한 항목 ${extras.assumed.length}개</b> · 확인 전 구현됨</li>`]
 			: []),
 	];
 	const firstBox = first.length
 		? `<div class="first"><h2>먼저 정할 것 ${first.length}건</h2><ul>${first.join("")}</ul></div>`
 		: "";
 	const plan = steps.length
-		? `<section class="plan"><details class="fold"><summary><h2>기획 문장</h2> <span class="sub">${steps.length}개, 수명 주기와 숨김의 이득 포함</span></summary><ol class="steps">${steps.map(stepLine).join("")}</ol>${life}${gainLine}${clashLine}</details>${xh.knows}${xh.limits}${xh.assumed}</section>`
-		: `<section class="plan"><p class="sub">기획 문장 없음. /proof:spec이 privacy-spec.json에 story를 쓰면 여기에 표시</p></section>`;
+		? `<section class="plan"><details class="fold"><summary><h2>기획 문장 ${steps.length}개</h2> <span class="sub">수명 주기와 비공개의 이점 포함</span></summary><ol class="steps">${steps.map(stepLine).join("")}</ol>${life}${gainLine}${clashLine}</details>${xh.knows}${xh.limits}${xh.assumed}</section>`
+		: `<section class="plan"><p class="sub">기획 문장이 없습니다. /proof:spec으로 privacy-spec.json에 story를 추가하면 여기에 표시됩니다.</p></section>`;
 	// Rows keep one order for the whole planning talk (the order values were first named),
 	// so a value that changes place moves sideways across the line and nothing else moves.
 	const order = [
@@ -877,64 +919,65 @@ ${plan}
 <script>
 const V=${data},ORD=${ord};
 const e=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
-const PLACE={none:"자리 미정",device:"숨김",fact:"조건만 증명",public:"공개",code:"약속에 없음"};
+const PLACE={none:"위치 미정",device:"비공개",fact:"조건만 증명",public:"공개",code:"약속에 없음"};
+function jo(w,a,b){const c=String(w).trim().slice(-1),k=c.charCodeAt(0);if(k>=0xac00&&k<=0xd7a3)return (k-0xac00)%28?a:b;if(/[0-9]/.test(c))return "013678".includes(c)?a:b;return a+"("+b+")"}
 // What the chain learned, in the user's words, per kind of difference.
-const LEAK={"fail-exposed":"원래 값이 체인에 그대로 남음","fail-recoverable":"체인 기록만으로 원래 값 복원","fail-recoverable-direct":"체인 기록만으로 원래 값 복원","fail-partial":"체인 기록으로 값 일부 복원","fail-partial-hash":"체인 기록으로 값 일부 복원","fail-path":"고른 칸으로 값이 드러남","fail-split-read":"나눠 읽은 값이 서로 묶이지 않음","fail-foreign-path":"남의 경로로도 통과"};
+const LEAK={"fail-exposed":"원래 값이 체인에 그대로 남음","fail-recoverable":"체인 기록만으로 원래 값을 복원할 수 있음","fail-recoverable-direct":"체인 기록만으로 원래 값을 복원할 수 있음","fail-partial":"체인 기록으로 값의 일부를 복원할 수 있음","fail-partial-hash":"체인 기록으로 값의 일부를 복원할 수 있음","fail-path":"기록한 장부 칸을 보면 값을 추정할 수 있음","fail-split-read":"검사할 때와 기록할 때 서로 다른 값을 넣어도 통과함","fail-foreign-path":"다른 사람의 경로로도 통과함"};
 let cur=0;
 // What a difference means and what to do, in the user's words. The engine's own sentence
 // stays under 자세히; a kind not in this table shows only the engine's sentence there.
 const PLAIN={
- "fail-exposed":["{v} 평문이 체인 기록에 그대로 남음","{v} 값을 커밋으로 가리고 평문은 사용자 기기에만 보관"],
- "fail-recoverable":["{v} 값이 해시 뒤에 있지만 엔트로피가 낮아 후보 대입으로 복원됨","값마다 새 난수(솔트)를 섞어 커밋하고, 난수는 사용자 기기에만 보관"],
- "fail-recoverable-direct":["{v} 값이 체인 기록에서 바로 계산됨","{v} 값을 새 난수(솔트)와 함께 커밋하고, 계산에 쓰는 기록은 체인에 남기지 않음"],
- "fail-partial":["{v} 값 일부가 체인 기록으로 좁혀짐","값 전체를 새 난수와 함께 커밋. 일부만 가리는 마스킹은 쓰지 않음"],
- "fail-partial-hash":["{v} 값 일부가 해시 대입으로 좁혀짐","값 전체를 새 난수와 함께 커밋. 일부만 가리는 마스킹은 쓰지 않음"],
- "fail-path":["{v} 값에 따라 고르는 칸(갈래)이 체인에 드러나 값이 추정됨","값과 무관한 고정 칸에 기록하거나 칸 이름을 커밋으로 가림"],
- "fail-split-read":["{v} 값을 나눠 읽어, 검사한 값과 기록한 값이 달라도 통과함","비밀 값은 한 번만 읽고 그 값으로 검사와 기록을 모두 처리"],
- "fail-foreign-path":["남의 {v} 경로로도 증명이 통과함","경로의 리프를 내 비밀로 다시 계산해 묶음 루트와 대조"]};
+ "fail-exposed":["체인에 {v} 값의 평문이 그대로 남습니다.","{v} 값은 커밋으로 가리고, 평문은 사용자 기기에만 보관하세요."],
+ "fail-recoverable":["체인에 남은 건 {v} 값의 해시입니다. 원래 값은 추측하기 쉬워 후보를 대입해 찾았습니다.","값마다 새 난수(솔트)를 섞어 커밋하고, 난수는 사용자 기기에만 보관하세요."],
+ "fail-recoverable-direct":["체인 기록만으로 {v} 값을 바로 계산할 수 있습니다.","{v} 값은 새 난수(솔트)와 함께 커밋하세요. 계산에 쓰이는 기록은 체인에 남기지 마세요."],
+ "fail-partial":["체인 기록을 보면 {v} 값의 일부를 추정할 수 있습니다.","새 난수와 함께 값 전체를 커밋해 일부가 드러나는 마스킹을 대체하세요."],
+ "fail-partial-hash":["후보를 대입해 해시를 비교하면 {v} 값의 일부를 추정할 수 있습니다.","새 난수와 함께 값 전체를 커밋해 일부가 드러나는 마스킹을 대체하세요."],
+ "fail-path":["{v}에 따라 선택한 칸이나 갈래가 체인에 드러나 값을 추정할 수 있습니다.","값과 관계없이 같은 칸에 기록하거나, 칸 이름을 커밋으로 가리세요."],
+ "fail-split-read":["{v} 값을 따로 읽기 때문에 검사할 때와 기록할 때 서로 다른 값을 넣어도 통과합니다.","비밀 값을 한 번 읽고, 검사와 기록에 그 값을 함께 쓰세요."],
+ "fail-foreign-path":["다른 사람의 {v} 경로를 써도 증명이 통과합니다.","내 비밀로 경로의 리프를 다시 계산하고, 묶음의 루트와 대조하세요."]};
 function plain(x,label){const t=PLAIN[x.row];return t?{real:t[0].split("{v}").join(label||x.name),next:t[1].split("{v}").join(label||x.name)}:null}
-function more(x){return '<details class="more"><summary>자세히</summary><dl><dt>엔진 설명</dt><dd>'+e(x.meaning)+'</dd>'+(x.next?'<dt>엔진 조치</dt><dd>'+e(x.next)+'</dd>':'')+'<dt>엔진 근거</dt><dd class="m">'+e(x.evidence)+'</dd></dl></details>'}
-function item(x){const p=x.row&&x.row.startsWith("fail-")?plain(x):null;if(p||(x.row&&x.row.startsWith("fail-")))return '<div class="it" id="d-'+e(x.id)+'"><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.step&&x.step!==x.name?' <span class="sub">'+e(x.step)+'</span>':'')+'<br>'+e(p?p.real:LEAK[x.row]||"약속과 다르게 드러남")+'</span><span class="chev">›</span></button><div class="idet"><dl>'+(p?'<dt>다음 행동</dt><dd>'+e(p.next)+'</dd>':'')+'</dl>'+more(x)+'</div></div>';
- return '<div class="it"'+(x.id?' id="d-'+e(x.id)+'"':'')+'><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.step&&x.step!==x.name?' <span class="sub">'+e(x.step)+'</span>':'')+'</span><span class="chev">›</span></button><div class="idet"><dl><dt>설명</dt><dd>'+e(x.meaning)+'</dd>'+(x.next?'<dt>다음 행동</dt><dd>'+e(x.next)+'</dd>':'')+'<dt>엔진 근거</dt><dd class="m">'+e(x.evidence)+'</dd></dl></div></div>'}
-function stampText(t){return String(t).replace(/^가린 값만 체인에/,"가린 값만").split(" · ").join(", ")}
+function more(x){return '<details class="more"><summary>자세히</summary><dl><dt>엔진 설명</dt><dd>'+e(x.meaning)+'</dd>'+(x.next?'<dt>엔진 조치</dt><dd>'+e(x.next)+'</dd>':'')+'<dt>판정 근거</dt><dd class="m">'+e(x.evidence)+'</dd></dl></details>'}
+function item(x){const p=x.row&&x.row.startsWith("fail-")?plain(x):null;if(p||(x.row&&x.row.startsWith("fail-")))return '<div class="it" id="d-'+e(x.id)+'"><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.step&&x.step!==x.name?' <span class="sub">'+e(x.step)+'</span>':'')+'<br>'+e(p?p.real:LEAK[x.row]||"약속과 다르게 노출됨")+'</span><span class="chev">›</span></button><div class="idet"><dl>'+(p?'<dt>다음 행동</dt><dd>'+e(p.next)+'</dd>':'')+'</dl>'+more(x)+'</div></div>';
+ return '<div class="it"'+(x.id?' id="d-'+e(x.id)+'"':'')+'><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.step&&x.step!==x.name?' <span class="sub">'+e(x.step)+'</span>':'')+'</span><span class="chev">›</span></button><div class="idet"><dl><dt>설명</dt><dd>'+e(x.meaning)+'</dd>'+(x.next?'<dt>다음 행동</dt><dd>'+e(x.next)+'</dd>':'')+'<dt>판정 근거</dt><dd class="m">'+e(x.evidence)+'</dd></dl></div></div>'}
+function stampText(t){return String(t).split(" · ").join(", ")}
 const OPS={">=":"이상","<=":"이하","!=":"아님","==":"같음",">":"초과","<":"미만"};
-function sayFact(code,label,input){const m=/^\\s*([A-Za-z_][\\w.]*)\\s*(>=|<=|==|!=|>|<)\\s*(.+?)\\s*$/.exec(code||"");if(!m)return code||"조건이 맞다는 것";const nm=m[1]===String(input).split(":").pop()?label:m[1];const op=OPS[m[2]];return op==="같음"?nm+", "+m[3]+"과 같음":nm+" "+m[3]+" "+op}
+function sayFact(code,label,input){const m=/^\\s*([A-Za-z_][\\w.]*)\\s*(>=|<=|==|!=|>|<)\\s*(.+?)\\s*$/.exec(code||"");if(!m)return code||"조건을 충족함";const nm=m[1]===String(input).split(":").pop()?label:m[1];const op=OPS[m[2]];return op==="같음"?nm+", "+m[3]+jo(m[3],"과","와")+" 같음":nm+", "+m[3]+" "+op}
 function vals(v){const W=new Map();for(const p of v.places)for(const x of p.values)if(!W.has(x.input))W.set(x.input,Object.assign({},x,{place:p.id}));for(const x of v.undecided||[])if(!W.has(x.input))W.set(x.input,Object.assign({},x,{place:"none"}));for(const x of v.unlisted||[])if(!W.has(x.input))W.set(x.input,Object.assign({},x,{place:"code"}));return W}
 function diffOf(v,x){return v.diffs.find(d=>d.id===(x.result&&x.result.id||x.input))||null}
 function chip(x,cls){const st=x.result&&x.result.st;return '<button type="button" class="chip'+(cls?' '+cls:'')+(st==="diff"?' bad':'')+(st==="untested"?' untested':'')+'" data-id="'+e(x.input)+'" data-place="'+e(x.place)+'" data-stamp="'+e(x.result&&x.result.text)+'">'+e(x.label)+'</button>'}
 function cross(inner,bad){return '<span class="cross'+(bad?' bad':'')+'"><i></i>'+inner+'</span>'}
 function rightSide(ids,W,v,shown){
  const out=[];
- for(const id of ids){const x=W.get(id);if(x.result&&x.result.st==="diff"&&!shown.has(id)){shown.add(id);const d=diffOf(v,x);out.push(cross('<button type="button" class="chip bad" data-id="'+e(id)+'" data-diff="1">'+e(x.label)+', '+e(d?LEAK[d.row]||"약속과 다르게 드러남":"약속과 다름")+'</button>',true))}}
- for(const id of ids){const x=W.get(id);if(x.place==="fact")out.push(cross('<button type="button" class="chip proof" data-id="'+e(id)+'">조건만: '+e(x.facts.map(f=>sayFact(f,x.label,id)).join(", ")||"조건이 맞다는 것")+'</button>'))}
+ for(const id of ids){const x=W.get(id);if(x.result&&x.result.st==="diff"&&!shown.has(id)){shown.add(id);const d=diffOf(v,x);out.push(cross('<button type="button" class="chip bad" data-id="'+e(id)+'" data-diff="1">'+e(x.label)+' · '+e(d?LEAK[d.row]||"약속과 다르게 노출됨":"약속과 다름")+'</button>',true))}}
+ for(const id of ids){const x=W.get(id);if(x.place==="fact")out.push(cross('<button type="button" class="chip proof" data-id="'+e(id)+'">조건만 증명 · '+e(x.facts.map(f=>sayFact(f,x.label,id)).join(", ")||"조건을 충족함")+'</button>'))}
  for(const id of ids){const x=W.get(id);if(x.place==="public"&&!(x.result&&x.result.st==="diff"))out.push(cross(chip(x,"pub")))}
- return out.join("")||'<span class="nil">남는 것 없음</span>';
+ return out.join("")||'<span class="nil">체인에 남는 값 없음</span>';
 }
 function stepRow(f,i,W,v,used,shown){
  const ids=f.u.filter(id=>W.has(id));ids.forEach(id=>used.add(id));
  const L=ids.filter(id=>["device","fact"].includes(W.get(id).place)).map(id=>chip(W.get(id))).join("");
  const M=ids.filter(id=>["none","code"].includes(W.get(id).place)).map(id=>chip(W.get(id),W.get(id).place==="code"?"code":"und")).join("");
  const R=f.off?"":rightSide(ids,W,v,shown);
- return '<li class="step'+(f.off?' off':'')+'" data-step="'+i+'" data-name="'+e(f.n)+'"><div class="who" tabindex="0"><i class="no">'+(i+1)+'</i><div><b'+(f.s?' class="has"':'')+'>'+e(f.n)+'</b><span>'+e(f.a||"누가?")+'</span>'+(f.s?'<em class="tip">'+e(f.s)+'</em>':'')+'</div></div><div class="zone"><div class="h">'+(f.off?'<span class="offnote">체인 밖에서 일어남</span>':L)+'</div><div class="line"></div><div class="p">'+R+'</div>'+(M?'<div class="mid">'+M+'</div>':'')+'</div><div class="det" hidden></div></li>';
+ return '<li class="step'+(f.off?' off':'')+'" data-step="'+i+'" data-name="'+e(f.n)+'"><div class="who" tabindex="0"><i class="no">'+(i+1)+'</i><div><b'+(f.s?' class="has"':'')+'>'+e(f.n)+'</b><span>'+e(f.a||"수행자 미지정")+'</span>'+(f.s?'<em class="tip">'+e(f.s)+'</em>':'')+'</div></div><div class="zone"><div class="h">'+(f.off?'<span class="offnote">체인 밖에서 진행</span>':L)+'</div><div class="line"></div><div class="p">'+R+'</div>'+(M?'<div class="mid">'+M+'</div>':'')+'</div><div class="det" hidden></div></li>';
 }
 function board(v){
  const W=vals(v),used=new Set(),shown=new Set();
  let h=(v.flow||[]).map((f,i)=>stepRow(f,i,W,v,used,shown)).join("");
  const rest=[...W.keys()].filter(id=>!used.has(id));
- if(rest.length)h+=stepRow({n:(v.flow||[]).length?"단계에 안 묶인 값":"값",a:rest.length+"개",u:rest},-1,W,v,used,shown).replace('<i class="no">0</i>','<i class="no"></i>').replace('class="step"','class="step loose"');
+ if(rest.length)h+=stepRow({n:(v.flow||[]).length?"단계 미지정":"값",a:rest.length+"개",u:rest},-1,W,v,used,shown).replace('<i class="no">0</i>','<i class="no"></i>').replace('class="step"','class="step loose"');
  return {W,h};
 }
 function valueDet(x,v){
- const ask="「"+x.label+"」 자리를 바꾸고 싶어. 가능한 선택지와 각각 무엇이 달라지는지 알려 줘.";
- return '<h3>'+e(x.label)+'</h3><dl><dt>자리</dt><dd>'+e(PLACE[x.place])+(x.share?', '+e(x.share)+'도 봄':'')+'</dd>'+(x.why?'<dt>'+(x.assumed?'추천 이유':'이유')+'</dt><dd>'+e(x.why)+'</dd>':'')+(x.assumed?'<dt>정한 방식</dt><dd>추천으로 정함</dd>':'')+(x.clash?'<dt>충돌</dt><dd>충돌 정하는 중</dd>':'')+(x.place==="code"?'<dt>명세</dt><dd>약속에 없음. 코드에서만 보임</dd>':'')+(x.place==="fact"?'<dt>조건</dt><dd><code>'+e(x.facts.join(", "))+'</code></dd>':'')+(!v.pending&&x.result&&x.result.st!=="none"?'<dt>실행 결과</dt><dd>'+e(stampText(x.result.text))+'</dd>':'')+'<dt>코드 이름</dt><dd><code>'+e(x.input)+'</code></dd>'+(x.place!=="code"?'<dt>바꾸려면</dt><dd><button class="copy" data-copy="'+e(ask)+'">'+e(ask)+' (복사)</button></dd>':'')+'</dl>';
+ const ask="「"+x.label+"」의 위치를 바꾸고 싶어. 어떤 선택지가 있고, 각각 뭐가 달라지는지 알려 줘.";
+ return '<h3>'+e(x.label)+'</h3><dl><dt>위치</dt><dd>'+e(PLACE[x.place])+(x.share?' · '+e(x.share)+'에게도 공유':'')+'</dd>'+(x.why?'<dt>'+(x.assumed?'추천 이유':'이유')+'</dt><dd>'+e(x.why)+'</dd>':'')+(x.assumed?'<dt>정한 방식</dt><dd>추천안 적용</dd>':'')+(x.clash?'<dt>충돌</dt><dd>충돌 해결 중</dd>':'')+(x.place==="code"?'<dt>명세</dt><dd>코드에만 있는 값입니다.</dd>':'')+(x.place==="fact"?'<dt>조건</dt><dd><code>'+e(x.facts.join(", "))+'</code></dd>':'')+(!v.pending&&x.result&&x.result.st!=="none"?'<dt>실행 결과</dt><dd>'+e(stampText(x.result.text))+'</dd>':'')+'<dt>코드 이름</dt><dd><code>'+e(x.input)+'</code></dd>'+(x.place!=="code"?'<dt>위치 변경 요청</dt><dd><button class="copy" data-copy="'+e(ask)+'">'+e(ask)+' (복사)</button></dd>':'')+'</dl>';
 }
 function diffDet(x,v){
- const d=diffOf(v,x)||{};const pl=plain(d,x.label);const fix="「"+x.label+"」 값이 약속과 달리 체인 기록으로 드러남. 약속대로 숨기도록 고쳐 줘.";
+ const d=diffOf(v,x)||{};const pl=plain(d,x.label);const fix="체인 기록에서 「"+x.label+"」 값이 드러났어. 약속대로 숨기도록 고쳐 줘.";
  const m=/recovered the hidden value (.+?) after (\\d+) candidates/.exec(d.evidence||"");
- return '<h3>'+e(x.label)+', 약속과 다름</h3><dl><dt>실제</dt><dd>'+e(pl?pl.real:LEAK[d.row]||"약속과 다르게 드러남")+(m?' (후보 '+e(m[2])+'개 대입으로 원래 값 '+e(m[1])+' 찾음)':'')+'</dd>'+(x.why?'<dt>약속</dt><dd>'+e(x.why)+'</dd>':'')+(pl?'<dt>다음 행동</dt><dd>'+e(pl.next)+'</dd>':'')+'<dt>고치려면</dt><dd><button class="copy" data-copy="'+e(fix)+'">'+e(fix)+' (복사)</button></dd><dt></dt><dd>'+more(d)+'</dd></dl>';
+ return '<h3>'+e(x.label)+' · 약속과 다름</h3><dl><dt>실제 결과</dt><dd>'+e(pl?pl.real:LEAK[d.row]||"약속과 다르게 노출됨")+(m?' · 후보 '+e(m[2])+'개를 대입해 원래 값 '+e(m[1])+jo(m[1],'을','를')+' 찾음':'')+'</dd>'+(x.why?'<dt>약속</dt><dd>'+e(x.why)+'</dd>':'')+(pl?'<dt>다음 행동</dt><dd>'+e(pl.next)+'</dd>':'')+'<dt>수정 요청</dt><dd><button class="copy" data-copy="'+e(fix)+'">'+e(fix)+' (복사)</button></dd><dt></dt><dd>'+more(d)+'</dd></dl>';
 }
 function openDet(step,html,bad){const d=step.querySelector(".det");d.innerHTML=html;d.classList.toggle("bad",!!bad);d.hidden=false;d.querySelectorAll(".copy").forEach(bindCopy)}
-function bindCopy(x){x.onclick=ev=>{ev.stopPropagation();const t=x.dataset.copy;const done=()=>{x.textContent="복사됨. Claude 대화에 붙여 넣기"};if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done,()=>{});else{const a=document.createElement("textarea");a.value=t;document.body.append(a);a.select();try{document.execCommand("copy");done()}catch{}a.remove()}}}
+function bindCopy(x){x.onclick=ev=>{ev.stopPropagation();const t=x.dataset.copy;const done=()=>{x.textContent="복사했습니다. Claude 대화에 붙여 넣으세요."};if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done,()=>{});else{const a=document.createElement("textarea");a.value=t;document.body.append(a);a.select();try{document.execCommand("copy");done()}catch{}a.remove()}}}
 function keyOf(c){const s=c.closest(".step");return (s?s.dataset.name:"")+"|"+c.dataset.id+"|"+(c.dataset.place?"v":c.classList.contains("proof")?"p":"x")}
 function remember(){try{const pos={},chips={},steps=[];document.querySelectorAll(".step[data-name]").forEach(s=>steps.push(s.dataset.name));document.querySelectorAll(".chip[data-id]").forEach(c=>{const r=c.getBoundingClientRect();chips[keyOf(c)]={x:r.left+scrollX,y:r.top+scrollY,c:!!c.closest(".cross")};if(c.dataset.place&&!pos[c.dataset.id])pos[c.dataset.id]={place:c.dataset.place,stamp:c.dataset.stamp}});const opened=[...document.querySelectorAll(".step .det:not([hidden])")].map(d=>({s:d.closest(".step").dataset.name,k:d.dataset.key||""}));sessionStorage.setItem("pk",JSON.stringify({cur,y:scrollY,pos,chips,steps,opened}))}catch{}}
 function reopen(list){for(const o of list){const st=[...document.querySelectorAll(".step[data-name]")].find(x=>x.dataset.name===o.s);if(!st||!o.k)continue;const id=o.k.replace(/!$/,""),c=[...st.querySelectorAll(".chip[data-id]")].find(x=>x.dataset.id===id&&(!!x.dataset.diff)===o.k.endsWith("!"));if(!c)continue;const d=st.querySelector(".det");if(d.hidden||d.dataset.key!==o.k)c.click()}}
@@ -943,10 +986,10 @@ function replay(k){
  document.querySelectorAll(".chip[data-place]").forEach(c=>{
   const id=c.dataset.id;if(seen.has(id))return;seen.add(id);
   const o=k.pos[id],nm=c.textContent;
-  if(!o){changed.push(id);news.push('<b>'+e(nm)+'</b> 새로 생김');return}
+  if(!o){changed.push(id);news.push('<b>'+e(nm)+'</b> 추가');return}
   const moved=o.place!==c.dataset.place,stamped=o.stamp!==c.dataset.stamp;
-  if(moved)news.push('<b>'+e(nm)+'</b> '+e(PLACE[o.place])+' → '+e(PLACE[c.dataset.place]));
-  else if(stamped)news.push('<b>'+e(nm)+'</b> '+e(stampText(c.dataset.stamp)));
+  if(moved)news.push('<b>'+e(nm)+'</b> · '+e(PLACE[o.place])+' → '+e(PLACE[c.dataset.place]));
+  else if(stamped)news.push('<b>'+e(nm)+'</b> · '+e(stampText(c.dataset.stamp)));
   if(moved||stamped)changed.push(id);
  });
  // Only a value that changed moves: from where it sat to where it sits now, once. A tab in
@@ -976,7 +1019,7 @@ function replay(k){
  changed.forEach(id=>document.querySelectorAll('.chip[data-id="'+CSS.escape(id)+'"]').forEach(c=>c.classList.add("just")));
  const gone=Object.keys(k.pos).filter(id=>!seen.has(id));
  if(gone.length)news.push('지도에서 빠진 값 '+gone.length+'개');
- document.getElementById("news").innerHTML=news.length?(news.length>1?'방금 '+news.length+'개 바뀜. ':'방금 바뀜. ')+news.slice(0,3).join(', ')+(news.length>3?', 외 '+(news.length-3)+'개':''):'';
+ document.getElementById("news").innerHTML=news.length?(news.length>1?'방금 '+news.length+'개 변경됨 · ':'방금 변경됨 · ')+news.slice(0,3).join(', ')+(news.length>3?' 외 '+(news.length-3)+'개':''):'';
 }
 function draw(){
  const v=V[cur],c=v.counts,ck=v.check||{open:0,unhandled:0,typed:0};
@@ -985,37 +1028,37 @@ function draw(){
  const n=p=>[...W.values()].filter(x=>x.place===p).length;
  const hid=n("device")+n("fact"),pub=n("public"),open=n("none")+n("code");
  const ph=v.pending?(W.size-open?1:0):2;
- document.getElementById("phase").innerHTML=["기획 문장","값의 자리","실행 확인"].map((t,i)=>'<li'+(i===ph?' class="on"':'')+'>'+t+'</li>').join("");
+ document.getElementById("phase").innerHTML=["기획 문장","값 배치","실행 결과"].map((t,i)=>'<li'+(i===ph?' class="on"':'')+'>'+t+'</li>').join("");
  let st;
- if(v.pending){const todo=[open?'자리 미정 '+open+'개':'',ck.open?'미결정 '+ck.open+'건':'',ck.unhandled?'수명 주기 빈칸 '+ck.unhandled+'건':''].filter(Boolean);
-  st=todo.length?'기획 중. '+todo.join(', '):'값 '+W.size+'개 모두 자리 정함'}
- else{const k=new Set(v.diffs.map(d=>d.id)).size;st=k?'<span class="n">약속과 다른 값 '+k+'개</span>':'시험 범위에서 약속과 다른 값 없음'}
- if(ck.clash)st='정하는 중인 충돌 '+ck.clash+'건. '+st;
+ if(v.pending){const todo=[open?'위치 미정 '+open+'개':'',ck.open?'미결정 사항 '+ck.open+'건':'',ck.unhandled?'수명 주기 답변 없음 '+ck.unhandled+'건':''].filter(Boolean);
+  st=todo.length?'기획 중 · '+todo.join(' · '):'값 '+W.size+'개의 위치를 모두 정했습니다.'}
+ else{const k=new Set(v.diffs.map(d=>d.id)).size;st=k?'<span class="n">약속과 다르게 처리된 값 '+k+'개</span>':'테스트한 범위에서 약속과 다른 값이 없었습니다.'}
+ if(ck.clash)st='해결할 충돌 '+ck.clash+'건. '+st;
  document.getElementById("status").innerHTML=st;
- document.getElementById("lead").textContent=v.pending?"아직 실행 전. 단계마다 어떤 값이 내 기기에 남고, 무엇이 파랑 선을 넘어 체인에 남는지":"실행 "+c.runs+"회 결과"+(c.untestable?", 미시험 "+c.untestable+"건":"")+". 단계마다 어떤 값이 내 기기에 남고, 무엇이 파랑 선을 넘어 체인에 남는지";
+ document.getElementById("lead").textContent=v.pending?"아직 실행하지 않았습니다. 단계별로 내 기기에 남는 값과 파란 선을 넘어 체인에 남는 값을 볼 수 있습니다.":"실행 "+c.runs+"회"+(c.untestable?" · 테스트 안 함 "+c.untestable+"건":"")+". 단계별로 내 기기에 남은 값과 파란 선을 넘어 체인에 남은 값을 볼 수 있습니다.";
  const seg=V.length>1?'<div class="seg" role="group" aria-label="버전">'+V.map((w,i)=>'<button data-v="'+i+'" aria-pressed="'+(i===cur)+'">'+e(w.title)+'</button>').join("")+'</div>':'';
- let h=seg+'<ol class="board" aria-label="단계마다 숨김과 공개"><li class="cols"><div></div><div class="zone"><div class="h"><b>숨김 '+hid+'개</b><small>내 기기와 증명 안</small></div><div class="line"></div><div class="p"><b>공개 '+pub+'개</b><small>체인, 누구나 봄</small></div></div></li>';
+ let h=seg+'<ol class="board" aria-label="단계마다 숨김과 공개"><li class="cols"><div></div><div class="zone"><div class="h"><b>비공개 '+hid+'개</b><small>내 기기와 증명 내부</small></div><div class="line"></div><div class="p"><b>공개 '+pub+'개</b><small>누구나 볼 수 있는 체인 기록</small></div></div></li>';
  h+=W.size?rows:'<li class="step"><div class="who"></div><div class="zone"><div class="h"></div><div class="line"></div><div class="p"><span class="nil">값 없음</span></div></div></li>';
  h+='</ol>';
  const unt=[...W.values()].filter(x=>x.result&&x.result.st==="untested").length;
- const foot=[open?'선 위 연한 파랑 값 '+open+'개는 아직 자리 미정':'',unt&&!v.pending?'흐린 값 '+unt+'개는 미시험':'',v.quiet.length?'비밀 없는 단계: '+v.quiet.map(e).join(", "):''].filter(Boolean);
- if(foot.length)h+='<p class="foot">'+foot.join('. ')+'</p>';
+ const foot=[open?'선 위의 연한 파란색 값 '+open+'개는 위치가 아직 정해지지 않았습니다.':'',unt&&!v.pending?'흐리게 표시된 값 '+unt+'개는 테스트하지 않았습니다.':'',v.quiet.length?'비공개 입력이 없는 단계 · '+v.quiet.map(e).join(", "):''].filter(Boolean);
+ if(foot.length)h+='<p class="foot">'+foot.join(' ')+'</p>';
  const b=document.getElementById("body");b.innerHTML=h;
  let r='';
  if(!v.pending){
-  r+='<section><div class="sh"><h2>약속과 다른 곳</h2></div>';
+  r+='<section><div class="sh"><h2>약속과 다른 결과</h2></div>';
   if(v.noSpec) r+='<p class="head"><span class="n">명세 없이 판정</span></p><p class="sub">'+e(v.noSpec)+'</p>';
-  r+=v.diffs.length?'<p class="head"><span class="n">'+v.diffs.length+'건</span></p>'+v.diffs.map(item).join(""):'<p class="head">시험 범위에서 약속과 다른 값 없음</p>';
-  if(v.clues.length) r+='<p class="head">연결 단서 '+v.clues.length+'건</p><p class="sub">실패가 아님. 이어지면 안 된다고 한 동작에 같은 값이면 같은 기록이 남는 곳. 연결 여부를 실행으로 확인한 것은 아님</p>'+v.clues.map(item).join("");
-  if(v.checks.length) r+='<p class="head">명세가 허용한 공개 '+v.checks.length+'건, 명세 문장과 실제 기록을 맞춰 볼 것</p>'+v.checks.map(item).join("");
-  r+='</section><section><div class="sh"><h2>시험 안 한 범위</h2></div>';
-  r+='<p>미시험 '+c.untestable+'건, 복원 시도 없음 '+c.assumed+'건, 엔진 미확인 명세 항목 '+c.unchecked+'건</p><p class="sub">확인 범위는 공격 목록(A1 노출, A2 복원, A5 경로, T2 나눠 읽기, T4 남의 경로) 안의 실행 '+c.runs+'회. 다른 값 없음은 안전 증명 아님</p>';
-  if(ck.typed||ck.asked) r+='<p class="sub">기획 점검(문장 유형 '+ck.typed+'개, 수명 주기)은 실행으로 확인하지 않음'+(ck.open?'. 미결정 '+ck.open+'건':'')+(ck.unhandled?'. 미처리 '+ck.unhandled+'건':'')+'</p>';
+  r+=v.diffs.length?'<p class="head"><span class="n">'+v.diffs.length+'건</span></p>'+v.diffs.map(item).join(""):'<p class="head">테스트한 범위에서 약속과 다른 값이 없었습니다.</p>';
+  if(v.clues.length) r+='<p class="head">동작을 연결할 수 있는 단서 '+v.clues.length+'건</p><p class="sub">참고 항목입니다. 명세에서 서로 연결되면 안 된다고 정한 동작에 같은 값을 쓰면 같은 기록이 남습니다. 실제로 두 동작을 연결할 수 있는지는 테스트하지 않았습니다.</p>'+v.clues.map(item).join("");
+  if(v.checks.length) r+='<p class="head">명세가 허용한 공개 '+v.checks.length+'건</p><p class="sub">명세에서 허용한 내용과 실제로 체인에 남은 기록을 비교해 보세요.</p>'+v.checks.map(item).join("");
+  r+='</section><section><div class="sh"><h2>테스트하지 않은 항목</h2></div>';
+  r+='<p>테스트 안 함 '+c.untestable+'건 · 복원 시도 없음 '+c.assumed+'건 · 엔진에서 확인하지 않은 명세 항목 '+c.unchecked+'건</p><p class="sub">결과는 실행 '+c.runs+'회의 테스트 범위에만 해당합니다. 테스트 대상은 A1 노출, A2 복원, A5 경로, T2 나눠 읽기, T4 다른 사람의 경로입니다.</p>';
+  if(ck.typed||ck.asked) r+='<p class="sub">기획 점검 항목(문장 유형 '+ck.typed+'개, 수명 주기)은 실행 테스트 범위 밖입니다.'+[ck.open?'미결정 '+ck.open+'건':'',ck.unhandled?'미처리 '+ck.unhandled+'건':''].filter(Boolean).map((t,i)=>(i?' · ':' ')+t).join('')+'</p>';
   r+=v.untested.map(item).join("");
   r+='</section>';
  }
  if(v.notes&&v.notes.length){
-  r+='<section><div class="sh"><h2>함께 적어 둔 약속</h2><span class="sub">실행으로 확인하지 않는 항목</span></div>';
+  r+='<section><div class="sh"><h2>명세에 적어 둔 약속</h2><span class="sub">실행 테스트 범위 밖</span></div>';
   r+=v.notes.map(g=>'<details class="fold"><summary>'+e(g.title)+' '+g.items.length+'개</summary><ul>'+g.items.map(t=>'<li>'+e(t)+'</li>').join("")+'</ul></details>').join("");
   r+='</section>';
  }
