@@ -480,10 +480,6 @@ export function planExtras(spec, report = null) {
 	const story = spec?.story ?? {};
 	const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
 	const list = (v) => (Array.isArray(v) ? v : []);
-	const known = new Set([
-		...promises(spec).map((p) => p.input),
-		...Object.keys(story.labels ?? {}),
-	]);
 	// A step moves the values it names (`uses`), the values the spec reveals in its circuit,
 	// and, once the code has run, the inputs the engine saw in that circuit.
 	const flow = list(story.steps).map((st) => {
@@ -494,7 +490,8 @@ export function planExtras(spec, report = null) {
 			if (u?.circuit && u.circuit === st.circuit)
 				for (const i of list(u.inputs)) {
 					const id = typeof i === "string" ? i : i?.input;
-					if (id && known.has(id)) uses.add(id);
+					// A value only the report knows (added in code) still belongs to its circuit's step.
+					if (id) uses.add(id);
 				}
 		return {
 			off: !st.circuit,
@@ -976,10 +973,10 @@ function diffOf(v,x){return v.diffs.find(d=>d.id===(x.result&&x.result.id||x.inp
 function chip(x,cls){const st=x.result&&x.result.st;return '<button type="button" class="chip'+(cls?' '+cls:'')+(st==="diff"?' bad':'')+(st==="untested"?' untested':'')+'" data-id="'+e(x.input)+'" data-place="'+e(x.place)+'" data-stamp="'+e(x.result&&x.result.text)+'">'+e(x.label)+'</button>'}
 function cross(inner,bad){return '<span class="cross'+(bad?' bad':'')+'"><i></i>'+inner+'</span>'}
 function rightSide(ids,W,v,shown,c){
- const out=[];
- for(const id of ids){const x=W.get(id);if(x.result&&x.result.st==="diff"){const key=x.result.id||x.input,ds=v.diffs.filter(d=>d.id===key&&!shown.has(d)&&(!c||!d.circ||!d.circ.length||d.circ.includes(c)));if(!ds.length&&v.diffs.some(d=>d.id===key))continue;ds.forEach(d=>shown.add(d));for(const d of ds.length?ds:[diffOf(v,x)])out.push(cross('<button type="button" class="chip bad" data-id="'+e(id)+'" data-diff="'+(d?v.diffs.indexOf(d):-1)+'">'+e(x.label)+' · '+e(d?LEAK[d.row]||"약속과 다르게 노출됨":"약속과 다름")+'</button>',true))}}
+ const out=[],bad=new Set();
+ for(const id of ids){const x=W.get(id);if(x.result&&x.result.st==="diff"){const key=x.result.id||x.input,ds=v.diffs.filter(d=>d.id===key&&!shown.has(d)&&(!c||!d.circ||!d.circ.length||d.circ.includes(c)));if(!ds.length&&v.diffs.some(d=>d.id===key))continue;ds.forEach(d=>shown.add(d));bad.add(id);for(const d of ds.length?ds:[diffOf(v,x)])out.push(cross('<button type="button" class="chip bad" data-id="'+e(id)+'" data-diff="'+(d?v.diffs.indexOf(d):-1)+'">'+e(x.label)+' · '+e(d?LEAK[d.row]||"약속과 다르게 노출됨":"약속과 다름")+'</button>',true))}}
  for(const id of ids){const x=W.get(id);if(x.all&&x.all.has("fact"))out.push(cross('<button type="button" class="chip proof" data-id="'+e(id)+'">조건만 증명 · '+e(x.facts.map(f=>sayFact(f,x.label,id)).join(", ")||"조건을 충족함")+'</button>'))}
- for(const id of ids){const x=W.get(id);if(x.all&&x.all.has("public")&&!(x.result&&x.result.st==="diff"))out.push(cross(chip(x,"pub")))}
+ for(const id of ids){const x=W.get(id);if(x.all&&x.all.has("public")&&!bad.has(id))out.push(cross(chip(x,"pub")))}
  return out.join("")||'<span class="nil">체인에 남는 값 없음</span>';
 }
 function stepRow(f,i,W,v,used,shown){
