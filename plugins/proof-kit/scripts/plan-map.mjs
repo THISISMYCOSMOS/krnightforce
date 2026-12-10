@@ -967,15 +967,15 @@ function stampText(t){return String(t).split(" · ").join(", ")}
 const OPS={">=":"이상","<=":"이하","!=":"아님","==":"같음",">":"초과","<":"미만"};
 function sayFact(code,label,input){const parts=String(code||"").split(/\\s*(&&|\\|\\|)\\s*/);if(parts.length>1)return parts.map((x,i)=>i%2?(x==="&&"?" 그리고 ":" 또는 "):sayOne(x,label,input)).join("");return sayOne(code,label,input)}
 function sayOne(code,label,input){const m=/^\\s*([A-Za-z_][\\w.]*)\\s*(>=|<=|==|!=|>|<)\\s*(.+?)\\s*$/.exec(code||"");if(!m)return code||"조건을 충족함";const nm=m[1]===String(input).split(":").pop()?label:m[1];const op=OPS[m[2]];return op==="같음"?nm+", "+m[3]+jo(m[3],"과","와")+" 같음":nm+", "+m[3]+" "+op}
-function vals(v){const W=new Map();for(const p of v.places)for(const x of p.values)if(!W.has(x.input))W.set(x.input,Object.assign({},x,{place:p.id}));for(const x of v.undecided||[])if(!W.has(x.input))W.set(x.input,Object.assign({},x,{place:"none"}));for(const x of v.unlisted||[])if(!W.has(x.input))W.set(x.input,Object.assign({},x,{place:"code"}));return W}
+function vals(v){const W=new Map();for(const p of v.places)for(const x of p.values){if(!W.has(x.input))W.set(x.input,Object.assign({},x,{place:p.id,all:new Set()}));W.get(x.input).all.add(p.id)}for(const x of v.undecided||[])if(!W.has(x.input))W.set(x.input,Object.assign({},x,{place:"none"}));for(const x of v.unlisted||[])if(!W.has(x.input))W.set(x.input,Object.assign({},x,{place:"code"}));return W}
 function diffOf(v,x){return v.diffs.find(d=>d.id===(x.result&&x.result.id||x.input))||null}
 function chip(x,cls){const st=x.result&&x.result.st;return '<button type="button" class="chip'+(cls?' '+cls:'')+(st==="diff"?' bad':'')+(st==="untested"?' untested':'')+'" data-id="'+e(x.input)+'" data-place="'+e(x.place)+'" data-stamp="'+e(x.result&&x.result.text)+'">'+e(x.label)+'</button>'}
 function cross(inner,bad){return '<span class="cross'+(bad?' bad':'')+'"><i></i>'+inner+'</span>'}
 function rightSide(ids,W,v,shown){
  const out=[];
  for(const id of ids){const x=W.get(id);if(x.result&&x.result.st==="diff"&&!shown.has(id)){shown.add(id);const d=diffOf(v,x);out.push(cross('<button type="button" class="chip bad" data-id="'+e(id)+'" data-diff="1">'+e(x.label)+' · '+e(d?LEAK[d.row]||"약속과 다르게 노출됨":"약속과 다름")+'</button>',true))}}
- for(const id of ids){const x=W.get(id);if(x.place==="fact")out.push(cross('<button type="button" class="chip proof" data-id="'+e(id)+'">조건만 증명 · '+e(x.facts.map(f=>sayFact(f,x.label,id)).join(", ")||"조건을 충족함")+'</button>'))}
- for(const id of ids){const x=W.get(id);if(x.place==="public"&&!(x.result&&x.result.st==="diff"))out.push(cross(chip(x,"pub")))}
+ for(const id of ids){const x=W.get(id);if(x.all&&x.all.has("fact"))out.push(cross('<button type="button" class="chip proof" data-id="'+e(id)+'">조건만 증명 · '+e(x.facts.map(f=>sayFact(f,x.label,id)).join(", ")||"조건을 충족함")+'</button>'))}
+ for(const id of ids){const x=W.get(id);if(x.all&&x.all.has("public")&&!(x.result&&x.result.st==="diff"))out.push(cross(chip(x,"pub")))}
  return out.join("")||'<span class="nil">체인에 남는 값 없음</span>';
 }
 function stepRow(f,i,W,v,used,shown){
@@ -994,7 +994,7 @@ function board(v){
 }
 function valueDet(x,v){
  const ask="「"+x.label+"」의 위치를 바꾸고 싶어. 어떤 선택지가 있고, 각각 뭐가 달라지는지 알려 줘.";
- return '<h3>'+e(x.label)+'</h3><dl><dt>위치</dt><dd>'+e(PLACE[x.place])+(x.share?' · '+e(x.share)+'에게도 공유':'')+'</dd>'+(x.why?'<dt>'+(x.assumed?'추천 이유':'이유')+'</dt><dd>'+e(x.why)+'</dd>':'')+(x.assumed?'<dt>정한 방식</dt><dd>추천안 적용</dd>':'')+(x.clash?'<dt>충돌</dt><dd>충돌 해결 중</dd>':'')+(x.place==="code"?'<dt>명세</dt><dd>코드에만 있는 값입니다.</dd>':'')+(x.place==="fact"?'<dt>조건</dt><dd><code>'+e(x.facts.join(", "))+'</code></dd>':'')+(!v.pending&&x.result&&x.result.st!=="none"?'<dt>실행 결과</dt><dd>'+e(stampText(x.result.text))+'</dd>':'')+'<dt>코드 이름</dt><dd><code>'+e(x.input)+'</code></dd>'+(x.place!=="code"?'<dt>위치 변경 요청</dt><dd><button class="copy" data-copy="'+e(ask)+'">'+e(ask)+' (복사)</button></dd>':'')+'</dl>';
+ return '<h3>'+e(x.label)+'</h3><dl><dt>위치</dt><dd>'+e(x.all&&x.all.size>1?[...x.all].map(p=>PLACE[p]).join(", "):PLACE[x.place])+(x.share?' · '+e(x.share)+'에게도 공유':'')+'</dd>'+(x.why?'<dt>'+(x.assumed?'추천 이유':'이유')+'</dt><dd>'+e(x.why)+'</dd>':'')+(x.assumed?'<dt>정한 방식</dt><dd>추천안 적용</dd>':'')+(x.clash?'<dt>충돌</dt><dd>충돌 해결 중</dd>':'')+(x.place==="code"?'<dt>명세</dt><dd>코드에만 있는 값입니다.</dd>':'')+(x.place==="fact"?'<dt>조건</dt><dd><code>'+e(x.facts.join(", "))+'</code></dd>':'')+(!v.pending&&x.result&&x.result.st!=="none"?'<dt>실행 결과</dt><dd>'+e(stampText(x.result.text))+'</dd>':'')+'<dt>코드 이름</dt><dd><code>'+e(x.input)+'</code></dd>'+(x.place!=="code"?'<dt>위치 변경 요청</dt><dd><button class="copy" data-copy="'+e(ask)+'">'+e(ask)+' (복사)</button></dd>':'')+'</dl>';
 }
 function diffDet(x,v){
  const d=diffOf(v,x)||{};const pl=plain(d,x.label);const fix="체인 기록에서 「"+x.label+"」 값이 드러났어. 약속대로 숨기도록 고쳐 줘.";
@@ -1050,8 +1050,8 @@ function draw(){
  const v=V[cur],c=v.counts,ck=v.check||{open:0,unhandled:0,typed:0};
  document.getElementById("name").textContent=v.contract.split(/[\\\\/]/).pop();
  const {W,h:rows}=board(v);
- const n=p=>[...W.values()].filter(x=>x.place===p).length;
- const hid=n("device")+n("fact"),pub=n("public"),open=n("none")+n("code");
+ const n=p=>[...W.values()].filter(x=>x.place===p).length,has=p=>[...W.values()].filter(x=>x.all&&x.all.has(p)).length;
+ const pub=has("public"),hid=W.size-pub-n("none")-n("code"),open=n("none")+n("code");
  const ph=v.pending?(W.size-open?1:0):2;
  document.getElementById("phase").innerHTML=["기획 문장","값 배치","실행 결과"].map((t,i)=>'<li'+(i===ph?' class="on"':'')+'>'+t+'</li>').join("");
  let st;
@@ -1062,7 +1062,7 @@ function draw(){
  document.getElementById("status").innerHTML=st;
  document.getElementById("lead").textContent=v.pending?"아직 실행하지 않았습니다. 단계별로 내 기기에 남는 값과 파란 선을 넘어 체인에 남는 값을 볼 수 있습니다.":"실행 "+c.runs+"회"+(c.untestable?" · 테스트 안 함 "+c.untestable+"건":"")+". 단계별로 내 기기에 남은 값과 파란 선을 넘어 체인에 남은 값을 볼 수 있습니다.";
  const seg=V.length>1?'<div class="seg" role="group" aria-label="버전">'+V.map((w,i)=>'<button data-v="'+i+'" aria-pressed="'+(i===cur)+'">'+e(w.title)+'</button>').join("")+'</div>':'';
- let h=seg+'<ol class="board" aria-label="단계마다 숨김과 공개"><li class="cols"><div></div><div class="zone"><div class="h"><b>비공개 '+hid+'개</b><small>내 기기와 증명 내부</small></div><div class="line"></div><div class="p"><b>공개 '+pub+'개'+(n("fact")?' · 조건 '+n("fact")+'개':'')+'</b><small>누구나 볼 수 있는 체인 기록</small></div></div></li>';
+ let h=seg+'<ol class="board" aria-label="단계마다 숨김과 공개"><li class="cols"><div></div><div class="zone"><div class="h"><b>비공개 '+hid+'개</b><small>내 기기와 증명 내부</small></div><div class="line"></div><div class="p"><b>공개 '+pub+'개'+(has("fact")?' · 조건 '+has("fact")+'개':'')+'</b><small>누구나 볼 수 있는 체인 기록</small></div></div></li>';
  h+=W.size?rows:'<li class="step"><div class="who"></div><div class="zone"><div class="h"></div><div class="line"></div><div class="p"><span class="nil">값 없음</span></div></div></li>';
  h+='</ol>';
  const unt=[...W.values()].filter(x=>x.result&&x.result.st==="untested").length;
