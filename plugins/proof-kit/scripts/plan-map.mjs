@@ -1009,7 +1009,7 @@ function openDet(step,html,bad){const d=step.querySelector(".det");d.innerHTML=h
 function bindCopy(x){x.onclick=ev=>{ev.stopPropagation();const t=x.dataset.copy;const done=()=>{x.textContent="복사했습니다. Claude 대화에 붙여 넣으세요."};if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done,()=>{});else{const a=document.createElement("textarea");a.value=t;document.body.append(a);a.select();try{document.execCommand("copy");done()}catch{}a.remove()}}}
 function keyOf(c){const s=c.closest(".step");return (s?s.dataset.name:"")+"|"+c.dataset.id+"|"+(c.dataset.place?"v":c.classList.contains("proof")?"p":"x")}
 function remember(){try{const pos={},chips={},steps=[];document.querySelectorAll(".step[data-name]").forEach(s=>steps.push(s.dataset.name));document.querySelectorAll(".chip[data-id]").forEach(c=>{const r=c.getBoundingClientRect();chips[keyOf(c)]={x:r.left+scrollX,y:r.top+scrollY,c:!!c.closest(".cross")};if(c.dataset.place&&!pos[c.dataset.id])pos[c.dataset.id]={place:c.dataset.place,stamp:c.dataset.stamp}});const opened=[...document.querySelectorAll(".step .det:not([hidden])")].map(d=>({s:d.closest(".step").dataset.name,k:d.dataset.key||""}));sessionStorage.setItem("pk",JSON.stringify({cur,y:scrollY,pos,chips,steps,opened}))}catch{}}
-function reopen(list){for(const o of list){const st=[...document.querySelectorAll(".step[data-name]")].find(x=>x.dataset.name===o.s);if(!st||!o.k)continue;const id=o.k.replace(/!$/,""),c=[...st.querySelectorAll(".chip[data-id]")].find(x=>x.dataset.id===id&&(!!x.dataset.diff)===o.k.endsWith("!"));if(!c)continue;const d=st.querySelector(".det");if(d.hidden||d.dataset.key!==o.k)c.click()}}
+function reopen(list){for(const o of list){const st=[...document.querySelectorAll(".step[data-name]")].find(x=>x.dataset.name===o.s);if(!st||!o.k)continue;const [id,di]=o.k.split("!"),cs=[...st.querySelectorAll(".chip[data-id]")].filter(x=>x.dataset.id===id&&(!!x.dataset.diff)===(di!==undefined)),c=cs.find(x=>di===undefined||x.dataset.diff===di)||cs[0];if(!c)continue;const d=st.querySelector(".det");const k=c.dataset.id+(c.dataset.diff?"!"+c.dataset.diff:"");if(d.hidden||d.dataset.key!==k)c.click()}}
 function replay(k){
  const news=[],seen=new Set(),changed=[];
  document.querySelectorAll(".chip[data-place]").forEach(c=>{
@@ -1099,7 +1099,7 @@ function draw(){
  b.querySelectorAll(".chip").forEach(x=>{
   const same=()=>b.querySelectorAll('.chip[data-id="'+CSS.escape(x.dataset.id)+'"]');
   x.onmouseenter=()=>same().forEach(y=>y.classList.add("hl"));x.onmouseleave=()=>same().forEach(y=>y.classList.remove("hl"));
-  x.onclick=()=>{const s=x.closest(".step"),d=s.querySelector(".det"),w=W.get(x.dataset.id),key=x.dataset.id+(x.dataset.diff?"!":"");
+  x.onclick=()=>{const s=x.closest(".step"),d=s.querySelector(".det"),w=W.get(x.dataset.id),key=x.dataset.id+(x.dataset.diff?"!"+x.dataset.diff:"");
    if(!d.hidden&&d.dataset.key===key){d.hidden=true;x.classList.remove("on");return}
    s.querySelectorAll(".chip.on").forEach(y=>y.classList.remove("on"));x.classList.add("on");
    openDet(s,x.dataset.diff?diffDet(w,v,+x.dataset.diff):valueDet(w,v),!!x.dataset.diff);d.dataset.key=key};
