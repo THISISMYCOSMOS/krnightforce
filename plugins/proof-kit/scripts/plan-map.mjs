@@ -915,7 +915,7 @@ section{margin-top:56px}
 .need{font-size:14px}
 .life{display:grid;grid-template-columns:96px 1fr;gap:8px;margin:10px 0 0;color:var(--sub)}
 .head{font-size:14px;font-weight:600;margin:18px 0 4px;color:#fff}
-.head .n{color:var(--red)}
+.head .n,.cols .n{color:var(--red)}
 .it{border-bottom:1px solid var(--line)}
 .it>button{display:grid;grid-template-columns:1fr 16px;gap:16px;width:100%;padding:14px 0}
 .it .nm{font-weight:500;color:#fff}
@@ -986,7 +986,7 @@ function allowAt(x,c){if(!c||!x.at)return null;const a=x.at[c],b=x.at[""];if(!a&
 function under(d,x,key){return d.id===key||d.id===x.input||String(d.id||"").startsWith(x.input+".")}
 function rightSide(ids,W,v,shown,c){
  const out=[],bad=new Set();
- for(const id of ids){const x=W.get(id);if(x.result&&x.result.st==="diff"){const key=x.result.id||x.input,ds=v.diffs.filter(d=>under(d,x,key)&&!shown.has(d)&&(!c||!d.circ||!d.circ.length||d.circ.includes(c)));if(!ds.length&&v.diffs.some(d=>under(d,x,key)))continue;ds.forEach(d=>shown.add(d));bad.add(id);for(const d of ds.length?ds:[diffOf(v,x)])out.push(cross('<button type="button" class="chip bad" data-id="'+e(id)+'" data-diff="'+(d?v.diffs.indexOf(d):-1)+'">'+e(x.label)+' · '+e(d?LEAK[d.row]||"약속과 다르게 노출됨":"약속과 다름")+'</button>',true))}}
+ for(const id of ids){const x=W.get(id);if(x.result&&x.result.st==="diff"){const key=x.result.id||x.input,ds=v.diffs.filter(d=>under(d,x,key)&&!shown.has(d)&&(!c||!d.circ||!d.circ.length||d.circ.includes(c)));if(!ds.length&&v.diffs.some(d=>under(d,x,key)))continue;ds.forEach(d=>shown.add(d));bad.add(id);const seen=new Set(),one=(ds.length?ds:[diffOf(v,x)]).filter(d=>{const k=d?d.row:"";if(seen.has(k))return false;seen.add(k);return true});for(const d of one)out.push(cross('<button type="button" class="chip bad" data-id="'+e(id)+'" data-diff="'+(d?v.diffs.indexOf(d):-1)+'">'+e(x.label)+' · '+e(d?LEAK[d.row]||"약속과 다르게 노출됨":"약속과 다름")+'</button>',true))}}
  for(const id of ids){const x=W.get(id),A=allowAt(x,c);if(A?A.places.includes("fact"):x.all&&x.all.has("fact"))out.push(cross('<button type="button" class="chip proof" data-id="'+e(id)+'">조건만 증명 · '+e((A?A.facts:x.facts).map(f=>sayFact(f,x.label,id)).join(", ")||"조건을 충족함")+'</button>'))}
  for(const id of ids){const x=W.get(id),A=allowAt(x,c);if((A?A.places.includes("public"):x.all&&x.all.has("public"))&&!bad.has(id))out.push(cross(chip(x,"pub",x.result&&x.result.st==="diff")))}
  // Without a spec line, a value the run saw disclosed on purpose still shows where it went.
@@ -1078,7 +1078,7 @@ function draw(){
  document.getElementById("status").innerHTML=st;
  document.getElementById("lead").textContent=v.pending?"아직 실행하지 않았습니다. 단계별로 내 기기에 남는 값과 파란 선을 넘어 체인에 남는 값을 볼 수 있습니다.":"실행 "+c.runs+"회"+(c.untestable?" · 테스트 안 함 "+c.untestable+"건":"")+". 단계별로 내 기기에 남은 값과 파란 선을 넘어 체인에 남은 값을 볼 수 있습니다.";
  const seg=V.length>1?'<div class="seg" role="group" aria-label="버전">'+V.map((w,i)=>'<button data-v="'+i+'" aria-pressed="'+(i===cur)+'">'+e(w.title)+'</button>').join("")+'</div>':'';
- let h=seg+'<ol class="board" aria-label="단계마다 숨김과 공개"><li class="cols"><div></div><div class="zone"><div class="h"><b>비공개 '+hid+'개</b><small>내 기기와 증명 내부</small></div><div class="line"></div><div class="p"><b>공개 '+pub+'개'+(has("fact")?' · 조건 '+has("fact")+'개':'')+'</b><small>누구나 볼 수 있는 체인 기록</small></div></div></li>';
+ let h=seg+'<ol class="board" aria-label="단계마다 숨김과 공개"><li class="cols"><div></div><div class="zone"><div class="h"><b>비공개 '+hid+'개</b><small>내 기기와 증명 내부</small></div><div class="line"></div><div class="p"><b>공개 '+pub+'개'+(has("fact")?' · 조건 '+has("fact")+'개':'')+(v.diffs&&v.diffs.length?' · <span class="n">약속과 다름 '+new Set(v.diffs.map(d=>d.id)).size+'개</span>':'')+'</b><small>누구나 볼 수 있는 체인 기록</small></div></div></li>';
  h+=W.size?rows:'<li class="step"><div class="who"></div><div class="zone"><div class="h"></div><div class="line"></div><div class="p"><span class="nil">값 없음</span></div></div></li>';
  h+='</ol>';
  const unt=[...W.values()].filter(x=>x.result&&x.result.st==="untested").length;
