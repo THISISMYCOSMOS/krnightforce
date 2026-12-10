@@ -43,9 +43,9 @@
  */
 
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { GUIDE, classify, fill } from "./next-steps.mjs";
 
 const PLACES = [
@@ -145,6 +145,32 @@ export function josa(word, withFinal, withoutFinal) {
 	if (k >= 0xac00 && k <= 0xd7a3) return (k - 0xac00) % 28 ? withFinal : withoutFinal;
 	if (/[0-9]/.test(c)) return "013678".includes(c) ? withFinal : withoutFinal;
 	return `${withFinal}(${withoutFinal})`;
+}
+
+/**
+ * The page's fonts as @font-face rules with the files inlined, so the map looks the same
+ * offline and after the HTML file is moved. Korean text is Pretendard (400, 500, 600),
+ * a Latin-only name is Outfit (Midnight's brand font), code is JetBrains Mono. A missing
+ * file only drops its rule: the font stacks fall back to system fonts.
+ */
+let fontCss = null;
+export function fontFaces() {
+	if (fontCss !== null) return fontCss;
+	const dir = fileURLToPath(new URL("../assets/fonts/", import.meta.url));
+	const face = (family, file, weight) => {
+		const path = `${dir}${file}`;
+		if (!existsSync(path)) return "";
+		const data = readFileSync(path).toString("base64");
+		return `@font-face{font-family:"${family}";src:url(data:font/woff2;base64,${data}) format("woff2");font-weight:${weight};font-style:normal;font-display:swap}\n`;
+	};
+	fontCss = [
+		face("Pretendard", "Pretendard-Regular.subset.woff2", 400),
+		face("Pretendard", "Pretendard-Medium.subset.woff2", 500),
+		face("Pretendard", "Pretendard-SemiBold.subset.woff2", 600),
+		face("Outfit", "Outfit-latin.woff2", "400 600"),
+		face("JetBrains Mono", "JetBrainsMono-latin.woff2", "400 600"),
+	].join("");
+	return fontCss;
 }
 
 function labelOf(spec, input) {
@@ -757,30 +783,31 @@ export function render(spec, views, live = null) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(basename(views[0]?.contract ?? "contract"))} · 프라이버시 지도</title>
 <style>
-/* Design language: Midnight docs theme (midnightntwrk/midnight-docs src/css/custom.css):
+${fontFaces()}/* Design language: Midnight docs theme (midnightntwrk/midnight-docs src/css/custom.css):
    dark #101010 page, #0a0a0a bar, #e1e1e6 text, #0000fe as the one accent (solid fill for
    what is active or public, #005aff where it has to read as a line), square corners,
    1px hairlines instead of filled cards, small bold labels at reduced opacity, and a 2px
    left rule as the active marker. Red is kept for a value that broke its promise. */
-:root{--bg:#101010;--bar:#0a0a0a;--ink:#e1e1e6;--sub:#8e8e96;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.16);--blue:#0000fe;--ray:#005aff;--und:#8c8cff;--red:#ff6b6b;--tipbg:#161616;--lift:0 10px 24px rgba(0,0,0,.55);color-scheme:dark}
+:root{--sans:Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--bg:#101010;--bar:#0a0a0a;--ink:#e1e1e6;--sub:#8e8e96;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.16);--blue:#0000fe;--ray:#005aff;--und:#8c8cff;--red:#ff6b6b;--tipbg:#161616;--lift:0 10px 24px rgba(0,0,0,.55);color-scheme:dark}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
-body{margin:0;background:var(--bg);color:var(--ink);font:400 14px/1.6 "Noto Sans KR",system-ui,sans-serif;word-break:keep-all;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 14px/1.6 var(--sans);letter-spacing:-.01em;word-break:keep-all;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
 :focus-visible{outline:1px solid var(--ray);outline-offset:2px}
-code,.m{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12px;font-variant-ligatures:none;color:var(--sub)}
+code,.m{font-family:var(--mono);letter-spacing:0;font-size:12px;font-variant-ligatures:none;color:var(--sub)}
 h1,h2{font-size:14px;font-weight:600;margin:0}
+b,strong{font-weight:600}
 .sub{color:var(--sub)}
 main{max-width:1120px;margin:0 auto;padding:0 28px 96px}
 /* Bar: full width, darker than the page, one hairline under it. */
 .top{display:flex;justify-content:space-between;align-items:center;gap:16px;height:56px;background:var(--bar);box-shadow:0 0 0 100vmax var(--bar);clip-path:inset(0 -100vmax)}
 .brand{display:flex;align-items:center;gap:14px;min-width:0}.mn{flex:0 0 auto;display:block;color:#fff}.sep{flex:0 0 1px;height:16px;background:var(--line2)}
-.top h1{font-weight:500;color:var(--ink)}
+.top h1{font:500 15px/1 Outfit,var(--sans);letter-spacing:0;color:var(--ink)}
 .phase{display:flex;margin:0;padding:0;list-style:none;font-size:12px;color:var(--sub)}
 .phase li{padding:3px 10px;white-space:nowrap;border:1px solid var(--line2);margin-left:-1px}
 .phase .on{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600;position:relative}
-.status{font-size:44px;line-height:1.12;font-weight:600;letter-spacing:-.035em;margin:64px 0 14px;color:#fff}
+.status{font-size:44px;line-height:1.12;font-weight:600;letter-spacing:-.02em;margin:64px 0 14px;color:#fff}
 .status .n,.status.bad{color:var(--red)}
 .lead{margin:0 0 44px;color:var(--sub);max-width:760px}
 .news{margin:-28px 0 28px;font-size:12px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:10px;border-left:2px solid var(--ray)}
@@ -795,7 +822,7 @@ main{max-width:1120px;margin:0 auto;padding:0 28px 96px}
 .cols{position:sticky;top:0;z-index:4;background:var(--bg)}
 .cols .h,.cols .p{padding:14px 20px 12px}
 .cols .h{text-align:right}
-.cols b{display:block;font-size:12px;font-weight:700;letter-spacing:.04em;color:var(--ink);opacity:.85}
+.cols b{display:block;font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--ink);opacity:.85}
 .cols small{display:block;font-size:12px;color:var(--sub)}
 .zone{display:grid;grid-template-columns:minmax(0,1fr) 2px minmax(0,1fr);position:relative}
 .line{background:var(--ray)}
@@ -803,7 +830,7 @@ main{max-width:1120px;margin:0 auto;padding:0 28px 96px}
 .step .zone>.h{justify-content:flex-end}
 .step .zone>.p{flex-direction:column;align-items:flex-start;justify-content:center;flex-wrap:nowrap}
 .who{position:relative;display:flex;gap:14px;padding:20px 16px 20px 0;border-top:1px solid var(--line);outline:none}
-.no{font:500 12px/22px "JetBrains Mono",ui-monospace,monospace;flex:0 0 22px;color:var(--sub)}
+.no{font:500 12px/22px var(--mono);letter-spacing:0;flex:0 0 22px;color:var(--sub)}
 .who b{display:block;font-weight:600;color:#fff}
 .who span{display:block;font-size:12px;color:var(--sub)}
 .who b.has{text-decoration:underline dotted var(--sub);text-underline-offset:4px;cursor:help}
@@ -854,7 +881,7 @@ main{max-width:1120px;margin:0 auto;padding:0 28px 96px}
 /* Below the board: sections with a small bold label and a hairline. */
 section{margin-top:56px}
 .sh{display:flex;align-items:baseline;justify-content:space-between;gap:16px;padding-bottom:10px;border-bottom:1px solid var(--line)}
-.sh h2,.first h2,.fold>summary h2{font-size:12px;font-weight:700;letter-spacing:.04em;opacity:.85}
+.sh h2,.first h2,.fold>summary h2{font-size:12px;font-weight:600;letter-spacing:.04em;opacity:.85}
 .first{margin:32px 0 0;padding:2px 0 2px 16px;border-left:2px solid var(--ray)}
 .first ul{margin:6px 0 0;padding:0;list-style:none}
 .first li{padding:2px 0}
