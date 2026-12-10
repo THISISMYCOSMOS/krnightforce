@@ -818,8 +818,12 @@ main{max-width:1120px;margin:0 auto;padding:32px 28px 72px}
 .cross .chip.bad{box-shadow:inset 0 0 0 1.5px var(--red)}
 .chip.hl{box-shadow:0 0 0 2px var(--blue)}
 .chip.bad.hl{box-shadow:0 0 0 2px var(--red)}
-.chip.just{animation:pop .2s ease-out}
-@keyframes pop{from{transform:translateX(-12px);opacity:.4}}
+.chip{position:relative}
+.chip.flip{z-index:3;transition:transform .4s cubic-bezier(.2,.8,.2,1)}
+.cross.draw i{transform-origin:left;animation:draw .4s cubic-bezier(.2,.8,.2,1) both}
+@keyframes draw{from{transform:scaleX(0)}}
+.chip.just::after{content:"";position:absolute;inset:-4px;border-radius:9px;box-shadow:0 0 0 3px var(--tint);pointer-events:none;animation:glow 4.5s ease-in forwards}
+@keyframes glow{0%,60%{opacity:1}100%{opacity:0}}
 .cross{display:inline-flex;align-items:center;margin-left:-26px}
 .cross i{flex:0 0 36px;border-top:3px solid var(--blue);position:relative;margin-right:8px}
 .cross i::after{content:"";position:absolute;right:-4px;top:-7.5px;border:6px solid transparent;border-left:9px solid var(--blue)}
@@ -835,7 +839,7 @@ main{max-width:1120px;margin:0 auto;padding:32px 28px 72px}
 .step.loose .no{background:none}
 .foot{margin-top:16px;font-size:12px;color:var(--sub)}
 @media (max-width:760px){main{padding:20px 16px 48px}.cols,.step{grid-template-columns:minmax(0,1fr)}.cols>div:first-child{display:none}.who{padding:20px 0 10px;cursor:pointer}.who b.has{text-decoration:none}.who b.has::after{content:" ▾";color:var(--sub);font-weight:400}.step.show .who b.has::after{content:" ▴"}.tip{position:static;width:auto;margin-top:8px}.who:hover .tip{display:none}.step.show .who .tip{display:block}.step .zone>.h,.step .zone>.p{padding:12px;min-height:56px}.chip{white-space:normal;height:auto;min-height:28px;max-width:100%}.cross{max-width:calc(100% + 26px)}.cross i{flex:0 0 28px}.status{font-size:22px}.lead{margin-bottom:24px}}
-@media (prefers-reduced-motion:reduce){.chip.just{animation:none}}
+@media (prefers-reduced-motion:reduce){.cross.draw i{animation:none}.chip.flip{transition:none}}
 
 .news:empty{display:none}
 .chip{font:inherit;border:0;cursor:pointer}
@@ -907,7 +911,7 @@ function stepRow(f,i,W,v,used,shown){
  const L=ids.filter(id=>["device","fact"].includes(W.get(id).place)).map(id=>chip(W.get(id))).join("");
  const M=ids.filter(id=>["none","code"].includes(W.get(id).place)).map(id=>chip(W.get(id),W.get(id).place==="code"?"code":"und")).join("");
  const R=f.off?"":rightSide(ids,W,v,shown);
- return '<li class="step'+(f.off?' off':'')+'" data-step="'+i+'"><div class="who" tabindex="0"><i class="no">'+(i+1)+'</i><div><b'+(f.s?' class="has"':'')+'>'+e(f.n)+'</b><span>'+e(f.a||"누가?")+'</span>'+(f.s?'<em class="tip">'+e(f.s)+'</em>':'')+'</div></div><div class="zone"><div class="h">'+(f.off?'<span class="offnote">체인 밖에서 일어남</span>':L)+'</div><div class="line"></div><div class="p">'+R+'</div>'+(M?'<div class="mid">'+M+'</div>':'')+'</div><div class="det" hidden></div></li>';
+ return '<li class="step'+(f.off?' off':'')+'" data-step="'+i+'" data-name="'+e(f.n)+'"><div class="who" tabindex="0"><i class="no">'+(i+1)+'</i><div><b'+(f.s?' class="has"':'')+'>'+e(f.n)+'</b><span>'+e(f.a||"누가?")+'</span>'+(f.s?'<em class="tip">'+e(f.s)+'</em>':'')+'</div></div><div class="zone"><div class="h">'+(f.off?'<span class="offnote">체인 밖에서 일어남</span>':L)+'</div><div class="line"></div><div class="p">'+R+'</div>'+(M?'<div class="mid">'+M+'</div>':'')+'</div><div class="det" hidden></div></li>';
 }
 function board(v){
  const W=vals(v),used=new Set(),shown=new Set();
@@ -927,7 +931,9 @@ function diffDet(x,v){
 }
 function openDet(step,html,bad){const d=step.querySelector(".det");d.innerHTML=html;d.classList.toggle("bad",!!bad);d.hidden=false;d.querySelectorAll(".copy").forEach(bindCopy)}
 function bindCopy(x){x.onclick=ev=>{ev.stopPropagation();const t=x.dataset.copy;const done=()=>{x.textContent="복사됨. Claude 대화에 붙여 넣기"};if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done,()=>{});else{const a=document.createElement("textarea");a.value=t;document.body.append(a);a.select();try{document.execCommand("copy");done()}catch{}a.remove()}}}
-function remember(){try{const pos={};document.querySelectorAll(".chip[data-place]").forEach(c=>{if(!pos[c.dataset.id])pos[c.dataset.id]={place:c.dataset.place,stamp:c.dataset.stamp}});sessionStorage.setItem("pk",JSON.stringify({cur,y:scrollY,pos}))}catch{}}
+function keyOf(c){const s=c.closest(".step");return (s?s.dataset.name:"")+"|"+c.dataset.id+"|"+(c.dataset.place?"v":c.classList.contains("proof")?"p":"x")}
+function remember(){try{const pos={},chips={},steps=[];document.querySelectorAll(".step[data-name]").forEach(s=>steps.push(s.dataset.name));document.querySelectorAll(".chip[data-id]").forEach(c=>{const r=c.getBoundingClientRect();chips[keyOf(c)]={x:r.left+scrollX,y:r.top+scrollY};if(c.dataset.place&&!pos[c.dataset.id])pos[c.dataset.id]={place:c.dataset.place,stamp:c.dataset.stamp}});const opened=[...document.querySelectorAll(".step .det:not([hidden])")].map(d=>({s:d.closest(".step").dataset.name,k:d.dataset.key||""}));sessionStorage.setItem("pk",JSON.stringify({cur,y:scrollY,pos,chips,steps,opened}))}catch{}}
+function reopen(list){for(const o of list){const st=[...document.querySelectorAll(".step[data-name]")].find(x=>x.dataset.name===o.s);if(!st||!o.k)continue;const id=o.k.replace(/!$/,""),c=[...st.querySelectorAll(".chip[data-id]")].find(x=>x.dataset.id===id&&(!!x.dataset.diff)===o.k.endsWith("!"));if(!c)continue;const d=st.querySelector(".det");if(d.hidden||d.dataset.key!==o.k)c.click()}}
 function replay(k){
  const news=[],seen=new Set(),changed=[];
  document.querySelectorAll(".chip[data-place]").forEach(c=>{
@@ -939,7 +945,20 @@ function replay(k){
   else if(stamped)news.push('<b>'+e(nm)+'</b> '+e(stampText(c.dataset.stamp)));
   if(moved||stamped)changed.push(id);
  });
- if(changed.length<=3)changed.forEach(id=>document.querySelectorAll('.chip[data-id="'+CSS.escape(id)+'"]').forEach(c=>c.classList.add("just")));
+ // Only a value that changed moves: from where it sat to where it sits now, once. A tab in
+ // the background shows the final state without motion.
+ const chips=k.chips||{},still=document.hidden||matchMedia("(prefers-reduced-motion:reduce)").matches;
+ if(!still)document.querySelectorAll(".chip[data-id]").forEach(c=>{
+  if(!changed.includes(c.dataset.id))return;
+  const o=chips[keyOf(c)],x=c.closest(".cross");
+  if(!o){if(x&&k.chips)x.classList.add("draw");return}
+  const r=c.getBoundingClientRect(),dx=o.x-(r.left+scrollX),dy=o.y-(r.top+scrollY);
+  if(Math.abs(dx)<1&&Math.abs(dy)<1)return;
+  c.style.transform="translate("+dx+"px,"+dy+"px)";
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{c.classList.add("flip");c.style.transform=""}));
+  c.addEventListener("transitionend",()=>c.classList.remove("flip"),{once:true});
+ });
+ changed.forEach(id=>document.querySelectorAll('.chip[data-id="'+CSS.escape(id)+'"]').forEach(c=>c.classList.add("just")));
  const gone=Object.keys(k.pos).filter(id=>!seen.has(id));
  if(gone.length)news.push('지도에서 빠진 값 '+gone.length+'개');
  document.getElementById("news").innerHTML=news.length?(news.length>1?'방금 '+news.length+'개 바뀜. ':'방금 바뀜. ')+news.slice(0,3).join(', ')+(news.length>3?', 외 '+(news.length-3)+'개':''):'';
@@ -1001,7 +1020,7 @@ function draw(){
  b.querySelectorAll(".who").forEach(w=>w.onclick=()=>{if(matchMedia("(max-width:760px)").matches)w.closest(".step").classList.toggle("show")});
 }
 draw();
-try{const k=JSON.parse(sessionStorage.getItem("pk")||"null");sessionStorage.removeItem("pk");if(k){if(V[k.cur]&&k.cur!==cur){cur=k.cur;draw()}scrollTo(0,k.y);if(k.pos)replay(k)}}catch{}
+try{const k=JSON.parse(sessionStorage.getItem("pk")||"null");sessionStorage.removeItem("pk");if(k){if(V[k.cur]&&k.cur!==cur){cur=k.cur;draw()}reopen(k.opened||[]);scrollTo(0,k.y);if(k.pos)replay(k)}}catch{}
 ${liveJs}
 addEventListener("hashchange",()=>{const t=document.getElementById(decodeURIComponent(location.hash.slice(1)));if(t&&!t.hasAttribute("open"))t.querySelector("button").click()});
 </script>
