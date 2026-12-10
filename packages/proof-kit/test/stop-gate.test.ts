@@ -19,6 +19,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -221,6 +222,23 @@ describe.skipIf(!bash)("Stop hook", () => {
 		const r = await stop();
 		expect(r.decision).toBe("block");
 		expect(r.reason).toContain("[no-spec]");
+	}, 120_000);
+
+	it("fills the plan map beside the spec with the run results, and leaves projects without a spec alone", async () => {
+		addContract("member-holed");
+		await stop();
+		expect(existsSync(join(project, "privacy-map.html"))).toBe(false);
+
+		writeFileSync(join(project, "privacy-spec.json"), JSON.stringify({ hidden: [] }));
+		const r = await stop();
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain("The plan map was redrawn with these results");
+		expect(r.reason).toContain("- privacy-map.html");
+		const page = readFileSync(join(project, "privacy-map.html"), "utf8");
+		// Results, not the plan-only page, and it can reload an open page.
+		expect(page).not.toContain('"pending":true');
+		expect(page).toContain('"failures":');
+		expect(existsSync(join(project, "privacy-map.html.live.js"))).toBe(true);
 	}, 120_000);
 
 	it("checks the contract again when the spec beside it changes, and shows the lines it allows", async () => {

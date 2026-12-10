@@ -33,6 +33,10 @@ set -euo pipefail
 # shows when no spec was used and, for every disclosure the spec allows, the spec's words
 # next to what the engine saw (the engine does not read the fact sentence). These notices
 # never block; they go to the user.
+#
+# When a contract has a spec beside it, its plan map (privacy-map.html in the same folder)
+# is redrawn with the report of this run, so the map made during planning fills in with
+# results as soon as the code exists and again after every change.
 
 # shellcheck source=SCRIPTDIR/_common.sh
 source "$(dirname "$0")/_common.sh"
@@ -172,6 +176,7 @@ touch "$STATE/checked"
 
 PROBLEMS=""
 NOTICES=""
+MAPS=""
 CONTRACTS=$(changed_contracts)
 
 # A changed spec: list the allowed lines it adds against the committed version, and
@@ -237,6 +242,16 @@ while IFS= read -r f; do
 	case "$code" in
 	0 | 1 | 3)
 		guide=$(node "$PK_PLUGIN_ROOT/scripts/next-steps.mjs" "$STATE/report.json" --hook || true)
+		# The plan map beside the spec follows the run: the page that showed the plan while
+		# it was made now shows this result next to each promise (an open page reloads itself).
+		spec_file="$(dirname "$f")/privacy-spec.json"
+		if [ -f "$spec_file" ]; then
+			map_file="$(dirname "$f")/privacy-map.html"
+			if node "$PK_PLUGIN_ROOT/scripts/plan-map.mjs" --spec "$spec_file" "$STATE/report.json" \
+				--live --out "$map_file" >/dev/null 2>&1; then
+				MAPS+="- ${map_file#./}"$'\n'
+			fi
+		fi
 		;;
 	esac
 	case "$code" in
@@ -260,14 +275,16 @@ process.stdout.write(`${s.failures} failure(s), ${s.untestable} untestable input
 done <<<"$CONTRACTS"
 mv "$STATE/run-start" "$STATE/last-run"
 
+[ -z "$MAPS" ] || MAPS="The plan map was redrawn with these results (an open page reloads by itself):"$'\n'"$MAPS"
 if [ -n "$PROBLEMS" ]; then
 	[ -z "$NOTICES" ] || PROBLEMS+="Also:"$'\n'"$NOTICES"
+	PROBLEMS+="$MAPS"
 	REASON="proof-kit: changed contracts are not clean.
 ${PROBLEMS}Tell the user, in their words, what each item above means for their app and its next step (Means / Next). Fix the failures, or tell the user why they stay. An untestable input was not checked, so it is not a pass; say so instead of calling the contract safe. /proof:attack gives the full report."
 	node -e 'process.stdout.write(JSON.stringify({ decision: "block", reason: process.argv[1] }))' "$REASON"
 elif [ -n "$NOTICES" ]; then
 	node -e 'process.stdout.write(JSON.stringify({ systemMessage: process.argv[1] }))' \
 		"proof-kit: changed contracts have no failure. Read these before relying on that:
-${NOTICES}"
+${NOTICES}${MAPS}"
 fi
 exit 0
