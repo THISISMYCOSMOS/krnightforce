@@ -989,6 +989,8 @@ function rightSide(ids,W,v,shown,c){
  for(const id of ids){const x=W.get(id);if(x.result&&x.result.st==="diff"){const key=x.result.id||x.input,ds=v.diffs.filter(d=>under(d,x,key)&&!shown.has(d)&&(!c||!d.circ||!d.circ.length||d.circ.includes(c)));if(!ds.length&&v.diffs.some(d=>under(d,x,key)))continue;ds.forEach(d=>shown.add(d));bad.add(id);for(const d of ds.length?ds:[diffOf(v,x)])out.push(cross('<button type="button" class="chip bad" data-id="'+e(id)+'" data-diff="'+(d?v.diffs.indexOf(d):-1)+'">'+e(x.label)+' · '+e(d?LEAK[d.row]||"약속과 다르게 노출됨":"약속과 다름")+'</button>',true))}}
  for(const id of ids){const x=W.get(id),A=allowAt(x,c);if(A?A.places.includes("fact"):x.all&&x.all.has("fact"))out.push(cross('<button type="button" class="chip proof" data-id="'+e(id)+'">조건만 증명 · '+e((A?A.facts:x.facts).map(f=>sayFact(f,x.label,id)).join(", ")||"조건을 충족함")+'</button>'))}
  for(const id of ids){const x=W.get(id),A=allowAt(x,c);if((A?A.places.includes("public"):x.all&&x.all.has("public"))&&!bad.has(id))out.push(cross(chip(x,"pub")))}
+ // Without a spec line, a value the run saw disclosed on purpose still shows where it went.
+ for(const id of ids){const x=W.get(id);if(x.place==="code"&&!bad.has(id)&&x.result&&x.result.st==="ok"&&/공개/.test(x.result.text||""))out.push(cross(chip(x,"pub")))}
  return out.join("")||'<span class="nil">체인에 남는 값 없음</span>';
 }
 function stepRow(f,i,W,v,used,shown){
