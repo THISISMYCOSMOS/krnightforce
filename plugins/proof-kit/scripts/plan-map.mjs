@@ -483,7 +483,7 @@ export function planExtras(spec, report = null) {
 /** The plan extras as page fragments. Kept apart from render() so the page layout can move them. */
 export function planExtrasHtml(spec, x) {
 	const flow = x.flow.length
-		? `<nav class="flow" aria-label="흐름">${x.flow.map((f, i) => `<button type="button" data-step="${i}" data-uses="${esc(JSON.stringify(f.uses))}" aria-pressed="false"${f.off ? ' class="off"' : ""}><span class="who"><span class="no">${i + 1}</span>${esc(f.actor || "누가?")}</span><span class="what">${esc(f.name)}</span><span class="n">${f.off ? "체인 밖" : f.uses.length ? `값 ${f.uses.length}개` : "값 없음"}</span></button>`).join("")}</nav><p class="flowinfo sub" id="flowinfo" data-steps="${esc(JSON.stringify(x.flow.map((f) => ({ a: f.actor, d: f.does, l: f.labels, s: f.seen }))))}"></p>`
+		? `<nav class="flow${x.flow.length > 5 ? " long" : ""}" aria-label="흐름">${x.flow.map((f, i) => `<button type="button" data-step="${i}" data-uses="${esc(JSON.stringify(f.uses))}" aria-pressed="false"${f.off ? ' class="off"' : ""}><span class="who"><span class="no">${i + 1}</span>${esc(f.actor || "누가?")}</span><span class="what">${esc(f.name)}</span><span class="n">${f.off ? "체인 밖" : f.uses.length ? `값 ${f.uses.length}개` : "값 없음"}</span></button>`).join("")}</nav><p class="flowinfo sub" id="flowinfo" data-steps="${esc(JSON.stringify(x.flow.map((f) => ({ a: f.actor, d: f.does, l: f.labels, s: f.seen }))))}"></p>`
 		: "";
 	const cell = (a) => (a.length ? a.map(esc).join(", ") : "없음");
 	const knows = x.knows.rows.length
@@ -706,8 +706,8 @@ export function render(spec, views, live = null) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(basename(views[0]?.contract ?? "contract"))} · 프라이버시 지도</title>
 <style>
-:root{--bg:#fff;--s1:#f7f8fa;--s2:#f1f2f4;--ink:#16181d;--sub:#60636e;--faint:#a6a9b3;--line:#e8e9ee;--red:#d92d3a;--redbg:#fff1f2;--acc:#0000fe;--hid:#eef0ff;--hidhov:#e4e7ff;--hidink:#141a73;--hidsub:#5a61b8;--hidline:#dadffb;--hidacc:#0000fe;--hidchip:#dadffb;--pubchip:#f1f2f4;--bound:#0000fe;--pill:#0000fe;--pillink:#fff;--tagbg:#fff;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#0b0b10;--s1:#12131a;--s2:#1c1d26;--ink:#ecedf5;--sub:#9a9cb0;--faint:#5b5d70;--line:#22232e;--red:#ff5c66;--redbg:#2a1013;--acc:#7c89ff;--hid:#151a4a;--hidhov:#1b2156;--hidink:#eef0ff;--hidsub:#8e95d8;--hidline:#1e2256;--hidacc:#9ba5ff;--hidchip:#1e2256;--pubchip:#1c1d26;--bound:#5b6bff;--pill:#3442ff;--pillink:#fff;--tagbg:#1e2256;color-scheme:dark}}
+:root{--bg:#fff;--s1:#f7f8fa;--s2:#f1f2f4;--ink:#16181d;--sub:#60636e;--faint:#a6a9b3;--line:#e8e9ee;--red:#d92d3a;--redbg:#fff1f2;--acc:#0000fe;--hid:#eef0ff;--hidhov:#e4e7ff;--hidink:#141a73;--hidsub:#5a61b8;--hidline:#dadffb;--hidacc:#0000fe;--hidchip:#dadffb;--pubchip:#f1f2f4;--bound:#0000fe;--pill:#dce1ff;--pillink:#0000fe;--tagbg:#fff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0b10;--s1:#12131a;--s2:#1c1d26;--ink:#ecedf5;--sub:#9a9cb0;--faint:#5b5d70;--line:#22232e;--red:#ff5c66;--redbg:#2a1013;--acc:#7c89ff;--hid:#151a4a;--hidhov:#1b2156;--hidink:#eef0ff;--hidsub:#8e95d8;--hidline:#1e2256;--hidacc:#9ba5ff;--hidchip:#1e2256;--pubchip:#1c1d26;--bound:#5b6bff;--pill:#26307a;--pillink:#dde1ff;--tagbg:#1e2256;color-scheme:dark}}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
@@ -769,6 +769,7 @@ h2{font-size:14px;font-weight:600;margin:0}
 /* A value whose place is not decided yet sits on the line itself. */
 .row.none>.l,.row.none>.r{min-height:52px}
 .row.none .v,.row.code .v{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:max-content;max-width:none;padding:4px 14px;border:1px solid var(--pill);border-radius:999px;background:var(--pill);color:var(--pillink);white-space:nowrap;text-align:center;z-index:1}
+.row.none .v{font-weight:500}
 .row.none .v .ex{color:var(--pillink);opacity:.8}
 .row.code .v{background:var(--bg);color:var(--acc);border-style:dashed}
 .row.code .v .ex{color:var(--sub)}
@@ -812,7 +813,12 @@ h2{font-size:14px;font-weight:600;margin:0}
 .flow button+button{padding-left:16px;border-left:0}
 .flow button+button::before{content:"›";position:absolute;left:0;top:28px;color:var(--faint)}
 .flow .who{font-size:12px;color:var(--sub)}
-.flow .what{font-size:14px;font-weight:500;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flow button{align-content:start}
+.flow.long{grid-auto-flow:row;grid-template-columns:1fr}
+.flow.long button{grid-template-columns:150px 1fr auto;align-items:baseline;gap:12px;padding:7px 0!important;border-top:1px solid var(--line);margin:0}
+.flow.long button::before{display:none}
+.flow.long button[aria-pressed=true]{box-shadow:inset 2px 0 0 var(--acc);padding-left:10px!important}
+.flow .what{font-size:14px;font-weight:500;line-height:1.4;color:var(--ink)}
 .flow .n{font-size:12px;color:var(--faint)}
 .flow .off .what{color:var(--sub)}
 .flow .off .n{color:var(--sub)}
