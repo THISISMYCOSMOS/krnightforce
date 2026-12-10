@@ -66,7 +66,7 @@ describe("redraw-map hook", () => {
 		expect(first.additionalContext).toContain("open this file");
 		expect(first.additionalContext).toContain("2 plan step(s), 0 value(s) with a place");
 		const before = readFileSync(map, "utf8");
-		expect(before).toContain("자리 미정");
+		expect(before).toContain("위치 미정");
 		const stamp = readFileSync(`${map}.live.js`, "utf8");
 
 		writeFileSync(file, JSON.stringify(spec));
