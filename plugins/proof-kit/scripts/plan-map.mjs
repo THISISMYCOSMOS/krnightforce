@@ -66,6 +66,8 @@ export function promises(spec) {
 				places: new Set(),
 				facts: [],
 				circuits: [],
+				// What each circuit may reveal ("" = any circuit), so a step shows only its own.
+				at: {},
 				share: null,
 				assumed: false,
 				why: null,
@@ -82,6 +84,12 @@ export function promises(spec) {
 	}
 	for (const m of spec?.mayReveal ?? []) {
 		const p = get(m.input);
+		const at = p.at[m.circuit ?? ""] ?? { places: [], facts: [] };
+		p.at[m.circuit ?? ""] = at;
+		const place = m.kind === "fact" || m.kind === "path" ? "fact" : "public";
+		if (!at.places.includes(place)) at.places.push(place);
+		if (m.kind === "fact" && m.fact) at.facts.push(m.fact);
+		if (m.kind === "path") at.facts.push(PATH_FACT);
 		if (m.kind === "fact") {
 			p.places.add("fact");
 			if (m.fact) p.facts.push(m.fact);
@@ -242,6 +250,7 @@ function runView(spec, report, title) {
 		label: labelOf(spec, input),
 		share: p?.share ?? null,
 		facts: p?.facts ?? [],
+		at: p?.at ?? {},
 		assumed: p?.assumed ?? false,
 		why: p?.why ?? null,
 		result: resultFor(report, input, p?.places),
@@ -651,6 +660,7 @@ function pendingView(spec, title, source) {
 					label: labelOf(spec, p.input),
 					share: p.share,
 					facts: p.facts,
+					at: p.at,
 					assumed: p.assumed,
 					why: p.why,
 					result: { st: "none", text: "실행 전" },
@@ -972,11 +982,13 @@ function vals(v){const W=new Map();for(const p of v.places)for(const x of p.valu
 function diffOf(v,x){return v.diffs.find(d=>d.id===(x.result&&x.result.id||x.input))||null}
 function chip(x,cls){const st=x.result&&x.result.st;return '<button type="button" class="chip'+(cls?' '+cls:'')+(st==="diff"?' bad':'')+(st==="untested"?' untested':'')+'" data-id="'+e(x.input)+'" data-place="'+e(x.place)+'" data-stamp="'+e(x.result&&x.result.text)+'">'+e(x.label)+'</button>'}
 function cross(inner,bad){return '<span class="cross'+(bad?' bad':'')+'"><i></i>'+inner+'</span>'}
+function allowAt(x,c){if(!c||!x.at)return null;const a=x.at[c],b=x.at[""];if(!a&&!b&&Object.keys(x.at).length)return {places:[],facts:[]};if(!a&&!b)return null;return {places:[...(a?a.places:[]),...(b?b.places:[])],facts:[...(a?a.facts:[]),...(b?b.facts:[])]}}
+function under(d,x,key){return d.id===key||d.id===x.input||String(d.id||"").startsWith(x.input+".")}
 function rightSide(ids,W,v,shown,c){
  const out=[],bad=new Set();
- for(const id of ids){const x=W.get(id);if(x.result&&x.result.st==="diff"){const key=x.result.id||x.input,ds=v.diffs.filter(d=>d.id===key&&!shown.has(d)&&(!c||!d.circ||!d.circ.length||d.circ.includes(c)));if(!ds.length&&v.diffs.some(d=>d.id===key))continue;ds.forEach(d=>shown.add(d));bad.add(id);for(const d of ds.length?ds:[diffOf(v,x)])out.push(cross('<button type="button" class="chip bad" data-id="'+e(id)+'" data-diff="'+(d?v.diffs.indexOf(d):-1)+'">'+e(x.label)+' · '+e(d?LEAK[d.row]||"약속과 다르게 노출됨":"약속과 다름")+'</button>',true))}}
- for(const id of ids){const x=W.get(id);if(x.all&&x.all.has("fact"))out.push(cross('<button type="button" class="chip proof" data-id="'+e(id)+'">조건만 증명 · '+e(x.facts.map(f=>sayFact(f,x.label,id)).join(", ")||"조건을 충족함")+'</button>'))}
- for(const id of ids){const x=W.get(id);if(x.all&&x.all.has("public")&&!bad.has(id))out.push(cross(chip(x,"pub")))}
+ for(const id of ids){const x=W.get(id);if(x.result&&x.result.st==="diff"){const key=x.result.id||x.input,ds=v.diffs.filter(d=>under(d,x,key)&&!shown.has(d)&&(!c||!d.circ||!d.circ.length||d.circ.includes(c)));if(!ds.length&&v.diffs.some(d=>under(d,x,key)))continue;ds.forEach(d=>shown.add(d));bad.add(id);for(const d of ds.length?ds:[diffOf(v,x)])out.push(cross('<button type="button" class="chip bad" data-id="'+e(id)+'" data-diff="'+(d?v.diffs.indexOf(d):-1)+'">'+e(x.label)+' · '+e(d?LEAK[d.row]||"약속과 다르게 노출됨":"약속과 다름")+'</button>',true))}}
+ for(const id of ids){const x=W.get(id),A=allowAt(x,c);if(A?A.places.includes("fact"):x.all&&x.all.has("fact"))out.push(cross('<button type="button" class="chip proof" data-id="'+e(id)+'">조건만 증명 · '+e((A?A.facts:x.facts).map(f=>sayFact(f,x.label,id)).join(", ")||"조건을 충족함")+'</button>'))}
+ for(const id of ids){const x=W.get(id),A=allowAt(x,c);if((A?A.places.includes("public"):x.all&&x.all.has("public"))&&!bad.has(id))out.push(cross(chip(x,"pub")))}
  return out.join("")||'<span class="nil">체인에 남는 값 없음</span>';
 }
 function stepRow(f,i,W,v,used,shown){
@@ -989,7 +1001,7 @@ function stepRow(f,i,W,v,used,shown){
 function board(v){
  const W=vals(v),used=new Set(),shown=new Set();
  let h=(v.flow||[]).map((f,i)=>stepRow(f,i,W,v,used,shown)).join("");
- const rest=[...W.keys()].filter(id=>!used.has(id)||v.diffs.some(d=>d.id===((W.get(id).result&&W.get(id).result.id)||id)&&!shown.has(d)));
+ const rest=[...W.keys()].filter(id=>!used.has(id)||v.diffs.some(d=>under(d,W.get(id),(W.get(id).result&&W.get(id).result.id)||id)&&!shown.has(d)));
  if(rest.length)h+=stepRow({n:(v.flow||[]).length?"단계 미지정":"값",a:rest.length+"개",u:rest},-1,W,v,used,shown).replace('<i class="no">00</i>','<i class="no"></i>').replace('class="step"','class="step loose"');
  return {W,h};
 }
