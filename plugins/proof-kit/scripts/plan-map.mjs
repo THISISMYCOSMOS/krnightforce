@@ -992,8 +992,9 @@ function rightSide(ids,W,v,shown,c){
  return out.join("")||'<span class="nil">체인에 남는 값 없음</span>';
 }
 function stepRow(f,i,W,v,used,shown){
- const ids=f.u.filter(id=>W.has(id));if(!f.off)ids.forEach(id=>used.add(id));
- const L=ids.filter(id=>["device","fact"].includes(W.get(id).place)).map(id=>chip(W.get(id))).join("");
+ const top=id=>{if(W.has(id))return id;const k=[...W.keys()].filter(w=>String(id).startsWith(w+".")).sort((a,b)=>b.length-a.length)[0];return k||null};
+ const ids=[...new Set(f.u.map(top).filter(Boolean))];if(!f.off)ids.forEach(id=>used.add(id));
+ const L=ids.filter(id=>{const x=W.get(id),A=allowAt(x,f.c);return ["device","fact"].includes(x.place)||(x.place==="public"&&A&&!A.places.includes("public"))}).map(id=>chip(W.get(id))).join("");
  const M=ids.filter(id=>["none","code"].includes(W.get(id).place)).map(id=>chip(W.get(id),W.get(id).place==="code"?"code":"und")).join("");
  const R=f.off?"":rightSide(ids,W,v,shown,f.c);
  return '<li class="step'+(f.off?' off':'')+'" data-step="'+i+'" data-name="'+e(f.n)+'"><div class="who" tabindex="0"><i class="no">'+String(i+1).padStart(2,"0")+'</i><div><b'+(f.s?' class="has"':'')+'>'+e(f.n)+'</b><span>'+e(f.a||"수행자 미지정")+'</span>'+(f.s?'<em class="tip">'+e(f.s)+'</em>':'')+'</div></div><div class="zone"><div class="h">'+(f.off?'<span class="offnote">체인 밖에서 진행</span>':L)+'</div><div class="line"></div><div class="p">'+R+'</div>'+(M?'<div class="mid">'+M+'</div>':'')+'</div><div class="det" hidden></div></li>';
