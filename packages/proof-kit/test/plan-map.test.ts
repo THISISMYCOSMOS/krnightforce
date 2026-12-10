@@ -83,6 +83,7 @@ const planMap = (await import(
 	};
 	promises: (spec: Spec) => { input: string; places: Set<string> }[];
 	resultFor: (report: unknown, input: string) => unknown;
+	stepName: (does: string) => string;
 };
 
 const specFile = fileURLToPath(
