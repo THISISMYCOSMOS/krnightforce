@@ -977,7 +977,7 @@ function chip(x,cls){const st=x.result&&x.result.st;return '<button type="button
 function cross(inner,bad){return '<span class="cross'+(bad?' bad':'')+'"><i></i>'+inner+'</span>'}
 function rightSide(ids,W,v,shown,c){
  const out=[];
- for(const id of ids){const x=W.get(id);if(x.result&&x.result.st==="diff"){const key=x.result.id||x.input,ds=v.diffs.filter(d=>d.id===key&&!shown.has(d)&&(!c||!d.circ||!d.circ.length||d.circ.includes(c)));if(!ds.length&&v.diffs.some(d=>d.id===key))continue;ds.forEach(d=>shown.add(d));const d=ds[0]||diffOf(v,x);out.push(cross('<button type="button" class="chip bad" data-id="'+e(id)+'" data-diff="'+(d?v.diffs.indexOf(d):-1)+'">'+e(x.label)+' · '+e(d?LEAK[d.row]||"약속과 다르게 노출됨":"약속과 다름")+'</button>',true))}}
+ for(const id of ids){const x=W.get(id);if(x.result&&x.result.st==="diff"){const key=x.result.id||x.input,ds=v.diffs.filter(d=>d.id===key&&!shown.has(d)&&(!c||!d.circ||!d.circ.length||d.circ.includes(c)));if(!ds.length&&v.diffs.some(d=>d.id===key))continue;ds.forEach(d=>shown.add(d));for(const d of ds.length?ds:[diffOf(v,x)])out.push(cross('<button type="button" class="chip bad" data-id="'+e(id)+'" data-diff="'+(d?v.diffs.indexOf(d):-1)+'">'+e(x.label)+' · '+e(d?LEAK[d.row]||"약속과 다르게 노출됨":"약속과 다름")+'</button>',true))}}
  for(const id of ids){const x=W.get(id);if(x.all&&x.all.has("fact"))out.push(cross('<button type="button" class="chip proof" data-id="'+e(id)+'">조건만 증명 · '+e(x.facts.map(f=>sayFact(f,x.label,id)).join(", ")||"조건을 충족함")+'</button>'))}
  for(const id of ids){const x=W.get(id);if(x.all&&x.all.has("public")&&!(x.result&&x.result.st==="diff"))out.push(cross(chip(x,"pub")))}
  return out.join("")||'<span class="nil">체인에 남는 값 없음</span>';
