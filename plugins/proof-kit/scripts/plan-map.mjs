@@ -726,6 +726,8 @@ h2{font-size:14px;font-weight:600;margin:0}
 .phase{display:flex;gap:8px;margin:0;padding:0;list-style:none;color:var(--sub);font-size:12px}
 .phase li+li::before{content:"›";margin-right:8px;color:var(--sub)}
 .phase .on{color:var(--ink);font-weight:600}
+.phase li{white-space:nowrap}
+@media (max-width:760px){.top{flex-wrap:wrap;row-gap:10px}.phase{width:100%}}
 .news{margin:-24px 0 24px;font-size:12px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .news b{color:var(--ink);font-weight:600}
 .news .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--blue);margin:0 8px 1px 0}
