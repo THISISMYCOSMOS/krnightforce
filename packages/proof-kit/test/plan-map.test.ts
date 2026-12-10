@@ -115,8 +115,9 @@ describe("plan map", () => {
 		const html = planMap.render(s, [planMap.view(s, null, "A")]);
 		expect(html).toContain("1회 2,000원 적립");
 		expect(html).not.toMatch(/>1회 2</);
-		expect(html).toMatch(/class="who"><span class="no">\d+<\/span>손님</);
-		expect(html).toMatch(/class="who"><span class="no">\d+<\/span>가게</);
+		// The board is drawn in the page from the data: each step carries who acts.
+		expect(html).toContain('"n":"1회 2,000원 적립","a":"손님"');
+		expect(html).toContain('"n":"포인트 사용","a":"가게"');
 	});
 	it("puts every spec value in the promised place", () => {
 		const p = planMap.promises(spec);
@@ -323,7 +324,7 @@ describe("plan map", () => {
 
 		const views = [planMap.view(s2, null, "A")];
 		const html = planMap.render(s2, views);
-		expect(html).toContain('class="flow"');
+		expect(html).toContain('"flow":[');
 		expect(html).toContain("누가 무엇을 아나 1줄");
 		expect(html).toContain("확인 전");
 		expect(html).toContain("이 설계의 한계 2개");
@@ -349,9 +350,7 @@ describe("plan map", () => {
 		people.story.steps.splice(1, 0, { actor: "운영자", does: "신청 심사, 서류 확인", seen: "신청 서류" });
 		const withPeople = planMap.render(people, [planMap.view(people, null, "A")]);
 		expect(planMap.planExtras(people).flow[1]).toMatchObject({ name: "신청 심사", uses: [] });
-		expect(withPeople).toContain(
-			'class="off"><span class="who"><span class="no">2</span>운영자</span><span class="what">신청 심사</span><span class="n">체인 밖</span>',
-		);
+		expect(withPeople).toContain('"n":"신청 심사","a":"운영자","s":"신청 서류","u":[],"off":true');
 		expect(html).not.toContain(">체인 밖<");
 		// A spec without any of these fields draws no empty boxes.
 		const plain = planMap.render(spec, [planMap.view(spec, null, "A")]);
