@@ -115,8 +115,8 @@ describe("plan map", () => {
 		const html = planMap.render(s, [planMap.view(s, null, "A")]);
 		expect(html).toContain("1회 2,000원 적립");
 		expect(html).not.toMatch(/>1회 2</);
-		expect(html).toMatch(/class="who">손님</);
-		expect(html).toMatch(/class="who">가게</);
+		expect(html).toMatch(/class="who"><span class="no">\d+<\/span>손님</);
+		expect(html).toMatch(/class="who"><span class="no">\d+<\/span>가게</);
 	});
 	it("puts every spec value in the promised place", () => {
 		const p = planMap.promises(spec);
@@ -261,7 +261,7 @@ describe("plan map", () => {
 		expect(html).toContain("숨김의 이득");
 		expect(html).toContain("도입하는 쪽(주최자)이 얻는 것 없음");
 		expect(html).toContain("분실하면 재발급 대 누가 가진 표인지 아무도 모름");
-		expect(html).toContain("재발급 새 표 발급, 옛 표는 무효 목록에 올림");
+		expect(html).toContain("<b>재발급</b> 새 표 발급, 옛 표는 무효 목록에 올림");
 
 		const settled = structuredClone(ticket);
 		settled.story.benefit.gains.주최자 = "암표 신고가 줄어듦";
@@ -328,7 +328,7 @@ describe("plan map", () => {
 		expect(html).toContain("확인 전");
 		expect(html).toContain("이 설계의 한계 2개");
 		expect(html).toContain("추천으로 정한 것 3개");
-		expect(html).toContain("정하는 중인 충돌 · 양도 때 실명 확인 대 주최자도 모름");
+		expect(html).toContain("정하는 중인 충돌: 양도 때 실명 확인 대 주최자도 모름");
 		expect(html).toContain("새는 것: 주최자가 받는 사람의 실명을 앎");
 		// The page data carries the count for the headline and the tags for the cards.
 		expect(html).toContain('"clash":1');
@@ -350,7 +350,7 @@ describe("plan map", () => {
 		const withPeople = planMap.render(people, [planMap.view(people, null, "A")]);
 		expect(planMap.planExtras(people).flow[1]).toMatchObject({ name: "신청 심사", uses: [] });
 		expect(withPeople).toContain(
-			'class="off"><span class="who">운영자</span><span class="what">신청 심사</span><span class="n">체인 밖</span>',
+			'class="off"><span class="who"><span class="no">2</span>운영자</span><span class="what">신청 심사</span><span class="n">체인 밖</span>',
 		);
 		expect(html).not.toContain(">체인 밖<");
 		// A spec without any of these fields draws no empty boxes.

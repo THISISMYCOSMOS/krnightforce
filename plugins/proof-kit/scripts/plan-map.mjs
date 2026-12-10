@@ -483,22 +483,22 @@ export function planExtras(spec, report = null) {
 /** The plan extras as page fragments. Kept apart from render() so the page layout can move them. */
 export function planExtrasHtml(spec, x) {
 	const flow = x.flow.length
-		? `<nav class="flow" aria-label="흐름">${x.flow.map((f, i) => `<button type="button" data-step="${i}" data-uses="${esc(JSON.stringify(f.uses))}" aria-pressed="false"${f.off ? ' class="off"' : ""}><span class="who">${esc(f.actor || "누가?")}</span><span class="what">${esc(f.name)}</span><span class="n">${f.off ? "체인 밖" : f.uses.length ? `값 ${f.uses.length}개` : "값 없음"}</span></button>`).join("")}</nav><p class="flowinfo sub" id="flowinfo" data-steps="${esc(JSON.stringify(x.flow.map((f) => ({ a: f.actor, d: f.does, l: f.labels, s: f.seen }))))}"></p>`
+		? `<nav class="flow" aria-label="흐름">${x.flow.map((f, i) => `<button type="button" data-step="${i}" data-uses="${esc(JSON.stringify(f.uses))}" aria-pressed="false"${f.off ? ' class="off"' : ""}><span class="who"><span class="no">${i + 1}</span>${esc(f.actor || "누가?")}</span><span class="what">${esc(f.name)}</span><span class="n">${f.off ? "체인 밖" : f.uses.length ? `값 ${f.uses.length}개` : "값 없음"}</span></button>`).join("")}</nav><p class="flowinfo sub" id="flowinfo" data-steps="${esc(JSON.stringify(x.flow.map((f) => ({ a: f.actor, d: f.does, l: f.labels, s: f.seen }))))}"></p>`
 		: "";
 	const cell = (a) => (a.length ? a.map(esc).join(", ") : "없음");
 	const knows = x.knows.rows.length
-		? `<details class="fold box" id="knows"><summary>누가 무엇을 아나 ${x.knows.rows.length}줄 <span class="sub">· ${x.knows.confirmed ? "확인함" : "확인 전. 틀린 줄이 있으면 말해 주기"}</span></summary><table class="kn"><thead><tr><th>누가</th><th>아는 것</th><th>모르는 것</th></tr></thead><tbody>${x.knows.rows.map((r) => `<tr><th>${esc(r.who)}</th><td>${cell(r.sees)}</td><td>${cell(r.not)}</td></tr>`).join("")}</tbody></table></details>`
+		? `<details class="fold box" id="knows"><summary>누가 무엇을 아나 ${x.knows.rows.length}줄 <span class="sub">${x.knows.confirmed ? "확인함" : "확인 전. 틀린 줄이 있으면 말해 주기"}</span></summary><table class="kn"><thead><tr><th>누가</th><th>아는 것</th><th>모르는 것</th></tr></thead><tbody>${x.knows.rows.map((r) => `<tr><th>${esc(r.who)}</th><td>${cell(r.sees)}</td><td>${cell(r.not)}</td></tr>`).join("")}</tbody></table></details>`
 		: "";
 	const limits = x.limits.length
-		? `<details class="fold box"><summary>이 설계의 한계 ${x.limits.length}개 <span class="sub">· 최근: ${esc(x.limits[x.limits.length - 1].text)}</span></summary><ul>${x.limits.map((l) => `<li>${esc(l.text)}${l.after ? ` <span class="sub">(${esc(l.after)} 뒤)</span>` : ""}</li>`).join("")}</ul></details>`
+		? `<details class="fold box"><summary>이 설계의 한계 ${x.limits.length}개 <span class="sub">최근: ${esc(x.limits[x.limits.length - 1].text)}</span></summary><ul>${x.limits.map((l) => `<li>${esc(l.text)}${l.after ? ` <span class="sub">(${esc(l.after)} 뒤)</span>` : ""}</li>`).join("")}</ul></details>`
 		: "";
 	const assumed = x.assumed.length
-		? `<details class="fold box"><summary>추천으로 정한 것 ${x.assumed.length}개 <span class="sub">· ${x.reviewed ? "확인함" : "구현 전에 한 번 확인"}</span></summary><ul>${x.assumed.map((a) => `<li><b>${esc(a.what)}</b>${a.chose ? ` · ${esc(a.chose)}` : ""}${a.why ? ` <span class="sub">· ${esc(a.why)}</span>` : ""}</li>`).join("")}</ul></details>`
+		? `<details class="fold box"><summary>추천으로 정한 것 ${x.assumed.length}개 <span class="sub">${x.reviewed ? "확인함" : "구현 전에 한 번 확인"}</span></summary><ul>${x.assumed.map((a) => `<li><b>${esc(a.what)}</b>${a.chose ? ` · ${esc(a.chose)}` : ""}${a.why ? ` <span class="sub">${esc(a.why)}</span>` : ""}</li>`).join("")}</ul></details>`
 		: "";
 	const clashes = x.clashes
 		.map(
 			(c) =>
-				`<div class="clash${c.chosen ? "" : " on"}"><h2>${c.chosen ? "정한 충돌" : "정하는 중인 충돌"} · ${esc(c.between.join(" 대 "))}</h2>${c.leaks ? `<p>새는 것: ${esc(c.leaks)}</p>` : ""}${c.values.length ? `<p class="sub">걸린 값: ${c.values.map((v) => esc(labelOf(spec, v))).join(", ")}</p>` : ""}${c.options.length ? `<div class="opts">${c.options.map((o) => `<div><b>${esc(o.name)}</b>${o.cost ? `<br><span class="sub">${esc(o.cost)}</span>` : ""}</div>`).join("")}</div>` : ""}${c.chosen ? `<p>정한 것: ${esc(c.chosen)}</p>` : ""}</div>`,
+				`<div class="clash${c.chosen ? "" : " on"}"><h2>${c.chosen ? "정한 충돌" : "정하는 중인 충돌"}: ${esc(c.between.join(" 대 "))}</h2>${c.leaks ? `<p>새는 것: ${esc(c.leaks)}</p>` : ""}${c.values.length ? `<p class="sub">걸린 값: ${c.values.map((v) => esc(labelOf(spec, v))).join(", ")}</p>` : ""}${c.options.length ? `<div class="opts">${c.options.map((o) => `<div><b>${esc(o.name)}</b>${o.cost ? `<br><span class="sub">${esc(o.cost)}</span>` : ""}</div>`).join("")}</div>` : ""}${c.chosen ? `<p>정한 것: ${esc(c.chosen)}</p>` : ""}</div>`,
 		)
 		.join("");
 	return { flow, knows, limits, assumed, clashes };
@@ -632,7 +632,7 @@ export function render(spec, views, live = null) {
 	};
 	const life = check.lifecycle.length
 		? check.asked
-			? `<p class="life"><span>수명 주기</span><span>${check.lifecycle.map((x) => `${esc(x.label)} ${x.state === "unhandled" || x.state === "unasked" ? `<span class="open">${esc(x.text)}</span>` : esc(x.text)}`).join(" · ")}</span></p>`
+			? `<p class="life"><span>수명 주기</span><span>${check.lifecycle.map((x) => `<b>${esc(x.label)}</b> ${x.state === "unhandled" || x.state === "unasked" ? `<span class="open">${esc(x.text)}</span>` : esc(x.text)}`).join("<br>")}</span></p>`
 			: `<p class="life"><span>수명 주기</span><span>아직 묻지 않음 (종료, 탈퇴, 분실, 재발급, 변경, 동시 호출)</span></p>`
 		: "";
 	// Same line style as the lifecycle: who gains from the hiding, and promises that collide.
@@ -640,12 +640,12 @@ export function render(spec, views, live = null) {
 	const gainLine = bf
 		? `<p class="life"><span>숨김의 이득</span><span>${
 				bf.gains?.length
-					? `${bf.gains.map((g) => `${esc(g.who)}${g.who === bf.adopter ? "(도입)" : ""} ${esc(g.text)}`).join(" · ")}${bf.state === "one-sided" ? ` · <span class="open">${esc(bf.text)}</span>` : bf.state === "unasked" ? ` · <span class="open">${esc(bf.text)}</span>` : bf.accepted ? ` · 정한 것: ${esc(bf.accepted)}` : ""}`
+					? `${bf.gains.map((g) => `${esc(g.who)}${g.who === bf.adopter ? "(도입)" : ""} ${esc(g.text)}`).join(", ")}${bf.state === "one-sided" ? `. <span class="open">${esc(bf.text)}</span>` : bf.state === "unasked" ? ` · <span class="open">${esc(bf.text)}</span>` : bf.accepted ? ` · 정한 것: ${esc(bf.accepted)}` : ""}`
 					: esc(bf.text)
 			}</span></p>`
 		: "";
 	const clashLine = check.conflicts.length
-		? `<p class="life"><span>약속 충돌</span><span>${check.conflicts.map((c) => `${esc(c.between.join(" 대 "))} ${c.open ? `<span class="open">미결정</span>` : `정한 것: ${esc(c.chosen)}`}`).join(" · ")}</span></p>`
+		? `<p class="life"><span>약속 충돌</span><span>${check.conflicts.map((c) => `${esc(c.between.join(" 대 "))} ${c.open ? `<span class="open">미결정</span>` : `정한 것: ${esc(c.chosen)}`}`).join("<br>")}</span></p>`
 		: "";
 	// What a one-off drawing does not do: name what has to be decided before anything else.
 	const first = [
@@ -654,12 +654,12 @@ export function render(spec, views, live = null) {
 			.filter((x) => x.c.open)
 			.map(
 				(x) =>
-					`<li><b>${esc(stepName(x.s.does))}</b> · ${esc(x.c.type)} 문장은 회로 하나로 안 됨. 필요: ${esc(x.c.needs)}</li>`,
+					`<li><b>${esc(stepName(x.s.does))}</b> ${esc(x.c.type)} 문장은 회로 하나로 안 됨. 필요: ${esc(x.c.needs)}</li>`,
 			),
 		...(check.asked
 			? check.lifecycle
 					.filter((x) => x.state === "unhandled" || x.state === "unasked")
-					.map((x) => `<li><b>${esc(x.label)}</b> · ${esc(x.text)}</li>`)
+					.map((x) => `<li><b>${esc(x.label)}</b> ${esc(x.text)}</li>`)
 			: []),
 		...check.conflicts
 			.filter((c) => c.open)
@@ -668,7 +668,7 @@ export function render(spec, views, live = null) {
 					`<li><b>${esc(c.between.join(" 대 "))}</b> · 두 약속을 함께 지킬 수 없음. 하나를 골라야 함</li>`,
 			),
 		...(bf && spec?.story?.benefit && bf.state !== "answered"
-			? [`<li><b>숨김의 이득</b> · ${esc(bf.text)}</li>`]
+			? [`<li><b>숨김의 이득</b> ${esc(bf.text)}</li>`]
 			: []),
 		...(extras.knows.rows.length && !extras.knows.confirmed
 			? ["<li><b>누가 무엇을 아나</b> · 표 확인 전</li>"]
@@ -706,8 +706,8 @@ export function render(spec, views, live = null) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(basename(views[0]?.contract ?? "contract"))} · 프라이버시 지도</title>
 <style>
-:root{--bg:#fff;--s1:#fafafa;--s2:#f2f2f2;--ink:#171717;--sub:#666;--faint:#a8a8a8;--line:#eaeaea;--red:#da2f35;--redbg:#fff5f5;--acc:#0000fe;--hid:#0a0a0a;--hidink:#ededed;--hidsub:#8f8f8f;--hidline:#262626;--hidacc:#9aa8ff;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#000;--s1:#0a0a0a;--s2:#171717;--ink:#ededed;--sub:#a1a1a1;--faint:#5c5c5c;--line:#2e2e2e;--red:#ff6166;--redbg:#2a0d0e;--acc:#6b8afd;--hid:#141414;--hidink:#ededed;--hidsub:#8f8f8f;--hidline:#2a2a2a;--hidacc:#9aa8ff;color-scheme:dark}}
+:root{--bg:#fff;--s1:#f7f8fa;--s2:#f1f2f4;--ink:#16181d;--sub:#60636e;--faint:#a6a9b3;--line:#e8e9ee;--red:#d92d3a;--redbg:#fff1f2;--acc:#0000fe;--hid:#eef0ff;--hidhov:#e4e7ff;--hidink:#141a73;--hidsub:#5a61b8;--hidline:#dadffb;--hidacc:#0000fe;--hidchip:#dadffb;--pubchip:#f1f2f4;--bound:#0000fe;--pill:#0000fe;--pillink:#fff;--tagbg:#fff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0b10;--s1:#12131a;--s2:#1c1d26;--ink:#ecedf5;--sub:#9a9cb0;--faint:#5b5d70;--line:#22232e;--red:#ff5c66;--redbg:#2a1013;--acc:#7c89ff;--hid:#151a4a;--hidhov:#1b2156;--hidink:#eef0ff;--hidsub:#8e95d8;--hidline:#1e2256;--hidacc:#9ba5ff;--hidchip:#1e2256;--pubchip:#1c1d26;--bound:#5b6bff;--pill:#3442ff;--pillink:#fff;--tagbg:#1e2256;color-scheme:dark}}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
@@ -723,31 +723,35 @@ h2{font-size:14px;font-weight:600;margin:0}
 .phase{display:flex;gap:8px;margin:0;padding:0;list-style:none;color:var(--sub);font-size:13px}
 .phase li+li::before{content:"›";margin-right:8px;color:var(--faint)}
 .phase .on{color:var(--ink);font-weight:600}
-.status{font-size:20px;font-weight:600;margin:16px 0 0;line-height:1.4}
+.status{font-size:22px;font-weight:600;margin:16px 0 0;line-height:1.4}
 .status .n{color:var(--red)}
 .news{min-height:24px;margin:6px 0 0;font-size:13px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .news b{color:var(--ink);font-weight:600}
 .news .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--acc);margin:0 8px 1px 0}
 /* The line between what stays hidden and what the chain shows is the page's main structure. */
 .map{margin-top:16px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
-.mh,.row{display:grid;grid-template-columns:1fr 2px 1fr}
-.mh>.l,.mh>.r{padding:14px 20px 12px}
+.mh,.row{display:grid;grid-template-columns:1fr 3px 1fr}
+.mh>.l,.mh>.r{padding:16px 20px 14px}
+.mh .k{font-size:17px;font-weight:700;line-height:1.3}
+.mh .k .c{font-weight:500;margin-left:4px}
+.mh .d{font-size:12px;color:var(--sub);margin-top:2px}
+.mh .l .d{color:var(--hidsub)}
+.sn{font-size:12px;color:var(--faint);white-space:nowrap;margin-right:auto}
+.l .sn{color:var(--hidsub);opacity:.75}
+.sn.end{margin:0 0 0 auto}
+.map.pick .row.hl .sn{color:var(--acc);opacity:1;font-weight:600}
+.flow .no{display:inline-block;min-width:1.2em;margin-right:4px;font-weight:700;color:var(--ink)}
+.flow button[aria-pressed=true] .no{color:var(--acc)}
 .mh .l,.row>.l{background:var(--hid);color:var(--hidink)}
-.mh .b,.row>.b{background:var(--ink);position:relative}
-.mh .b .on{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);padding:1px 10px;border:1px dashed var(--sub);border-radius:999px;background:var(--bg);font-size:12px;white-space:nowrap;z-index:1}
-.mh .k{font-size:12px;color:var(--sub)}
-.mh .l .k{color:var(--hidsub)}
-.mh .c{font-size:32px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}
-.mh .c small{font-size:14px;font-weight:500;margin-left:6px}
-.mh .r .c small{color:var(--sub)}
-.mh .l .c small{color:var(--hidsub)}
-.mh .r{text-align:right}
+.mh .b,.row>.b{background:var(--bound);position:relative}
+.mh .b .on{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);padding:2px 12px;border-radius:999px;background:var(--pill);color:var(--pillink);font-size:12px;font-weight:600;white-space:nowrap;z-index:1}
+.mh .r{text-align:left}
 .row>.l,.row>.r{padding:10px 20px;min-height:52px;display:flex;align-items:center;gap:10px;border-top:1px solid var(--line)}
 .row>.l{border-top-color:var(--hidline);justify-content:flex-end;text-align:right}
 .row>.r{justify-content:flex-start}
 .row{cursor:pointer;position:relative}
 .row:hover>.r{background:var(--s1)}
-.row:hover>.l{background:#161616}
+.row:hover>.l{background:var(--hidhov)}
 .v{display:inline-grid;gap:1px;max-width:100%}
 .v .nm{font-weight:500}
 .v .ex{font-size:12px;color:var(--hidsub)}
@@ -759,16 +763,18 @@ h2{font-size:14px;font-weight:600;margin:0}
 .st{font-size:12px;color:var(--sub)}
 .st.ok::before{content:"✓ ";color:var(--ink)}
 .st.untested,.st.gone{color:var(--faint)}
-.st.untested::before,.st.gone::before{content:"실행 · "}
-.tag{display:inline-block;margin-left:6px;padding:0 5px;border:1px solid currentColor;border-radius:4px;font-size:11px;font-weight:400;opacity:.7;white-space:nowrap}
+
+.tag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:4px;background:var(--s2);font-size:11px;font-weight:400;color:var(--sub);white-space:nowrap}
+.l .tag{background:var(--tagbg);color:var(--hidsub)}
 /* A value whose place is not decided yet sits on the line itself. */
 .row.none>.l,.row.none>.r{min-height:52px}
-.row.none .v,.row.code .v{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:max-content;max-width:none;padding:4px 14px;border:1px dashed var(--sub);border-radius:999px;background:var(--bg);color:var(--ink);white-space:nowrap;text-align:center;z-index:1}
-.row.none .v .ex{color:var(--sub)}
-.row.code .v{border-style:solid}
+.row.none .v,.row.code .v{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:max-content;max-width:none;padding:4px 14px;border:1px solid var(--pill);border-radius:999px;background:var(--pill);color:var(--pillink);white-space:nowrap;text-align:center;z-index:1}
+.row.none .v .ex{color:var(--pillink);opacity:.8}
+.row.code .v{background:var(--bg);color:var(--acc);border-style:dashed}
+.row.code .v .ex{color:var(--sub)}
 /* A proof crosses the line; the value does not. */
-.row.fact>.b::after{content:"";position:absolute;left:0;width:18px;top:50%;border-top:1px solid var(--ink)}
-.row.fact>.b::before{content:"";position:absolute;left:16px;top:calc(50% - 3.5px);border:3.5px solid transparent;border-left:6px solid var(--ink)}
+.row.fact>.b::after{content:"";position:absolute;left:0;width:18px;top:50%;border-top:1.5px solid var(--bound)}
+.row.fact>.b::before{content:"";position:absolute;left:16px;top:calc(50% - 3.5px);border:3.5px solid transparent;border-left:6px solid var(--bound)}
 /* A run that differs from the promise: the only red on the page. */
 .row.diff>.l{box-shadow:inset 3px 0 0 var(--red)}
 .row.diff>.r{background:var(--redbg)}
@@ -813,6 +819,7 @@ h2{font-size:14px;font-weight:600;margin:0}
 .flow button:hover .what{text-decoration:underline;text-underline-offset:3px}
 .flow button[aria-pressed=true]{border-top-color:var(--acc)}
 .flow button[aria-pressed=true] .what{color:var(--acc)}
+.flowinfo:empty,.news:empty{display:none}
 .flowinfo{min-height:20px;margin:4px 0 0;font-size:13px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .flowinfo b{color:var(--ink);font-weight:600}
 .map.pick .row:not(.hl) .v,.map.pick .row:not(.hl) .gets{opacity:.25;transition:opacity .2s}
@@ -858,7 +865,7 @@ section{margin-top:36px}
 @keyframes rise{from{opacity:0;transform:translateY(4px)}}
 #body{transition:opacity .15s}
 #body.out{opacity:0}
-@media (max-width:720px){.flow{grid-auto-flow:row;grid-template-columns:1fr 1fr}.row>.l,.row>.r,.mh>.l,.mh>.r{padding-left:12px;padding-right:12px}.mh .c{font-size:22px}.opts{grid-template-columns:1fr}}
+@media (max-width:720px){.flow{grid-auto-flow:row;grid-template-columns:1fr}.flow button{display:flex;align-items:baseline;gap:8px;padding:8px 0!important;border-top:1px solid var(--line);margin:0}.flow button::before{display:none}.flow .what{flex:1}.row>.l,.row>.r,.mh>.l,.mh>.r{padding-left:12px;padding-right:12px}.mh .k{font-size:15px}.opts{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -893,19 +900,20 @@ const PLAIN={
  "fail-foreign-path":["남의 {v} 경로로도 증명이 통과함","경로의 리프를 내 비밀로 다시 계산해 묶음 루트와 대조"]};
 function plain(x,label){const t=PLAIN[x.row];return t?{real:t[0].split("{v}").join(label||x.name),next:t[1].split("{v}").join(label||x.name)}:null}
 function more(x){return '<details class="more"><summary>자세히</summary><dl><dt>엔진 설명</dt><dd>'+e(x.meaning)+'</dd>'+(x.next?'<dt>엔진 조치</dt><dd>'+e(x.next)+'</dd>':'')+'<dt>엔진 근거</dt><dd class="m">'+e(x.evidence)+'</dd></dl></details>'}
-function item(x){const p=x.row&&x.row.startsWith("fail-")?plain(x):null;if(p||(x.row&&x.row.startsWith("fail-")))return '<div class="it" id="d-'+e(x.id)+'"><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.step&&x.step!==x.name?' <span class="sub">· '+e(x.step)+'</span>':'')+'<br>'+e(p?p.real:LEAK[x.row]||"약속과 다르게 드러남")+'</span><span class="chev">›</span></button><div class="idet"><dl>'+(p?'<dt>다음 행동</dt><dd>'+e(p.next)+'</dd>':'')+'</dl>'+more(x)+'</div></div>';
- return '<div class="it"'+(x.id?' id="d-'+e(x.id)+'"':'')+'><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.step&&x.step!==x.name?' <span class="sub">· '+e(x.step)+'</span>':'')+'<br>'+e(x.meaning)+'</span><span class="chev">›</span></button><div class="idet"><dl>'+(x.next?'<dt>다음 행동</dt><dd>'+e(x.next)+'</dd>':'')+'<dt>엔진 근거</dt><dd class="m">'+e(x.evidence)+'</dd></dl></div></div>'}
-function stampText(t){return String(t).replace(/^가린 값만 체인에/,"가린 값만")}
+function item(x){const p=x.row&&x.row.startsWith("fail-")?plain(x):null;if(p||(x.row&&x.row.startsWith("fail-")))return '<div class="it" id="d-'+e(x.id)+'"><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.step&&x.step!==x.name?' <span class="sub">'+e(x.step)+'</span>':'')+'<br>'+e(p?p.real:LEAK[x.row]||"약속과 다르게 드러남")+'</span><span class="chev">›</span></button><div class="idet"><dl>'+(p?'<dt>다음 행동</dt><dd>'+e(p.next)+'</dd>':'')+'</dl>'+more(x)+'</div></div>';
+ return '<div class="it"'+(x.id?' id="d-'+e(x.id)+'"':'')+'><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.step&&x.step!==x.name?' <span class="sub">'+e(x.step)+'</span>':'')+'<br>'+e(x.meaning)+'</span><span class="chev">›</span></button><div class="idet"><dl>'+(x.next?'<dt>다음 행동</dt><dd>'+e(x.next)+'</dd>':'')+'<dt>엔진 근거</dt><dd class="m">'+e(x.evidence)+'</dd></dl></div></div>'}
+function stampText(t){return String(t).replace(/^가린 값만 체인에/,"가린 값만").split(" · ").join(", ")}
+function stepsOf(id){const b=[...document.querySelectorAll(".flow button")];const n=b.map((x,i)=>JSON.parse(x.dataset.uses||"[]").includes(id)?i+1:0).filter(Boolean);return n.length?'<span class="sn">'+n.join(", ")+'단계</span>':''}
 function row(x,place,v){
- const st=x.result.st,diff=st==="diff";
+ const st=x.result.st,diff=st==="diff",sn=stepsOf(x.input);
  const ex=x.share?x.share+'도 봄':'';
  const name='<span class="v" data-id="'+e(x.input)+'"><span class="nm"><span class="just">방금</span>'+e(x.label)+(x.assumed?'<span class="tag">추천으로 정함</span>':'')+(place==="code"?'<span class="tag">약속에 없음</span>':'')+(x.clash?'<span class="tag">충돌 정하는 중</span>':'')+'</span>'+(ex?'<span class="ex">'+e(ex)+'</span>':'')+'</span>';
  const run=v.pending||st==="none"?'':'<span class="st '+st+'">'+(place==="public"||st!=="ok"?'':'체인에는 ')+e(stampText(x.result.text))+'</span>';
  let L='',R='';
- if(place==="none"||place==="code"){L='';R=''}
- else if(place==="public"){R='<span class="gets">'+name.replace('class="v"','class="v pub"')+(diff?'':run)+'</span>'}
+ if(place==="none"||place==="code"){L=sn;R=''}
+ else if(place==="public"){R='<span class="gets">'+name.replace('class="v"','class="v pub"')+(diff?'':run)+'</span>'+sn.replace('class="sn"','class="sn end"')}
  else{
-  L=name;
+  L=sn+name;
   const what=place==="fact"?'<span class="what">조건만: '+e(x.facts.join(", ")||"조건이 맞다는 것")+'</span>':'';
   R='<span class="gets">'+what+run+'</span>';
  }
@@ -935,7 +943,7 @@ function replay(k){
  else ch.forEach(c=>{const o=k.pos[c.dataset.id];if(!o||o.place===c.dataset.place)return;const side=p=>p==="public"?"r":p==="device"||p==="fact"?"l":null;const was=side(o.place),now=side(c.dataset.place);if(!was||was===now)return;const g=document.createElement("span");g.className="ghost";g.textContent=was==="r"?"← "+PLACE[o.place]+"였음":PLACE[o.place]+"이었음 →";c.querySelector("."+was).append(g)});
  const gone=Object.keys(k.pos).filter(id=>!document.querySelector('.row[data-id="'+CSS.escape(id)+'"]'));
  if(gone.length)news.push('지도에서 빠진 값 '+gone.length+'개');
- document.getElementById("news").innerHTML=news.length?'<span class="dot"></span>'+(news.length>1?'방금 '+news.length+'개 바뀜 · ':'방금 바뀜 · ')+news.slice(0,3).join(' · ')+(news.length>3?' · 외 '+(news.length-3)+'개':''):'';
+ document.getElementById("news").innerHTML=news.length?'<span class="dot"></span>'+(news.length>1?'방금 '+news.length+'개 바뀜. ':'방금 바뀜. ')+news.slice(0,3).join(', ')+(news.length>3?', 외 '+(news.length-3)+'개':''):'';
 }
 function draw(){
  const v=V[cur],c=v.counts,ck=v.check||{open:0,unhandled:0,typed:0};
@@ -954,17 +962,17 @@ function draw(){
  document.getElementById("phase").innerHTML=["기획 문장","값의 자리","실행 확인"].map((t,i)=>'<li'+(i===ph?' class="on"':'')+'>'+t+'</li>').join("");
  let st;
  if(v.pending){const todo=[open?'자리 미정 '+open+'개':'',ck.open?'미결정 '+ck.open+'건':'',ck.unhandled?'수명 주기 빈칸 '+ck.unhandled+'건':''].filter(Boolean);
-  st=(todo.length?'기획 중 · '+todo.join(' · '):'기획 정리됨 · 값 '+uniq.length+'개 모두 자리 정함')+' <span class="sub">· 아직 실행 전</span>'}
- else{const k=new Set(v.diffs.map(d=>d.id)).size;st=(k?'<span class="n">약속과 다른 값 '+k+'개</span>':'시험 범위에서 약속과 다른 값 없음')+(c.untestable?' <span class="sub">· 미시험 '+c.untestable+'건</span>':'')}
- if(ck.clash)st='정하는 중인 충돌 '+ck.clash+'건 <span class="sub">·</span> '+st;
+  st=(todo.length?'기획 중. '+todo.join(', '):'값 '+uniq.length+'개 모두 자리 정함')+' <span class="sub">아직 실행 전</span>'}
+ else{const k=new Set(v.diffs.map(d=>d.id)).size;st=(k?'<span class="n">약속과 다른 값 '+k+'개</span>':'시험 범위에서 약속과 다른 값 없음')+(c.untestable?' <span class="sub">미시험 '+c.untestable+'건</span>':'')}
+ if(ck.clash)st='정하는 중인 충돌 '+ck.clash+'건. '+st;
  document.getElementById("status").innerHTML=st;
  const seg=V.length>1?'<div class="seg" role="group" aria-label="버전">'+V.map((w,i)=>'<button data-v="'+i+'" aria-pressed="'+(i===cur)+'">'+e(w.title)+'</button>').join("")+'</div>':'';
  let h=seg?'<div class="sh" style="border:0;padding:0;margin-top:12px"><span class="sub">버전</span>'+seg+'</div>':'';
- h+='<div class="map" role="table" aria-label="값마다 숨김과 공개"><div class="mh"><div class="l"><div class="k">숨김 · 내 기기와 증명 안</div><div class="c">'+hid+'<small>개'+(fact?' (조건만 증명 '+fact+')':'')+'</small></div></div><div class="b">'+(open?'<span class="on">자리 미정 '+open+'</span>':'')+'</div><div class="r"><div class="k">공개 · 체인, 누구나 봄</div><div class="c">'+pub+'<small>개</small></div></div></div>';
+ h+='<div class="map" role="table" aria-label="값마다 숨김과 공개"><div class="mh"><div class="l"><div class="k">숨김 <span class="c">'+hid+'개</span></div><div class="d">내 기기와 증명 안'+(fact?', 그중 '+fact+'개는 조건만 증명':'')+'</div></div><div class="b"></div><div class="r"><div class="k">공개 <span class="c">'+pub+'개</span></div><div class="d">체인, 누구나 봄</div></div></div>';
  h+=uniq.length?uniq.map(([x,p])=>row(x,p,v)).join(""):'<div class="empty">값 없음</div>';
  const assumed=uniq.filter(([x])=>x.assumed).length;
- const foot=[open?'선 위: 자리 미정 '+open+'개':'',assumed?'추천으로 정한 값 '+assumed+'개, 눌러서 이유 보기':'',v.pending?'오른쪽은 약속, 실행 전':'오른쪽은 실행 '+c.runs+'회에서 체인에 남은 것'].filter(Boolean);
- h+='<div class="mf"><span>'+foot.join(' · ')+'</span>'+(v.quiet.length?'<span>비밀 없는 단계: '+v.quiet.map(e).join(", ")+'</span>':'')+'</div></div>';
+ const foot=[open?'파랑 선 위 '+open+'개는 아직 자리 미정':'',assumed?'추천으로 정한 값 '+assumed+'개, 눌러서 이유 보기':'',v.pending?'오른쪽은 약속이고 아직 실행 전':'오른쪽은 실행 '+c.runs+'회에서 체인에 남은 것'].filter(Boolean);
+ h+='<div class="mf"><span>'+foot.join('. ')+'</span>'+(v.quiet.length?'<span>비밀 없는 단계: '+v.quiet.map(e).join(", ")+'</span>':'')+'</div></div>';
  const b=document.getElementById("body");b.innerHTML=h;
  let r='';
  if(v.pending){r+='<section><p class="head">아직 실행 전</p><p class="sub">위 약속은 명세에 적은 말이고 엔진이 아직 확인하지 않음. 계약이 컴파일되면 값마다 실행 결과가 찍히고, 약속과 다르면 그 줄이 빨갛게 바뀜</p>'}
@@ -981,7 +989,7 @@ function draw(){
  }
  if(v.notes&&v.notes.length){
   if(v.pending) r+='</section><section><div class="sh"><h2>함께 적어 둔 약속</h2></div><p class="sub">실행으로 확인하지 않는 항목</p>';
-  r+=v.notes.map(g=>'<details class="fold"><summary>'+e(g.title)+' '+g.items.length+'개 <span class="sub">· 실행으로 확인하지 않음</span></summary><ul>'+g.items.map(t=>'<li>'+e(t)+'</li>').join("")+'</ul></details>').join("");
+  r+=v.notes.map(g=>'<details class="fold"><summary>'+e(g.title)+' '+g.items.length+'개 <span class="sub">실행으로 확인하지 않음</span></summary><ul>'+g.items.map(t=>'<li>'+e(t)+'</li>').join("")+'</ul></details>').join("");
  }
  r+='</section>';
  const R=document.getElementById("rest");R.innerHTML=r;
@@ -1001,7 +1009,7 @@ function showPick(){
  document.querySelectorAll(".map").forEach(b=>b.classList.toggle("pick",!!on&&uses.length>0));
  if(!on){info.textContent="";return}
  const s=JSON.parse(info.dataset.steps)[pick];
- info.title=s.a+' '+s.d+(s.s?' · '+s.s:'');info.innerHTML='<b>'+e(s.a)+'</b> '+e(s.d)+' · 움직이는 값 '+(s.l.length?s.l.length+'개':'아직 적지 않음')+(s.s?' · 이때 보는 것: '+e(s.s):'');
+ info.title=s.a+' '+s.d+(s.s?' · '+s.s:'');info.innerHTML='<b>'+e(s.a)+'</b> '+e(s.d)+'. 움직이는 값 '+(s.l.length?s.l.length+'개':'아직 적지 않음')+(s.s?'. 이때 보는 것: '+e(s.s):'');
 }
 document.addEventListener("click",ev=>{const b=ev.target.closest(".flow button");if(!b)return;const n=+b.dataset.step;pick=pick===n?-1:n;showPick()});
 draw();
