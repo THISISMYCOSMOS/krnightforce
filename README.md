@@ -136,7 +136,11 @@ Claude Code 안에서 두 줄을 입력합니다.
 | 이전 지도 | 39/41 (0.95) |
 | 일반 Claude에게 "흐름을 HTML 그림 한 장으로" 요청한 그림 | 41/41 (1.00) |
 
-세 그림 모두 천장에 가까워 우열을 가르지 못했습니다. 흐름을 읽게 하는 데는 일반 Claude 그림도 충분하다는 뜻입니다. 그래서 지도만의 차이로 보는 것은 "기획이 바뀌면 그 자리에서 다시 그려진다"와 "실행 결과가 같은 그림에 찍힌다" 두 가지이고, 이 둘을 따로 잰 결과는 아직 없습니다.
+세 그림 모두 천장에 가까워 우열을 가르지 못했습니다. 흐름을 읽게 하는 데는 일반 Claude 그림도 충분하다는 뜻입니다.
+
+**새는 값 찾기, 수정 뒤 바뀐 점 알아채기 (2026-12-10, 시범).** 같은 엔진 보고서를 지도와 일반 Claude 그림으로 보여 주고 읽는 사람(모델 1명)에게 물었습니다. 새는 값 찾기는 둘 다 3/3, 바뀐 점 알아채기는 둘 다 6/6으로 같았습니다. 시범 두 번 모두 만점이라 이 설계로는 차이를 잴 수 없었고, 본 측정은 하지 않았습니다. 그림을 읽는 정확도는 지도의 차이가 아닙니다.
+
+남는 차이는 정확도 밖에 있습니다. 지도는 AI 호출 없이 스크립트가 늘 같은 배치로 다시 그리므로, 고칠 때마다 같은 자리에서 비교되고 실행 결과가 같은 화면에 찍힙니다. 일반 그림은 매번 Claude를 다시 불러 새 배치로 그려야 합니다. 이 차이도 따로 재지는 않았습니다.
 
 **기획 대화 시나리오 10건 (2026-12-09).** `/proof:spec`(당시 커밋 aae0049)과 일반 Claude(흐름 그림도 요청)를 같은 시나리오 10건으로 비교했습니다. 사용자 역할과 채점은 모델이 했습니다.
 
@@ -208,7 +212,6 @@ Claude Code 안에서 두 줄을 입력합니다.
 
 - **실제 Claude Code 대화에서 지도 갱신 확인**: 훅이 명세 저장마다 지도를 다시 그리는 동작은 클라우드 작업 환경에서 스크립트로만 확인했습니다. 사용자 PC에서 한 번 확인합니다.
 - **사람이 직접 쓰는 시험**: 지금까지 대화 시험의 사용자는 모두 모델이었습니다. 저장소를 만들지 않은 사람이 설치부터 지도 읽기까지 해 보는 시험이 남았습니다.
-- **지도만의 차이 재기**: 기획이 바뀐 곳을 알아채기, 새는 값을 찾기를 일반 Claude 그림과 비교하는 시험은 사전 기록만 있습니다.
 
 - **계약이 컴파일되지 않는 동안**: 지금은 Stop 훅이 확인을 건너뛰고 그 사실만 알립니다. 마지막으로 확인한 결과를 남겨 두고, 다시 컴파일되면 바뀐 회로만 다시 확인하도록 바꿀 예정입니다.
 - **누가 보증하는지 빈칸이 남았을 때**: `circuit-design.md`의 `bound by` 빈칸은 설계 공백으로 적고 멈춥니다. 이 빈칸을 권한 검토 도구(midnight-expert의 `compact-core:audit-compact`)에 넘겨 함께 보도록 연결할 예정입니다.
@@ -268,7 +271,7 @@ cd packages/proof-kit && npm install && COMPACTC=<compactc 경로> npm run fixtu
 
 ## English
 
-Proof Kit is a Claude Code plugin for planning Midnight apps. While you plan with Claude (`/proof:spec`), it draws a map of where each value sits: only on the user's device, proved as a condition only, or public on chain. Claude asks one question per reply, and only four Midnight-specific ones (where each value sits, whether a sentence holds as one circuit, what happens to hidden values on leave/loss/reissue, who gains from the hiding and which promises conflict). Every time the spec is saved, a hook redraws the map and an open page reloads. Once contract code exists, the engine runs the compiled contract locally with varied inputs and marks values that differ from the plan in red on the same map. Verdicts come only from execution, never from an LLM, and a pass means "not reproduced by this attack list", not "safe". Measured as is: reading the service flow from the map alone scored 0.95 for the new map and 1.00 for a plain Claude drawing (ceiling, no difference shown); on 10 planning scenarios Proof Kit caught 54/68 must-catch points against plain Claude's 55/68, fell for 0 traps against 3, and drew out fewer unspoken worries (2.9 vs 3.9 per scenario). Live redraw was checked by running the plugin's scripts in a cloud container, not yet in a real Claude Code session on a user's PC. Install inside Claude Code: `/plugin marketplace add THISISMYCOSMOS/krnightforce`, then `/plugin install proof@krnightforce`.
+Proof Kit is a Claude Code plugin for planning Midnight apps. While you plan with Claude (`/proof:spec`), it draws a map of where each value sits: only on the user's device, proved as a condition only, or public on chain. Claude asks one question per reply, and only four Midnight-specific ones (where each value sits, whether a sentence holds as one circuit, what happens to hidden values on leave/loss/reissue, who gains from the hiding and which promises conflict). Every time the spec is saved, a hook redraws the map and an open page reloads. Once contract code exists, the engine runs the compiled contract locally with varied inputs and marks values that differ from the plan in red on the same map. Verdicts come only from execution, never from an LLM, and a pass means "not reproduced by this attack list", not "safe". Measured as is: reading the service flow from the map alone scored 0.95 for the new map and 1.00 for a plain Claude drawing (ceiling, no difference shown); finding a leaking value and spotting what changed after a fix tied with a plain Claude drawing (3/3 and 6/6, pilot); the map's remaining difference is that a script redraws it the same way without an AI call and puts run results on the same screen, which was not measured separately; on 10 planning scenarios Proof Kit caught 54/68 must-catch points against plain Claude's 55/68, fell for 0 traps against 3, and drew out fewer unspoken worries (2.9 vs 3.9 per scenario). Live redraw was checked by running the plugin's scripts in a cloud container, not yet in a real Claude Code session on a user's PC. Install inside Claude Code: `/plugin marketplace add THISISMYCOSMOS/krnightforce`, then `/plugin install proof@krnightforce`.
 
 ## License
 
