@@ -15,6 +15,8 @@ If there are no results yet (right after `/proof:spec`, before the contract comp
 
 ## Step 2: Render the plan map
 
+If `privacy-map.html` already sits beside the spec, the hooks drew it (on every spec save, and after every attack the Stop hook runs) and it is current: point the user to it instead of drawing it again, unless they ask for two versions side by side or a specific report.
+
 The plan map is the default: one HTML page with (1) the user's promise per value (my device only, proven as a condition only, public on chain) with the run result beside each, (2) where the run differs from the promise, with the meaning and next step, (3) what was not tested.
 
 ```bash
