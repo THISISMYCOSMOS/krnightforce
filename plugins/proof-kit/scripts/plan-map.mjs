@@ -855,7 +855,8 @@ main{max-width:1120px;margin:0 auto;padding:0 28px 96px}
 .chip.flip{z-index:3}
 .chip.just::after{content:"";position:absolute;inset:-4px;border:1px solid var(--ray);pointer-events:none;animation:glow 4.5s ease-in .5s backwards}
 @keyframes glow{0%,60%{opacity:1}100%{opacity:0}}
-.cross{display:inline-flex;align-items:center;margin-left:-26px}
+.cross{display:inline-flex;align-items:center;margin-left:-26px;max-width:calc(100% + 26px);min-width:0}
+.cross .chip{min-width:0;white-space:normal;height:auto;min-height:28px;text-align:left;line-height:1.45;padding-top:5px;padding-bottom:5px;overflow-wrap:anywhere}
 .cross i{flex:0 0 36px;border-top:2px solid var(--ray);position:relative;margin-right:8px;transform-origin:left}
 .cross i::after{content:"";position:absolute;right:-3px;top:-6px;border:5px solid transparent;border-left:8px solid var(--ray)}
 .cross.bad i{border-color:var(--red)}.cross.bad i::after{border-left-color:var(--red)}
@@ -964,7 +965,8 @@ function item(x){const p=x.row&&x.row.startsWith("fail-")?plain(x):null;if(p||(x
  return '<div class="it"'+(x.id?' id="d-'+e(x.id)+'"':'')+'><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.step&&x.step!==x.name?' <span class="sub">'+e(x.step)+'</span>':'')+'</span><span class="chev">›</span></button><div class="idet"><dl><dt>설명</dt><dd>'+e(x.meaning)+'</dd>'+(x.next?'<dt>다음 행동</dt><dd>'+e(x.next)+'</dd>':'')+'<dt>판정 근거</dt><dd class="m">'+e(x.evidence)+'</dd></dl></div></div>'}
 function stampText(t){return String(t).split(" · ").join(", ")}
 const OPS={">=":"이상","<=":"이하","!=":"아님","==":"같음",">":"초과","<":"미만"};
-function sayFact(code,label,input){const m=/^\\s*([A-Za-z_][\\w.]*)\\s*(>=|<=|==|!=|>|<)\\s*(.+?)\\s*$/.exec(code||"");if(!m)return code||"조건을 충족함";const nm=m[1]===String(input).split(":").pop()?label:m[1];const op=OPS[m[2]];return op==="같음"?nm+", "+m[3]+jo(m[3],"과","와")+" 같음":nm+", "+m[3]+" "+op}
+function sayFact(code,label,input){const parts=String(code||"").split(/\\s*(&&|\\|\\|)\\s*/);if(parts.length>1)return parts.map((x,i)=>i%2?(x==="&&"?" 그리고 ":" 또는 "):sayOne(x,label,input)).join("");return sayOne(code,label,input)}
+function sayOne(code,label,input){const m=/^\\s*([A-Za-z_][\\w.]*)\\s*(>=|<=|==|!=|>|<)\\s*(.+?)\\s*$/.exec(code||"");if(!m)return code||"조건을 충족함";const nm=m[1]===String(input).split(":").pop()?label:m[1];const op=OPS[m[2]];return op==="같음"?nm+", "+m[3]+jo(m[3],"과","와")+" 같음":nm+", "+m[3]+" "+op}
 function vals(v){const W=new Map();for(const p of v.places)for(const x of p.values)if(!W.has(x.input))W.set(x.input,Object.assign({},x,{place:p.id}));for(const x of v.undecided||[])if(!W.has(x.input))W.set(x.input,Object.assign({},x,{place:"none"}));for(const x of v.unlisted||[])if(!W.has(x.input))W.set(x.input,Object.assign({},x,{place:"code"}));return W}
 function diffOf(v,x){return v.diffs.find(d=>d.id===(x.result&&x.result.id||x.input))||null}
 function chip(x,cls){const st=x.result&&x.result.st;return '<button type="button" class="chip'+(cls?' '+cls:'')+(st==="diff"?' bad':'')+(st==="untested"?' untested':'')+'" data-id="'+e(x.input)+'" data-place="'+e(x.place)+'" data-stamp="'+e(x.result&&x.result.text)+'">'+e(x.label)+'</button>'}
@@ -1060,7 +1062,7 @@ function draw(){
  document.getElementById("status").innerHTML=st;
  document.getElementById("lead").textContent=v.pending?"아직 실행하지 않았습니다. 단계별로 내 기기에 남는 값과 파란 선을 넘어 체인에 남는 값을 볼 수 있습니다.":"실행 "+c.runs+"회"+(c.untestable?" · 테스트 안 함 "+c.untestable+"건":"")+". 단계별로 내 기기에 남은 값과 파란 선을 넘어 체인에 남은 값을 볼 수 있습니다.";
  const seg=V.length>1?'<div class="seg" role="group" aria-label="버전">'+V.map((w,i)=>'<button data-v="'+i+'" aria-pressed="'+(i===cur)+'">'+e(w.title)+'</button>').join("")+'</div>':'';
- let h=seg+'<ol class="board" aria-label="단계마다 숨김과 공개"><li class="cols"><div></div><div class="zone"><div class="h"><b>비공개 '+hid+'개</b><small>내 기기와 증명 내부</small></div><div class="line"></div><div class="p"><b>공개 '+pub+'개</b><small>누구나 볼 수 있는 체인 기록</small></div></div></li>';
+ let h=seg+'<ol class="board" aria-label="단계마다 숨김과 공개"><li class="cols"><div></div><div class="zone"><div class="h"><b>비공개 '+hid+'개</b><small>내 기기와 증명 내부</small></div><div class="line"></div><div class="p"><b>공개 '+pub+'개'+(n("fact")?' · 조건 '+n("fact")+'개':'')+'</b><small>누구나 볼 수 있는 체인 기록</small></div></div></li>';
  h+=W.size?rows:'<li class="step"><div class="who"></div><div class="zone"><div class="h"></div><div class="line"></div><div class="p"><span class="nil">값 없음</span></div></div></li>';
  h+='</ol>';
  const unt=[...W.values()].filter(x=>x.result&&x.result.st==="untested").length;
