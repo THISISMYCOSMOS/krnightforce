@@ -980,7 +980,7 @@ function sayFact(code,label,input){const parts=String(code||"").split(/\\s*(&&|\
 function sayOne(code,label,input){const m=/^\\s*([A-Za-z_][\\w.]*)\\s*(>=|<=|==|!=|>|<)\\s*(.+?)\\s*$/.exec(code||"");if(!m)return code||"조건을 충족함";const nm=m[1]===String(input).split(":").pop()?label:m[1];const op=OPS[m[2]];return op==="같음"?nm+", "+m[3]+jo(m[3],"과","와")+" 같음":nm+", "+m[3]+" "+op}
 function vals(v){const W=new Map();for(const p of v.places)for(const x of p.values){if(!W.has(x.input))W.set(x.input,Object.assign({},x,{place:p.id,all:new Set()}));W.get(x.input).all.add(p.id)}for(const x of v.undecided||[])if(!W.has(x.input))W.set(x.input,Object.assign({},x,{place:"none"}));for(const x of v.unlisted||[])if(!W.has(x.input))W.set(x.input,Object.assign({},x,{place:"code"}));return W}
 function diffOf(v,x){return v.diffs.find(d=>d.id===(x.result&&x.result.id||x.input))||null}
-function chip(x,cls){const st=x.result&&x.result.st;return '<button type="button" class="chip'+(cls?' '+cls:'')+(st==="diff"?' bad':'')+(st==="untested"?' untested':'')+'" data-id="'+e(x.input)+'" data-place="'+e(x.place)+'" data-stamp="'+e(x.result&&x.result.text)+'">'+e(x.label)+'</button>'}
+function chip(x,cls,ok){const st=ok?"ok":x.result&&x.result.st;return '<button type="button" class="chip'+(cls?' '+cls:'')+(st==="diff"?' bad':'')+(st==="untested"?' untested':'')+'" data-id="'+e(x.input)+'" data-place="'+e(x.place)+'" data-stamp="'+e(ok?"":x.result&&x.result.text)+'">'+e(x.label)+'</button>'}
 function cross(inner,bad){return '<span class="cross'+(bad?' bad':'')+'"><i></i>'+inner+'</span>'}
 function allowAt(x,c){if(!c||!x.at)return null;const a=x.at[c],b=x.at[""];if(!a&&!b&&Object.keys(x.at).length)return {places:[],facts:[]};if(!a&&!b)return null;return {places:[...(a?a.places:[]),...(b?b.places:[])],facts:[...(a?a.facts:[]),...(b?b.facts:[])]}}
 function under(d,x,key){return d.id===key||d.id===x.input||String(d.id||"").startsWith(x.input+".")}
@@ -988,7 +988,7 @@ function rightSide(ids,W,v,shown,c){
  const out=[],bad=new Set();
  for(const id of ids){const x=W.get(id);if(x.result&&x.result.st==="diff"){const key=x.result.id||x.input,ds=v.diffs.filter(d=>under(d,x,key)&&!shown.has(d)&&(!c||!d.circ||!d.circ.length||d.circ.includes(c)));if(!ds.length&&v.diffs.some(d=>under(d,x,key)))continue;ds.forEach(d=>shown.add(d));bad.add(id);for(const d of ds.length?ds:[diffOf(v,x)])out.push(cross('<button type="button" class="chip bad" data-id="'+e(id)+'" data-diff="'+(d?v.diffs.indexOf(d):-1)+'">'+e(x.label)+' · '+e(d?LEAK[d.row]||"약속과 다르게 노출됨":"약속과 다름")+'</button>',true))}}
  for(const id of ids){const x=W.get(id),A=allowAt(x,c);if(A?A.places.includes("fact"):x.all&&x.all.has("fact"))out.push(cross('<button type="button" class="chip proof" data-id="'+e(id)+'">조건만 증명 · '+e((A?A.facts:x.facts).map(f=>sayFact(f,x.label,id)).join(", ")||"조건을 충족함")+'</button>'))}
- for(const id of ids){const x=W.get(id),A=allowAt(x,c);if((A?A.places.includes("public"):x.all&&x.all.has("public"))&&!bad.has(id))out.push(cross(chip(x,"pub")))}
+ for(const id of ids){const x=W.get(id),A=allowAt(x,c);if((A?A.places.includes("public"):x.all&&x.all.has("public"))&&!bad.has(id))out.push(cross(chip(x,"pub",x.result&&x.result.st==="diff")))}
  // Without a spec line, a value the run saw disclosed on purpose still shows where it went.
  for(const id of ids){const x=W.get(id);if(x.place==="code"&&!bad.has(id)&&x.result&&x.result.st==="ok"&&/공개/.test(x.result.text||""))out.push(cross(chip(x,"pub")))}
  return out.join("")||'<span class="nil">체인에 남는 값 없음</span>';
