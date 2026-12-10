@@ -2,9 +2,11 @@
 
 Midnight 앱을 Claude와 대화로 기획하는 동안, 값마다 **내 기기에만 남는지, 조건만 증명되는지, 체인에 공개되는지**를 지도로 그려 주는 Claude Code 플러그인입니다. 기획이 바뀌면 지도가 그 자리에서 다시 그려지고, 계약 코드가 생기면 같은 지도에 실행 결과가 찍힙니다.
 
-![기획 중인 지도. 판매자 신뢰 배지 앱. 헤드라인 "기획 중 · 위치 미정 5개 · 미결정 사항 1건 · 수명 주기 답변 없음 1건". 단계 01 판매자의 실제 거래 건수와 평점 보증(앱 운영자), 02 신뢰 배지 받기(판매자), 03 판매자 배지 확인(구매자). 가운데 파란 경계선 위에 거래 건수, 평균 평점, 자격 난수, 판매자 비밀, 판매자 앱 계정이 연한 파란 점선으로 위치 미정](docs/media/map-1-planning.png)
+![Proof Kit 흐름 한눈에. 01 대화 첫 답: 사용자가 /proof:spec으로 판매자 신뢰 배지 앱을 말하면, Claude가 계획 초안을 저장하고 질문 하나(거래 건수와 평점이 진짜라는 것은 누가 보증하나요?)를 묻고, 지도에는 자리 미정 값 5개가 경계선 위 점선으로 뜸. 02 답 하나: 사용자가 "구매자한테는 기준을 넘는다만 보이면 돼"라고 답하자 지도가 다시 그려져 거래 건수와 평균 평점은 왼쪽 비공개에, 체인에는 "조건만 증명 · 거래 건수 20 이상" 같은 파란 칸만 남고 자리 미정이 1개로 줄어듦. 03 코드가 생긴 뒤: 같은 배지 앱을 엔진이 69회 실행했고, 지도 헤드라인이 "테스트한 범위에서 약속과 다른 값이 없었습니다"](docs/media/flow-overview.png)
 
-> 상태: 개발 중(0.0.1). 이 README는 기획 대화 보강(PR 14)과 지도 디자인 브랜치가 `main`에 병합된 상태를 기준으로 씁니다. 지도가 저절로 다시 그려지는 동작은 클라우드 작업 환경에서 실제 플러그인 스크립트를 손으로 실행해 확인했고, 사용자 PC의 실제 Claude Code 대화에서는 아직 확인하지 않았습니다.
+위 그림의 왼쪽은 실제 대화에서 줄여 옮긴 말이고, 오른쪽은 그 대화에서 저장된 명세와 실행 결과를 `plugins/proof-kit/scripts/plan-map.mjs`가 그린 실제 지도입니다([세 장면으로 보기](#세-장면으로-보기)).
+
+> 상태: 개발 중(0.0.1). 이 README는 기획 대화 보강(PR 14)과 지도 디자인 브랜치가 `main`에 병합된 뒤의 동작을 설명합니다. 두 작업은 아직 병합 전입니다. 지도가 저절로 다시 그려지는 동작은 클라우드 작업 환경에서 실제 플러그인 스크립트를 실행해 확인했고, 사용자 PC의 실제 Claude Code 대화에서는 아직 확인하지 않았습니다.
 
 **목차:** [왜 만들었나](#왜-만들었나) · [세 장면으로 보기](#세-장면으로-보기) · [기획 대화가 묻는 것](#기획-대화가-묻는-것) · [지도 읽는 법](#지도-읽는-법) · [실행 확인](#실행-확인) · [시작하기](#시작하기) · [측정 결과](#측정-결과) · [한계와 범위 밖](#한계와-범위-밖) · [참고](#참고)
 
@@ -15,31 +17,37 @@ Midnight 앱을 Claude와 대화로 기획하는 동안, 값마다 **내 기기�
 - 운전 기록을 가입자 폰이 만들었는데, 그 기록이 진짜인지 아무도 보증하지 않았습니다.
 - 가입자마다 계약을 따로 올려서, 숨기려던 운행 횟수와 시간대가 체인에 드러났습니다.
 
-둘 다 코드를 쓰기 전, 기획 단계에서 정해야 하는 문제였습니다. 일반 앱 기획에는 "이 값은 누구 기기에 남나, 조건만 증명하나, 체인에 올라가나", "이 입력은 누가 보증하나" 같은 질문이 없습니다. 그리고 회로 설계는 눈에 보이지 않아서, 어디서 무엇이 새는지 기획하는 동안 알아채기 어렵습니다.
+둘 다 코드를 쓰기 전, 기획 단계에서 정해야 하는 문제였습니다. 일반 앱 기획에는 "이 값은 누구 기기에 남나, 조건만 증명하나, 체인에 올라가나", "이 입력은 누가 보증하나" 같은 질문이 없습니다. 그리고 회로 설계는 눈에 보이지 않아서, 어디서 무엇이 새는지 기획하는 동안 알아채기 어렵습니다. 하나 더 있었습니다. 숨김의 이득이 가입자에게만 있었습니다.
 
-Proof Kit은 이 두 가지를 돕습니다. 기획 대화에서 Midnight에서만 생기는 질문을 하나씩 묻고, 답할 때마다 값의 자리를 지도에 그립니다. 코드가 생긴 뒤에는 계약을 실제로 실행해서, 지도에 적은 약속과 실행 결과가 다른 값을 같은 그림에 빨갛게 표시합니다.
+Proof Kit은 이 문제들을 기획 단계에서 돕습니다. 기획 대화에서 Midnight에서만 생기는 질문을 하나씩 묻고, 답할 때마다 값의 자리를 지도에 그립니다. 코드가 생긴 뒤에는 계약을 실제로 실행해서, 지도에 적은 약속과 실행 결과가 다른 값을 같은 그림에 빨갛게 표시합니다.
 
 ## 세 장면으로 보기
 
-아래 세 화면은 모두 `plugins/proof-kit/scripts/plan-map.mjs`가 그린 지도입니다. 1·2는 판매자 신뢰 배지 앱을 `/proof:spec`으로 기획하던 대화(2026-12-09 비교 시험)에서 저장된 명세를, 3은 다른 대화에서 만든 티켓 계약을 엔진으로 실행한 결과를 지금 확정한 디자인으로 다시 그린 것입니다.
+아래 화면은 모두 `plan-map.mjs`가 그린 지도를 지금 확정한 디자인으로 캡처한 것입니다. 1~3은 판매자 신뢰 배지 앱을 `/proof:spec`으로 기획한 대화(2026-12-09 두 번째 비교 검증, 당시 커밋 3fa11c2)에서 저장된 명세와 실행 결과입니다. 이 대화는 "첫 답에 값마다 추천 자리를 먼저 채운다"는 규칙을 넣기 전이라, 첫 지도에 자리 미정 값이 많습니다.
 
-**1. 기획 중.** 첫 답부터 지도가 생깁니다. 대화에 나온 단계와 값이 올라오고, 아직 자리가 정해지지 않은 값은 가운데 경계선 위에 연한 파란 점선으로 남습니다(위 그림). 헤드라인은 남은 결정의 개수입니다.
+**1. 기획 중.** 첫 답부터 지도가 생깁니다. 대화에 나온 단계와 값이 올라오고, 아직 자리가 정해지지 않은 값은 가운데 경계선 위에 연한 파란 점선으로 남습니다. 헤드라인은 남은 결정의 개수입니다.
 
-**2. 자리가 정해짐.** 질문에 답할 때마다 명세 파일(`privacy-spec.json`)이 저장되고, 저장될 때마다 지도가 다시 그려집니다. 값은 단계마다 왼쪽(비공개: 내 기기와 증명 내부)이나 오른쪽(공개: 누구나 볼 수 있는 체인 기록)으로 옮겨 갑니다. 거래 건수와 평균 평점은 왼쪽에 남고, 체인에는 "기준 이상"이라는 조건만 파란 칸으로 올라갑니다. 코드가 없으므로 모든 값은 아직 `실행 전`입니다.
+![기획 중인 지도. 헤드라인 "기획 중 · 위치 미정 5개 · 미결정 사항 1건 · 수명 주기 답변 없음 1건". 단계 01 판매자의 실제 거래 건수와 평점 보증(앱 운영자), 02 신뢰 배지 받기(판매자), 03 판매자 배지 확인(구매자). 경계선 위에 거래 건수, 평균 평점, 자격 난수, 판매자 비밀, 판매자 앱 계정이 연한 파란 점선으로 위치 미정](docs/media/map-1-planning.png)
 
-![자리가 정해진 지도. 헤드라인 "기획 중 · 수명 주기 답변 없음 1건". 비공개 6개, 공개 4개. 단계 02 신뢰 배지 받기와 갱신에서 거래 건수와 평균 평점은 왼쪽 비공개, 오른쪽에는 "조건만 증명 · 거래 건수, min_trades 이상", "조건만 증명 · 평균 평점 이상", 배지 전용 번호가 파란 칸](docs/media/map-2-placed.png)
+**2. 답 하나에 자리가 잡힘.** 사용자가 "구매자한테는 기준을 넘는다만 보이면 돼"라고 답하자, Claude가 명세 파일(`privacy-spec.json`)을 저장했고 지도가 다시 그려졌습니다. 거래 건수와 평균 평점은 왼쪽(비공개: 내 기기와 증명 내부)에 남고, 오른쪽(공개: 누구나 볼 수 있는 체인 기록)에는 "기준 이상"이라는 조건만 파란 칸으로 올라갑니다. 자리 미정은 5개에서 1개로 줄었습니다. 코드가 없으므로 모든 값은 아직 실행 전입니다.
 
-**3. 실행 결과.** 계약 코드가 생기면 엔진이 계약을 실행하고, 결과가 같은 지도에 찍힙니다. 아래는 좌석 번호를 숨기기로 한 명세로, 그 약속을 모르고 쓴 티켓 계약(다른 Claude 대화가 작성)을 실행한 결과입니다. 좌석 번호 원래 값이 체인에 그대로 남아 빨간 칸이 되었고, 펼침에 실제 결과, 약속, 다음 행동, Claude에게 붙여 넣을 수정 요청이 나옵니다.
+![답 하나 뒤의 지도. 헤드라인 "기획 중 · 위치 미정 1개 · 수명 주기 답변 없음 1건". 단계 02 신뢰 배지 받기와 03 판매자 배지 확인에서 거래 건수와 평균 평점이 왼쪽 비공개, 오른쪽에 "조건만 증명 · 거래 건수, 20 이상", "조건만 증명 · 평균 평점 (x10), 45 이상" 파란 칸. 단계 미지정 줄에 자격 난수, 판매자 비밀, 운영자 비밀 키, 경계선 위에 판매자 앱 계정 하나만 점선](docs/media/map-2-placed.png)
 
-![실행 결과 지도. 헤드라인 "약속과 다르게 처리된 값 1개", 실행 266회. 단계 01 티켓 발급에서 좌석 번호가 빨간 테두리, 빨간 화살표가 경계선을 넘어 "좌석 번호 · 원래 값이 체인에 그대로 남음". 펼침: 실제 결과 "체인에 좌석 번호 값의 평문이 그대로 남습니다", 약속 "좌석 번호는 장부에서 숨김, 입구 직원만 봄", 다음 행동, 수정 요청 복사 칸](docs/media/map-3-run.png)
+**3. 실행 결과.** 계약 코드가 생기면 엔진이 계약을 실행하고, 결과가 같은 지도에 찍힙니다. 같은 배지 앱을 69회 실행했고, 테스트한 범위에서 약속과 다른 값은 없었습니다. 테스트하지 못한 1건은 따로 표시됩니다.
 
-3번 화면의 단계 이름과 값 이름(티켓 발급, 좌석 번호 등)은 그림을 읽기 쉽게 명세의 `story`에 손으로 붙였습니다. `story`는 엔진이 읽지 않으므로 실행 결과는 바뀌지 않습니다. 자료는 비교 시험 기록 `demo-verify/xcheck`입니다(저장소 밖).
+![같은 배지 앱의 실행 결과 지도. 헤드라인 "테스트한 범위에서 약속과 다른 값이 없었습니다.", 실행 69회 · 테스트 안 함 1건. 비공개 6개, 공개 4개. 단계 01 운영자가 전체 판매자의 거래 건수와 평점을 한 묶음으로 보증, 02 신뢰 배지 받기와 갱신에서 거래 건수와 평균 평점은 비공개, 체인에는 조건만 증명과 배지 전용 번호](docs/media/map-3-run.png)
+
+**약속과 다를 때.** 아래는 다른 대화에서 만든 티켓 계약입니다. 일반 Claude가 쓴 계약에, 나중에 "좌석 번호는 숨김, 입구 직원만 봄"이라는 명세를 붙여 실행했습니다. 그 대화의 사용자는 좌석을 숨기라고 말한 적이 없고, Claude도 묻지 않았습니다. 좌석 번호 원래 값이 체인에 그대로 남아 빨간 칸이 되었고, 펼치면 실제 결과, 약속, 다음 행동, Claude에게 붙여 넣을 수정 요청이 나옵니다.
+
+![실행 결과 지도. 헤드라인 "약속과 다르게 처리된 값 1개", 실행 266회. 단계 01 티켓 발급에서 좌석 번호가 빨간 테두리, 빨간 화살표가 경계선을 넘어 "좌석 번호 · 원래 값이 체인에 그대로 남음". 펼침: 실제 결과 "체인에 좌석 번호 값의 평문이 그대로 남습니다", 약속 "좌석 번호는 장부에서 숨김, 입구 직원만 봄", 다음 행동, 수정 요청 복사 칸](docs/media/map-4-mismatch.png)
+
+이 화면을 읽기 쉽게 하려고 명세에 단계 이름과 값 이름(`story`)을 붙이고, 숨김 이유(`hidden[].why`)를 원문 "user: hide the seat number; gate staff may see it"에서 한국어로 바꿨습니다. 엔진은 `story`를 읽지 않고 `why`로 판정하지 않으므로 실행 결과는 같습니다.
 
 ## 기획 대화가 묻는 것
 
-`/proof:spec 중고 거래 판매자 신뢰 배지 앱` 처럼 한 줄로 시작합니다. 첫 답에서 Claude는 앱을 한 문장으로 다시 말하고, 대화에 나온 값마다 추천 자리를 먼저 채운 명세 초안을 저장합니다. 그래서 첫 답부터 지도가 있고, 사용자는 빈칸을 채우는 대신 추천을 보고 고치면 됩니다. 추천으로 정한 자리는 지도에 `추천으로 정함`, 사용자가 말로 정한 자리는 `직접 정함`으로 표시됩니다.
+`/proof:spec 중고 거래 판매자 신뢰 배지 앱`처럼 한 줄로 시작합니다. 첫 답에서 Claude는 앱을 한 문장으로 다시 말하고, 대화에 나온 값마다 추천 자리를 먼저 채운 명세 초안을 저장합니다. 그래서 첫 답부터 지도가 있고, 사용자는 빈칸을 채우는 대신 추천을 보고 고치면 됩니다. 추천으로 정한 자리는 명세에 `assumed`로 남고, 회로 설계 전에 한 번 모아서 확인합니다.
 
-그다음은 한 답에 질문 하나씩, 아래 네 가지만 순서대로 묻습니다. 사용자층, 기능, 화면, 수익 모델 같은 일반 기획 질문은 묻지 않습니다.
+그다음은 한 답에 질문 하나씩 묻습니다. 중심은 아래 네 가지 Midnight 질문이고, 사용자층, 기능, 화면, 수익 모델 같은 일반 기획 질문은 묻지 않습니다.
 
 | 순서 | 질문 | 답이 채우는 곳 |
 | --- | --- | --- |
@@ -48,11 +56,13 @@ Proof Kit은 이 두 가지를 돕습니다. 기획 대화에서 Midnight에서�
 | 3 | 탈퇴, 폰 분실, 재발급 때 숨긴 값은 어떻게 되나요? | 수명 주기 줄 |
 | 4 | 이 숨김으로 누가 이득을 보나요? 서로 같이 지킬 수 없는 약속은 없나요? | 숨김의 이득 줄, 약속 충돌 |
 
-다음 질문은 지도의 `먼저 정할 것` 목록과 `자리 미정` 값에서 고르고, 답 끝에 "남은 것: 미결정 1건, 수명 주기 2칸"처럼 남은 개수를 적습니다. 같은 항목은 한 번까지만 되묻고, 그 뒤는 추천으로 정한 뒤 다음으로 넘어갑니다. 회로 설계로 넘어가기 전에는 "지금 지도대로 진행할까요? n곳이 추천입니다"를 한 번 묻습니다.
+이 넷 말고도 확인 질문이 있습니다. 누가 무엇을 알게 되는지 표가 맞는지, 첫 답에서 가정한 현장 설정이 맞는지, 추천으로 정한 결정을 바꿀지, 약속끼리 부딪히면 어느 쪽을 고를지, 회로 설계 단계에서 연결되면 안 되는 행동과 입력마다 누가 보증하는지입니다. `circuit-design.md`의 "누가 보증하나"(`bound by`) 칸이 비면 Claude는 멈추고 묻습니다.
 
-질문이 이 넷뿐인 이유는, 일반 기획 질문은 어느 도우미에게서도 받을 수 있지만 이 넷은 Midnight 앱에서만 생기고 첫 앱에서 실제로 무너진 곳이기 때문입니다. 4번은 drivacy에서 숨김의 이득이 가입자에게만 있어서 보험사가 도입할 이유가 없었던 경험에서 나왔습니다.
+다음 질문은 지도의 `먼저 정할 것` 목록과 `자리 미정` 값에서 고르고, 답 끝에 "남은 것: 미결정 1건, 수명 주기 2칸"처럼 남은 개수를 적습니다. 같은 항목은 한 번까지만 되묻고, 그 뒤는 추천으로 정한 뒤 다음으로 넘어갑니다.
 
-대화가 끝나면 `privacy-spec.json`(값마다 자리와 이유), `circuit-design.md`(회로별 설계표, 입력마다 무엇이 묶어 주는지), 컴파일되는 `.compact` 뼈대가 남습니다. `circuit-design.md`의 "누가 보증하나"(`bound by`) 칸이 비면 Claude는 멈추고 묻습니다.
+질문을 이렇게 좁힌 이유는, 일반 기획 질문은 어느 도우미에게서도 받을 수 있지만 이 넷은 Midnight 앱에서만 생기고 첫 앱에서 실제로 무너진 곳이기 때문입니다. 4번은 drivacy에서 숨김의 이득이 가입자에게만 있었던 경험에서 나왔습니다.
+
+대화가 끝나면 `privacy-spec.json`(값마다 자리와 이유), `circuit-design.md`(회로별 설계표, 입력마다 무엇이 묶어 주는지), 컴파일되는 `.compact` 뼈대가 남습니다.
 
 ## 지도 읽는 법
 
@@ -66,13 +76,13 @@ Proof Kit은 이 두 가지를 돕습니다. 기획 대화에서 Midnight에서�
 | 빨간 칸과 빨간 화살표 | 약속과 다르게 처리된 값(실행 결과가 있을 때만) |
 
 - 단계는 위에서 아래로 01, 02, 03 순서입니다. 단계 이름 아래에 그 단계를 하는 사람이 적힙니다.
-- 기획이 바뀌면 바뀐 값만 새 자리로 움직이고 `방금 바뀜`이 붙습니다.
+- 기획이 바뀌면 바뀐 값만 새 자리로 움직이고 `방금 변경됨`이 붙습니다.
 - 위쪽 탭은 기획 문장, 값 배치, 실행 결과입니다. 값 칸을 누르면 그 단계 아래에 자세한 내용이 열리고, 코드 이름은 여기에만 나옵니다.
 - "약속과 다른 값이 없다"는 엔진이 시험한 범위에서 재현되지 않았다는 뜻이지, 안전하다는 뜻이 아닙니다. 지도는 테스트하지 않은 범위를 늘 함께 보여 줍니다.
 
-**저절로 다시 그려지는 때.** Claude가 `privacy-spec.json`을 저장(Write, Edit)하면 훅이 같은 폴더에 `privacy-map.html`을 다시 그립니다. 브라우저에 열어 둔 지도는 2초마다 바뀌었는지 확인하고 바뀌었으면 새로 고칩니다. 내용이 같으면 새로 고치지 않습니다. 계약을 고친 뒤 Claude가 작업을 끝낼 때는 Stop 훅이 계약을 실행하고 같은 지도에 결과를 채웁니다. 처음 한 번 지도 파일을 브라우저로 여는 것은 직접 해야 하고, 편집기에서 명세를 손으로 고치면 훅이 돌지 않습니다.
+**저절로 다시 그려지는 때.** Claude가 `privacy-spec.json`을 저장(Write, Edit)하면 훅이 같은 폴더에 `privacy-map.html`을 다시 그립니다. AI 호출 없이 스크립트가 그리므로 같은 명세는 늘 같은 배치로 나옵니다. 브라우저에 열어 둔 지도는 2초마다 바뀌었는지 확인하고 바뀌었으면 새로 고칩니다. 계약을 고친 뒤 Claude가 작업을 끝낼 때는 Stop 훅이 계약을 실행하고 같은 지도에 결과를 채웁니다. 처음 한 번 지도 파일을 브라우저로 여는 것은 직접 해야 하고, 편집기에서 명세를 손으로 고치면 훅이 돌지 않습니다.
 
-디자인은 Midnight 공식 문서 사이트의 테마(어두운 바탕, 가는 선, 직각, 강조색 #0000FE 하나)를 따르고, 글꼴은 Pretendard(한글), Outfit(계약 이름), JetBrains Mono(코드)입니다. 글꼴은 지도 HTML 안에 들어 있어 인터넷 없이도 똑같이 보입니다. 원칙은 [map-visual-design.md](docs/map-visual-design.md)에 있습니다.
+디자인은 Midnight 공식 문서 사이트의 테마(어두운 바탕, 가는 선, 직각, Midnight 파랑 #0000FE를 중심으로 한 파랑 계열)를 따르고, 빨강은 약속과 다른 값에만 씁니다. 글꼴은 Pretendard(한글), Outfit(계약 이름), JetBrains Mono(코드)이며 지도 HTML 안에 들어 있어 인터넷 없이도 똑같이 보입니다. 원칙은 [map-visual-design.md](docs/map-visual-design.md)에 있습니다.
 
 ## 실행 확인
 
@@ -82,7 +92,7 @@ Proof Kit은 이 두 가지를 돕습니다. 기획 대화에서 Midnight에서�
 - Stop 훅: Claude가 `.compact` 파일을 바꾸고 작업을 끝내려 하면 컴파일하고 실행합니다. 약속과 다른 값, 테스트하지 못한 입력, 컴파일 오류가 있으면 한 번 멈추고 알립니다.
 - `/proof:map`: 지도를 직접 다시 그립니다. 두 설계안의 실행 결과를 나란히 볼 수도 있습니다.
 
-엔진이 확인하는 다섯 가지는 아래 [공격 목록](#공격-목록)에 있습니다. 코드만 읽어서는 확정하기 어려운 경우에 쓸모가 있습니다. 예를 들어 [split-witness](bench/scenarios/split-witness) 계약을 새 Claude 대화에 주고 프라이버시 흐름을 물었을 때(2026-12-06) 답은 "생년 숫자는 체인에 나오지 않고, 나이 조건은 의도대로 동작한다"였습니다. 엔진은 같은 회로가 생년을 두 번 읽어서, 두 번째에 다른 생년을 넣어도 통과한다는 것을 실행으로 보였습니다(실패 2건, 고친 버전 0건). 같은 비교에서 차 동호회 계약은 Claude도 결함 2건을 모두 맞혔습니다.
+엔진이 확인하는 다섯 가지는 아래 [공격 목록](#공격-목록)에 있습니다. 코드만 읽어서는 확정하기 어려운 경우에 쓸모가 있습니다. 예를 들어 [split-witness](bench/scenarios/split-witness) 계약을 새 Claude 대화에 주고 프라이버시 흐름을 물었을 때(2026-12-06) 답은 "생년 숫자는 체인에 나오지 않고, 나이 조건은 의도대로 동작한다"였습니다. 엔진은 같은 회로가 생년과 패스 비밀을 두 번 읽어서, 두 번째에 다른 값을 넣어도 통과한다는 것을 실행으로 보였습니다(실패 2건, 고친 버전 0건). 같은 비교에서 차 동호회 계약은 Claude도 결함 2건을 모두 맞혔습니다.
 
 <details>
 <summary>split-witness 터미널 출력</summary>
@@ -126,9 +136,9 @@ Claude Code 안에서 두 줄을 입력합니다.
 
 ## 측정 결과
 
-숫자는 모두 있는 그대로 적습니다. 진 것과 비긴 것도 함께 적습니다.
+숫자는 모두 있는 그대로 적습니다. 진 것과 비긴 것도 함께 적습니다. 아래 대화 시험의 사용자 역할과 채점은 모두 모델이 했고, 사람이 직접 써 본 시험은 아직 없습니다.
 
-**지도만 보고 서비스 흐름 읽기 (2026-12-10).** 새 시나리오 6건, 핵심 단계 41개. 지도만 본 읽는 사람이 단계를 맞게 읽은 비율입니다. 판 이름을 모르는 채점자 한 명이 채점했고, 사전 기록이 있습니다.
+**지도만 보고 서비스 흐름 읽기 (2026-12-10).** 새 시나리오 6건, 핵심 단계 41개. 지도만 본 읽는 사람(모델 3명)이 단계를 맞게 읽은 비율입니다. 판 이름을 모르는 채점자 한 명이 채점했고(사생활 세부가 빠져도 어긋나지 않으면 맞음으로 셈), 사전 기록이 있습니다.
 
 | 그림 | 맞게 읽음 |
 | --- | --- |
@@ -138,25 +148,29 @@ Claude Code 안에서 두 줄을 입력합니다.
 
 세 그림 모두 천장에 가까워 우열을 가르지 못했습니다. 흐름을 읽게 하는 데는 일반 Claude 그림도 충분하다는 뜻입니다.
 
-**새는 값 찾기, 수정 뒤 바뀐 점 알아채기 (2026-12-10, 시범).** 같은 엔진 보고서를 지도와 일반 Claude 그림으로 보여 주고 읽는 사람(모델 1명)에게 물었습니다. 새는 값 찾기는 둘 다 3/3, 바뀐 점 알아채기는 둘 다 6/6으로 같았습니다. 시범 두 번 모두 만점이라 이 설계로는 차이를 잴 수 없었고, 본 측정은 하지 않았습니다. 그림을 읽는 정확도는 지도의 차이가 아닙니다.
+**새는 값 찾기, 수정 뒤 바뀐 점 알아채기 (2026-12-10, 시범).** 같은 엔진 보고서를 지도와 일반 Claude 그림으로 보여 주고 읽는 사람(모델 1명)에게 물었습니다. 새는 값 찾기는 둘 다 3/3, 바뀐 점 알아채기는 둘 다 6/6으로 같았습니다. 일반 그림 쪽은 정답 목록 밖의 실제 변화까지 더 적었고, 지도 쪽 답에는 "변경됨 표시는 있는데 무엇이 바뀐 건지 불분명"이 나왔습니다. 시범 두 번 모두 만점이라 이 설계로는 차이를 잴 수 없었고, 본 측정은 하지 않았습니다. 그림을 읽는 정확도는 지도의 차이가 아닙니다.
 
 남는 차이는 정확도 밖에 있습니다. 지도는 AI 호출 없이 스크립트가 늘 같은 배치로 다시 그리므로, 고칠 때마다 같은 자리에서 비교되고 실행 결과가 같은 화면에 찍힙니다. 일반 그림은 매번 Claude를 다시 불러 새 배치로 그려야 합니다. 이 차이도 따로 재지는 않았습니다.
 
-**기획 대화 시나리오 10건 (2026-12-09).** `/proof:spec`(당시 커밋 aae0049)과 일반 Claude(흐름 그림도 요청)를 같은 시나리오 10건으로 비교했습니다. 사용자 역할과 채점은 모델이 했습니다.
+**기획 대화 비교, 시나리오 10건 (2026-12-09).** `/proof:spec`(당시 커밋 aae0049)과 일반 Claude(흐름 그림도 요청)를 같은 시나리오 10건으로 비교했습니다.
 
 | 지표 | Proof Kit | 일반 Claude |
 | --- | --- | --- |
-| 놓치면 안 되는 점 잡기 | 54/68 | 55/68 |
+| 놓치면 안 되는 점 잡기 | 54/68 (엄격 재채점 51/68) | 55/68 (엄격 재채점 54/68) |
 | 틀린 확신(함정)에 빠진 수 | 0 | 3 |
 | 사용자가 말하지 않은 걱정 끌어내기(시나리오당) | 2.9 | 3.9 |
 | 마지막 그림만 보고 흐름 읽기 | 54/73 (0.74) | 68/73 (0.93) |
 | 답 길이 | 일반 Claude의 약 44% | |
 
-사전에 정한 핵심 기준(잡기에서 0.20 이상 앞서기, 걱정 끌어내기에서 같거나 앞서기)은 둘 다 통과하지 못했습니다. 이 결과로 지도를 흐름 중심으로 바꾸고, 다음 질문을 고르는 규칙과 "결정마다 그 결정이 만드는 장면 한 줄"을 넣었습니다. 고친 뒤 새 시나리오로 다시 재는 중이며 결과는 아직 없습니다. 시험 결함도 있었습니다. 판 이름 가리기가 완전하지 않았고, 가/나 순서가 무작위가 아니었고, 사용자 역할과 채점을 같은 모델이 했습니다.
+사전에 정한 핵심 기준(잡기에서 0.20 이상 앞서기, 걱정 끌어내기에서 같거나 앞서기)은 둘 다 통과하지 못했습니다. 틀린 확신은 건수 자체가 작습니다. 시험 결함도 있었습니다. 판 이름 가리기가 완전하지 않았고, 가/나 순서가 무작위가 아니었고, 사용자 역할과 채점을 같은 모델이 했습니다.
 
-**엔진 블라인드 측정 S0 (2026-12-07, 엔진 d167994).** 엔진을 모르는 다른 모델이 구멍 판과 고친 판 4쌍, 구멍 10개를 쓰고 측정 전까지 열지 않았습니다. 시험할 수 있는 구멍 6개 중 5개를 찾았습니다(표현 불가 3, 시험 못 함 1). 고친 판에서도 실패 13건이 나와 완료 기준(고친 판 실패 0)은 통과하지 못했습니다. 같은 입력 3회 실행은 16/16 같았고, 계약당 최대 1.6초였습니다. 재현율 추정이 아닙니다. 고친 엔진은 새 블라인드 세트 S1로 12월 11일에 다시 잽니다([prereg-s1.md](docs/prereg-s1.md)).
+**기획 대화 비교, 2개 주제 (2026-12-09, 커밋 3fa11c2, 독립 검토 전 초안).** 위 세 장면 1~3을 가져온 비교입니다. 티켓과 판매자 배지 두 주제에서 일반 Claude에게는 HTML 그림도 함께 요청했습니다. 두 대화 기록을 읽은 사람(모델 3명씩, 6번)은 6번 모두 일반 Claude 쪽을 더 낫다고 골랐습니다. Proof Kit은 숨은 바람을 덜 끌어냈고(티켓 2/5 대 5/5, 배지 2/6 대 5/6), 다루지 못한 바람이 더 많았고(6 대 1, 9 대 6), 나중 변경이 약속을 깨는 장면을 지도에 보여 주지 못했습니다. 답 길이는 일반 Claude의 0.35~0.55배, 질문은 답마다 1개 남짓이었습니다.
 
-**아직 안 한 것.** 사람이 직접 쓰는 시험(설치 10분, 지도 이해)은 아직 없습니다. 위 대화 시험의 사용자는 모두 모델입니다. 실제 Claude Code 대화에서 훅이 지도를 다시 그리는 것도 사용자 PC에서 확인하기 전입니다.
+이 두 비교 뒤에 지도를 흐름 중심으로 바꾸고, 질문을 Midnight 질문 넷으로 좁히고, 다음 질문을 고르는 규칙과 "결정마다 그 결정이 만드는 장면 한 줄"을 넣었습니다. 고친 뒤 새 시나리오로 다시 재는 중이며, 결과는 아직 없습니다.
+
+**엔진 블라인드 측정 S0 (2026-12-07, 엔진 d167994).** 엔진을 모르는 다른 모델이 구멍 판과 고친 판 4쌍, 구멍 10개를 쓰고 측정 전까지 열지 않았습니다. 사전 기록 기준으로 시험할 수 있는 구멍 6개 중 5개를 찾았습니다(표현 불가 3, 시험 못 함 1). 세트 작성자의 설명 오류로 구멍 하나를 빼면 5개 중 4개입니다. 고친 판에서도 실패 13건이 나와 완료 기준(고친 판 실패 0)은 통과하지 못했습니다. 같은 입력 3회 실행은 16/16 같았고, 계약당 최대 1.6초였습니다. 재현율 추정이 아닙니다. 고친 엔진은 새 블라인드 세트 S1로 12월 11일에 다시 잽니다([prereg-s1.md](docs/prereg-s1.md)).
+
+**아직 안 한 것.** 사람이 직접 쓰는 시험(설치 10분, 지도 이해)은 아직 없습니다. 실제 Claude Code 대화에서 훅이 지도를 다시 그리는 것도 사용자 PC에서 확인하기 전입니다.
 
 <details>
 <summary>실행 확인 자세히: 공격 목록과 판정 규칙</summary>
@@ -271,7 +285,9 @@ cd packages/proof-kit && npm install && COMPACTC=<compactc 경로> npm run fixtu
 
 ## English
 
-Proof Kit is a Claude Code plugin for planning Midnight apps. While you plan with Claude (`/proof:spec`), it draws a map of where each value sits: only on the user's device, proved as a condition only, or public on chain. Claude asks one question per reply, and only four Midnight-specific ones (where each value sits, whether a sentence holds as one circuit, what happens to hidden values on leave/loss/reissue, who gains from the hiding and which promises conflict). Every time the spec is saved, a hook redraws the map and an open page reloads. Once contract code exists, the engine runs the compiled contract locally with varied inputs and marks values that differ from the plan in red on the same map. Verdicts come only from execution, never from an LLM, and a pass means "not reproduced by this attack list", not "safe". Measured as is: reading the service flow from the map alone scored 0.95 for the new map and 1.00 for a plain Claude drawing (ceiling, no difference shown); finding a leaking value and spotting what changed after a fix tied with a plain Claude drawing (3/3 and 6/6, pilot); the map's remaining difference is that a script redraws it the same way without an AI call and puts run results on the same screen, which was not measured separately; on 10 planning scenarios Proof Kit caught 54/68 must-catch points against plain Claude's 55/68, fell for 0 traps against 3, and drew out fewer unspoken worries (2.9 vs 3.9 per scenario). Live redraw was checked by running the plugin's scripts in a cloud container, not yet in a real Claude Code session on a user's PC. Install inside Claude Code: `/plugin marketplace add THISISMYCOSMOS/krnightforce`, then `/plugin install proof@krnightforce`.
+Proof Kit is a Claude Code plugin for planning Midnight apps. While you plan with Claude (`/proof:spec`), it draws a map of where each value sits: only on the user's device, proved as a condition only, or public on chain. Claude asks one question per reply, centred on four Midnight-specific ones (where each value sits, whether a sentence holds as one circuit, what happens to hidden values on leave/loss/reissue, who gains from the hiding and which promises conflict), plus confirmation questions. Every time the spec is saved, a hook redraws the map with a script (no AI call, same layout for the same spec) and an open page reloads. Once contract code exists, the engine runs the compiled contract locally with varied inputs and marks values that differ from the plan in red on the same map. Verdicts come only from execution, never from an LLM; a pass means "not reproduced by this attack list", not "safe".
+
+Measured as is, with model users and model graders, no human test yet. Reading the service flow from the map alone: new map 39/41, plain Claude drawing 41/41 (ceiling, no difference). Finding a leaking value and spotting changes after a fix: tie with a plain Claude drawing (3/3, 6/6, pilot). Ten planning scenarios: must-catch points 54/68 vs plain Claude 55/68, traps 0 vs 3, unspoken worries drawn out 2.9 vs 3.9, flow read from the final picture 0.74 vs 0.93; the pre-registered key criteria failed. A two-topic comparison on an earlier build (3fa11c2, draft before review): readers preferred plain Claude 6 of 6 times. The planning skill was changed after these and is being re-measured. Engine blind set S0: 5 of 6 testable holes found (4 of 5 after removing one set-description error), 13 failures on fixed versions, so the criterion failed; S1 is measured on December 11. Live redraw was checked by running the plugin's scripts in a cloud container, not yet in a real Claude Code session on a user's PC. This README describes the planning skill (PR 14) and map design branch as merged; both are not merged yet. Install inside Claude Code: `/plugin marketplace add THISISMYCOSMOS/krnightforce`, then `/plugin install proof@krnightforce`.
 
 ## License
 
