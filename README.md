@@ -166,7 +166,19 @@ Claude Code 안에서 두 줄을 입력합니다.
 
 **기획 대화 비교, 2개 주제 (2026-12-09, 커밋 3fa11c2, 독립 검토 전 초안).** 위 세 장면 1~3을 가져온 비교입니다. 티켓과 판매자 배지 두 주제에서 일반 Claude에게는 HTML 그림도 함께 요청했습니다. 두 대화 기록을 읽은 사람(모델 3명씩, 6번)은 6번 모두 일반 Claude 쪽을 더 낫다고 골랐습니다. Proof Kit은 숨은 바람을 덜 끌어냈고(티켓 2/5 대 5/5, 배지 2/6 대 5/6), 다루지 못한 바람이 더 많았고(6 대 1, 9 대 6), 나중 변경이 약속을 깨는 장면을 지도에 보여 주지 못했습니다. 답 길이는 일반 Claude의 0.35~0.55배, 질문은 답마다 1개 남짓이었습니다.
 
-이 두 비교 뒤에 지도를 흐름 중심으로 바꾸고, 질문을 Midnight 질문 넷으로 좁히고, 다음 질문을 고르는 규칙과 "결정마다 그 결정이 만드는 장면 한 줄"을 넣었습니다. 고친 뒤 새 시나리오로 다시 재는 중이며, 결과는 아직 없습니다.
+이 두 비교 뒤에 지도를 흐름 중심으로 바꾸고, 질문을 Midnight 질문 넷으로 좁히고, 다음 질문을 고르는 규칙과 "결정마다 그 결정이 만드는 장면 한 줄"을 넣었습니다.
+
+**고친 뒤 재비교, 새 시나리오 6건 (2026-12-10, 커밋 caaed11).** 사전 기록이 있고, 이름을 가린 채 채점했습니다(주 채점 Opus, 재채점 Haiku). 대화는 양쪽 모두 Claude 답 4번에서 끊었습니다.
+
+| 지표 | Proof Kit | 일반 Claude | 판정 |
+| --- | --- | --- | --- |
+| 말하지 않은 걱정 끌어내기(9개 중) | 7.0 | 7.33 | 불합격(차이 0.33, 사전 기록상 "같다") |
+| 답마다 질문 수 | 1.0 | 3.58 | 합격 |
+| 답 평균 글자 수 | 1,314 | 2,243 | 합격 |
+| 놓치면 안 되는 지점 잡기 | 0.61 | 0.86 | 불합격 |
+| 틀린 확신 | 0 | 0 | 합격 |
+
+사전 기록 규칙으로는 "보강 실패"입니다. 걱정 끌어내기 차이는 1.0에서 0.33으로 줄었지만, 놓치면 안 되는 지점은 크게 졌습니다. 한 번에 하나만 묻는 쪽은 같은 4턴 안에 다룬 지점이 적어서, 7턴까지 갔다면 차이가 줄었을 수 있지만 재지 않았습니다. 다음 고침은 질문 수는 그대로 두고, 첫 답에서 그 지점들을 추천값으로 먼저 깔아 두는 것입니다.
 
 **엔진 블라인드 측정 S0 (2026-12-07, 엔진 d167994).** 엔진을 모르는 다른 모델이 구멍 판과 고친 판 4쌍, 구멍 10개를 쓰고 측정 전까지 열지 않았습니다. 사전 기록 기준으로 시험할 수 있는 구멍 6개 중 5개를 찾았습니다(표현 불가 3, 시험 못 함 1). 세트 작성자의 설명 오류로 구멍 하나를 빼면 5개 중 4개입니다. 고친 판에서도 실패 13건이 나와 완료 기준(고친 판 실패 0)은 통과하지 못했습니다. 같은 입력 3회 실행은 16/16 같았고, 계약당 최대 1.6초였습니다. 재현율 추정이 아닙니다. 고친 엔진은 새 블라인드 세트 S1로 12월 11일에 다시 잽니다([prereg-s1.md](docs/prereg-s1.md)).
 
@@ -287,7 +299,7 @@ cd packages/proof-kit && npm install && COMPACTC=<compactc 경로> npm run fixtu
 
 Proof Kit is a Claude Code plugin for planning Midnight apps. While you plan with Claude (`/proof:spec`), it draws a map of where each value sits: only on the user's device, proved as a condition only, or public on chain. Claude asks one question per reply, centred on four Midnight-specific ones (where each value sits, whether a sentence holds as one circuit, what happens to hidden values on leave/loss/reissue, who gains from the hiding and which promises conflict), plus confirmation questions. Every time the spec is saved, a hook redraws the map with a script (no AI call, same layout for the same spec) and an open page reloads. Once contract code exists, the engine runs the compiled contract locally with varied inputs and marks values that differ from the plan in red on the same map. Verdicts come only from execution, never from an LLM; a pass means "not reproduced by this attack list", not "safe".
 
-Measured as is, with model users and model graders, no human test yet. Reading the service flow from the map alone: new map 39/41, plain Claude drawing 41/41 (ceiling, no difference). Finding a leaking value and spotting changes after a fix: tie with a plain Claude drawing (3/3, 6/6, pilot). Ten planning scenarios: must-catch points 54/68 vs plain Claude 55/68, traps 0 vs 3, unspoken worries drawn out 2.9 vs 3.9, flow read from the final picture 0.74 vs 0.93; the pre-registered key criteria failed. A two-topic comparison on an earlier build (3fa11c2, draft before review): readers preferred plain Claude 6 of 6 times. The planning skill was changed after these and is being re-measured. Engine blind set S0: 5 of 6 testable holes found (4 of 5 after removing one set-description error), 13 failures on fixed versions, so the criterion failed; S1 is measured on December 11. Live redraw was checked by running the plugin's scripts in a cloud container, not yet in a real Claude Code session on a user's PC. This README describes the planning skill (PR 14) and map design branch as merged; both are not merged yet. Install inside Claude Code: `/plugin marketplace add THISISMYCOSMOS/krnightforce`, then `/plugin install proof@krnightforce`.
+Measured as is, with model users and model graders, no human test yet. Reading the service flow from the map alone: new map 39/41, plain Claude drawing 41/41 (ceiling, no difference). Finding a leaking value and spotting changes after a fix: tie with a plain Claude drawing (3/3, 6/6, pilot). Ten planning scenarios: must-catch points 54/68 vs plain Claude 55/68, traps 0 vs 3, unspoken worries drawn out 2.9 vs 3.9, flow read from the final picture 0.74 vs 0.93; the pre-registered key criteria failed. A two-topic comparison on an earlier build (3fa11c2, draft before review): readers preferred plain Claude 6 of 6 times. After changing the skill (caaed11), six new scenarios: one question per reply against 3.58, unspoken worries 7.0 vs 7.33 (counted as equal), must-catch points 0.61 vs 0.86 (lost), traps 0 vs 0; by the pre-registered rule the fix failed. Engine blind set S0: 5 of 6 testable holes found (4 of 5 after removing one set-description error), 13 failures on fixed versions, so the criterion failed; S1 is measured on December 11. Live redraw was checked by running the plugin's scripts in a cloud container, not yet in a real Claude Code session on a user's PC. This README describes the planning skill (PR 14) and map design branch as merged; both are not merged yet. Install inside Claude Code: `/plugin marketplace add THISISMYCOSMOS/krnightforce`, then `/plugin install proof@krnightforce`.
 
 ## License
 
