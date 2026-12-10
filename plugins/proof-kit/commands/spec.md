@@ -13,7 +13,7 @@ Write a privacy spec for a Compact contract. Load the `proof:proof-spec` skill f
 
 The step numbers are the skill's (`SKILL.md`, "Flow").
 
-1. Plan: restate the app, list the circuits, run the plan check (skill `references/design-tips.md`, Part D: a type per plan sentence, the lifecycle questions, who gains from the hiding). Ask only the four Midnight questions of the skill, one per reply, and check the plan for conflicts (skill step 1).
+1. Plan: restate the app, list the circuits, run the plan check (skill `references/design-tips.md`, Part D, and `references/field-worries.md`: a type per plan sentence, the lifecycle questions, who gains from the hiding). Ask only the four Midnight questions of the skill, one per reply, and check the plan for conflicts (skill step 1).
 2. Data inventory with a proposal per item, then the gate: wait for the user's OK before any circuit design (skill step 2).
 3. Ask the open questions, give the design proposal, and after the user agrees to part 2 write `privacy-spec.json` and `circuit-design.md` next to the contract (skill step 3). Stop and ask about every empty `bound by` and every empty recovery cell in `## Kept by the user`. Then run the design check (skill `references/design-tips.md`, Part B) and show the tested and untested items with their fixes.
 4. Write and compile the skeleton (skill step 4). Write it next to `privacy-spec.json` so the attack and the Stop hook find the spec, and check that the project has `@midnight-ntwrk/compact-runtime` (`npm install @midnight-ntwrk/compact-runtime` if not): without it the Stop hook cannot check the contract.
