@@ -977,7 +977,7 @@ function chip(x,cls){const st=x.result&&x.result.st;return '<button type="button
 function cross(inner,bad){return '<span class="cross'+(bad?' bad':'')+'"><i></i>'+inner+'</span>'}
 function rightSide(ids,W,v,shown,c){
  const out=[];
- for(const id of ids){const x=W.get(id);if(x.result&&x.result.st==="diff"){const key=x.result.id||x.input,ds=v.diffs.filter(d=>d.id===key&&!shown.has(d)&&(!c||!d.circ||!d.circ.length||d.circ.includes(c)));if(!ds.length&&v.diffs.some(d=>d.id===key))continue;ds.forEach(d=>shown.add(d));const d=ds[0]||diffOf(v,x);out.push(cross('<button type="button" class="chip bad" data-id="'+e(id)+'" data-diff="1">'+e(x.label)+' · '+e(d?LEAK[d.row]||"약속과 다르게 노출됨":"약속과 다름")+'</button>',true))}}
+ for(const id of ids){const x=W.get(id);if(x.result&&x.result.st==="diff"){const key=x.result.id||x.input,ds=v.diffs.filter(d=>d.id===key&&!shown.has(d)&&(!c||!d.circ||!d.circ.length||d.circ.includes(c)));if(!ds.length&&v.diffs.some(d=>d.id===key))continue;ds.forEach(d=>shown.add(d));const d=ds[0]||diffOf(v,x);out.push(cross('<button type="button" class="chip bad" data-id="'+e(id)+'" data-diff="'+(d?v.diffs.indexOf(d):-1)+'">'+e(x.label)+' · '+e(d?LEAK[d.row]||"약속과 다르게 노출됨":"약속과 다름")+'</button>',true))}}
  for(const id of ids){const x=W.get(id);if(x.all&&x.all.has("fact"))out.push(cross('<button type="button" class="chip proof" data-id="'+e(id)+'">조건만 증명 · '+e(x.facts.map(f=>sayFact(f,x.label,id)).join(", ")||"조건을 충족함")+'</button>'))}
  for(const id of ids){const x=W.get(id);if(x.all&&x.all.has("public")&&!(x.result&&x.result.st==="diff"))out.push(cross(chip(x,"pub")))}
  return out.join("")||'<span class="nil">체인에 남는 값 없음</span>';
@@ -1000,8 +1000,8 @@ function valueDet(x,v){
  const ask="「"+x.label+"」의 위치를 바꾸고 싶어. 어떤 선택지가 있고, 각각 뭐가 달라지는지 알려 줘.";
  return '<h3>'+e(x.label)+'</h3><dl><dt>위치</dt><dd>'+e(x.all&&x.all.size>1?[...x.all].map(p=>PLACE[p]).join(", "):PLACE[x.place])+(x.share?' · '+e(x.share)+'에게도 공유':'')+'</dd>'+(x.why?'<dt>'+(x.assumed?'추천 이유':'이유')+'</dt><dd>'+e(x.why)+'</dd>':'')+(x.assumed?'<dt>정한 방식</dt><dd>추천안 적용</dd>':'')+(x.clash?'<dt>충돌</dt><dd>충돌 해결 중</dd>':'')+(x.place==="code"?'<dt>명세</dt><dd>코드에만 있는 값입니다.</dd>':'')+(x.place==="fact"?'<dt>조건</dt><dd><code>'+e(x.facts.join(", "))+'</code></dd>':'')+(!v.pending&&x.result&&x.result.st!=="none"?'<dt>실행 결과</dt><dd>'+e(stampText(x.result.text))+'</dd>':'')+'<dt>코드 이름</dt><dd><code>'+e(x.input)+'</code></dd>'+(x.place!=="code"?'<dt>위치 변경 요청</dt><dd><button class="copy" data-copy="'+e(ask)+'">'+e(ask)+' (복사)</button></dd>':'')+'</dl>';
 }
-function diffDet(x,v){
- const d=diffOf(v,x)||{};const pl=plain(d,x.label);const fix="체인 기록에서 「"+x.label+"」 값이 드러났어. 약속대로 숨기도록 고쳐 줘.";
+function diffDet(x,v,i){
+ const d=(i>=0&&v.diffs[i])||diffOf(v,x)||{};const pl=plain(d,x.label);const fix="체인 기록에서 「"+x.label+"」 값이 드러났어. 약속대로 숨기도록 고쳐 줘.";
  const m=/recovered the hidden value (.+?) after (\\d+) candidates/.exec(d.evidence||"");
  return '<h3>'+e(x.label)+' · 약속과 다름</h3><dl><dt>실제 결과</dt><dd>'+e(pl?pl.real:LEAK[d.row]||"약속과 다르게 노출됨")+(m?' · 후보 '+e(m[2])+'개를 대입해 원래 값 '+e(m[1])+jo(m[1],'을','를')+' 찾음':'')+'</dd>'+(x.why?'<dt>약속</dt><dd>'+e(x.why)+'</dd>':'')+(pl?'<dt>다음 행동</dt><dd>'+e(pl.next)+'</dd>':'')+'<dt>수정 요청</dt><dd><button class="copy" data-copy="'+e(fix)+'">'+e(fix)+' (복사)</button></dd><dt></dt><dd>'+more(d)+'</dd></dl>';
 }
@@ -1095,14 +1095,14 @@ function draw(){
  R.querySelectorAll(".it>button").forEach(x=>x.onclick=()=>{const it=x.parentElement,o=!it.hasAttribute("open");it.toggleAttribute("open",o);x.setAttribute("aria-expanded",o)});
  b.querySelectorAll(".seg button").forEach(x=>x.onclick=()=>{const k=+x.dataset.v;if(k===cur)return;b.classList.add("out");setTimeout(()=>{cur=k;draw();b.classList.remove("out")},150)});
  // A difference from the promise opens where it crosses the line; every other value opens on click.
- b.querySelectorAll('.chip[data-diff]').forEach(x=>openDet(x.closest(".step"),diffDet(W.get(x.dataset.id),v),true));
+ b.querySelectorAll('.chip[data-diff]').forEach(x=>openDet(x.closest(".step"),diffDet(W.get(x.dataset.id),v,+x.dataset.diff),true));
  b.querySelectorAll(".chip").forEach(x=>{
   const same=()=>b.querySelectorAll('.chip[data-id="'+CSS.escape(x.dataset.id)+'"]');
   x.onmouseenter=()=>same().forEach(y=>y.classList.add("hl"));x.onmouseleave=()=>same().forEach(y=>y.classList.remove("hl"));
   x.onclick=()=>{const s=x.closest(".step"),d=s.querySelector(".det"),w=W.get(x.dataset.id),key=x.dataset.id+(x.dataset.diff?"!":"");
    if(!d.hidden&&d.dataset.key===key){d.hidden=true;x.classList.remove("on");return}
    s.querySelectorAll(".chip.on").forEach(y=>y.classList.remove("on"));x.classList.add("on");
-   openDet(s,x.dataset.diff?diffDet(w,v):valueDet(w,v),!!x.dataset.diff);d.dataset.key=key};
+   openDet(s,x.dataset.diff?diffDet(w,v,+x.dataset.diff):valueDet(w,v),!!x.dataset.diff);d.dataset.key=key};
  });
  b.querySelectorAll(".who").forEach(w=>w.onclick=()=>{if(matchMedia("(max-width:760px)").matches)w.closest(".step").classList.toggle("show")});
 }
