@@ -206,6 +206,7 @@ export function view(spec, report, title, source = null) {
 		s: f.seen,
 		u: f.uses,
 		off: f.off,
+		c: f.circuit,
 	}));
 	return v;
 }
@@ -247,6 +248,8 @@ function runView(spec, report, title) {
 	});
 	const detail = (it) => ({
 		id: it.input,
+		// The circuits that produced it, so the board draws it under the step that failed.
+		circ: String(it.circuit ?? "").split(", ").filter(Boolean),
 		row: it.row ?? null,
 		name: labelOf(spec, it.input ?? ""),
 		// A clue can name several circuits ("transfer, enter"): each in the user's words.
@@ -495,6 +498,7 @@ export function planExtras(spec, report = null) {
 				}
 		return {
 			off: !st.circuit,
+			circuit: st.circuit ?? null,
 			name: stepName(String(st.does ?? "")),
 			actor: st.actor ?? "",
 			does: st.does ?? "",
@@ -971,24 +975,24 @@ function vals(v){const W=new Map();for(const p of v.places)for(const x of p.valu
 function diffOf(v,x){return v.diffs.find(d=>d.id===(x.result&&x.result.id||x.input))||null}
 function chip(x,cls){const st=x.result&&x.result.st;return '<button type="button" class="chip'+(cls?' '+cls:'')+(st==="diff"?' bad':'')+(st==="untested"?' untested':'')+'" data-id="'+e(x.input)+'" data-place="'+e(x.place)+'" data-stamp="'+e(x.result&&x.result.text)+'">'+e(x.label)+'</button>'}
 function cross(inner,bad){return '<span class="cross'+(bad?' bad':'')+'"><i></i>'+inner+'</span>'}
-function rightSide(ids,W,v,shown){
+function rightSide(ids,W,v,shown,c){
  const out=[];
- for(const id of ids){const x=W.get(id);if(x.result&&x.result.st==="diff"&&!shown.has(id)){shown.add(id);const d=diffOf(v,x);out.push(cross('<button type="button" class="chip bad" data-id="'+e(id)+'" data-diff="1">'+e(x.label)+' · '+e(d?LEAK[d.row]||"약속과 다르게 노출됨":"약속과 다름")+'</button>',true))}}
+ for(const id of ids){const x=W.get(id);if(x.result&&x.result.st==="diff"){const key=x.result.id||x.input,ds=v.diffs.filter(d=>d.id===key&&!shown.has(d)&&(!c||!d.circ||!d.circ.length||d.circ.includes(c)));if(!ds.length&&v.diffs.some(d=>d.id===key))continue;ds.forEach(d=>shown.add(d));const d=ds[0]||diffOf(v,x);out.push(cross('<button type="button" class="chip bad" data-id="'+e(id)+'" data-diff="1">'+e(x.label)+' · '+e(d?LEAK[d.row]||"약속과 다르게 노출됨":"약속과 다름")+'</button>',true))}}
  for(const id of ids){const x=W.get(id);if(x.all&&x.all.has("fact"))out.push(cross('<button type="button" class="chip proof" data-id="'+e(id)+'">조건만 증명 · '+e(x.facts.map(f=>sayFact(f,x.label,id)).join(", ")||"조건을 충족함")+'</button>'))}
  for(const id of ids){const x=W.get(id);if(x.all&&x.all.has("public")&&!(x.result&&x.result.st==="diff"))out.push(cross(chip(x,"pub")))}
  return out.join("")||'<span class="nil">체인에 남는 값 없음</span>';
 }
 function stepRow(f,i,W,v,used,shown){
- const ids=f.u.filter(id=>W.has(id));ids.forEach(id=>used.add(id));
+ const ids=f.u.filter(id=>W.has(id));if(!f.off)ids.forEach(id=>used.add(id));
  const L=ids.filter(id=>["device","fact"].includes(W.get(id).place)).map(id=>chip(W.get(id))).join("");
  const M=ids.filter(id=>["none","code"].includes(W.get(id).place)).map(id=>chip(W.get(id),W.get(id).place==="code"?"code":"und")).join("");
- const R=f.off?"":rightSide(ids,W,v,shown);
+ const R=f.off?"":rightSide(ids,W,v,shown,f.c);
  return '<li class="step'+(f.off?' off':'')+'" data-step="'+i+'" data-name="'+e(f.n)+'"><div class="who" tabindex="0"><i class="no">'+String(i+1).padStart(2,"0")+'</i><div><b'+(f.s?' class="has"':'')+'>'+e(f.n)+'</b><span>'+e(f.a||"수행자 미지정")+'</span>'+(f.s?'<em class="tip">'+e(f.s)+'</em>':'')+'</div></div><div class="zone"><div class="h">'+(f.off?'<span class="offnote">체인 밖에서 진행</span>':L)+'</div><div class="line"></div><div class="p">'+R+'</div>'+(M?'<div class="mid">'+M+'</div>':'')+'</div><div class="det" hidden></div></li>';
 }
 function board(v){
  const W=vals(v),used=new Set(),shown=new Set();
  let h=(v.flow||[]).map((f,i)=>stepRow(f,i,W,v,used,shown)).join("");
- const rest=[...W.keys()].filter(id=>!used.has(id));
+ const rest=[...W.keys()].filter(id=>!used.has(id)||v.diffs.some(d=>d.id===((W.get(id).result&&W.get(id).result.id)||id)&&!shown.has(d)));
  if(rest.length)h+=stepRow({n:(v.flow||[]).length?"단계 미지정":"값",a:rest.length+"개",u:rest},-1,W,v,used,shown).replace('<i class="no">00</i>','<i class="no"></i>').replace('class="step"','class="step loose"');
  return {W,h};
 }
