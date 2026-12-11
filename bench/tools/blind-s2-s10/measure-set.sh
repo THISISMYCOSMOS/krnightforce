@@ -119,6 +119,6 @@ if [ -n "${SEAL_COPY:-}" ]; then mkdir -p "$SEAL_COPY" && cp "$OUT/RUNS.sha256" 
 # 7. answer key
 tar -xzf "$W/$S-blind.tar.gz" -C "$W/x" --wildcards '*/HOLES.md'
 ( cd "$W/x" && grep -E " \*$S-blind/.*/HOLES\.md$" "$HASHES" | cut -d' ' -f1,2 | sed 's/ \*/  /' | sha256sum -c --quiet ) \
-  && log "HOLES.md opened, hashes OK" || log "NOTE: HOLES.md hash mismatch"
+  && log "HOLES.md opened, hashes OK" || { rm -f "$W/x"/*/*/HOLES.md; die "HOLES.md hash mismatch (answer key removed; do not analyze this set)"; }
 rm -f "$W/$S-blind.tar.gz"
 log "set $S run done"
