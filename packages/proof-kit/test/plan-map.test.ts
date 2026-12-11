@@ -15,7 +15,7 @@
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,7 +49,7 @@ type View = {
 	noSpec: string | null;
 	checks: { name: string; meaning: string }[];
 	pending?: boolean;
-	counts: { untestable: number } | null;
+	counts: { untestable: number; unshown?: number } | null;
 };
 // biome-ignore lint/suspicious/noExplicitAny: test specs are loose JSON
 type Spec = Record<string, any>;
@@ -415,8 +415,19 @@ describe("plan map", () => {
 		expect(nonce.why).toBe("난수는 기기에만 두는 것이 기본");
 		expect(seat.assumed).toBe(false);
 		expect(planMap.render(s, [pending])).toContain("추천안 적용");
-		// After the run: the code takes a value the plan never named, and dropped one it did.
+		// After the run: the code takes a value the plan never named, and dropped one it did
+		// (the compiled contract no longer declares witness:nonce).
+		const build = mkdtempSync(join(tmpdir(), "plan-map-gone-"));
+		mkdirSync(join(build, "compiler"));
+		writeFileSync(
+			join(build, "compiler", "contract-info.json"),
+			JSON.stringify({
+				witnesses: [{ name: "seat" }, { name: "extra" }],
+				circuits: [{ name: "enter", arguments: [] }],
+			}),
+		);
 		const report = {
+			contract: build,
 			units: [
 				{
 					circuit: "enter",
@@ -435,6 +446,77 @@ describe("plan map", () => {
 			"체인에 기록이 남지 않음",
 		]);
 		expect(v.unlisted.map((x) => x.input)).toEqual(["witness:extra"]);
+	});
+
+	it("never says a hidden value the contract declares but no circuit read is gone from the code", () => {
+		// Codex review C2: the engine attacks what one base run reads, so a witness read only in
+		// another branch is missing from the report. It is untested, not removed from the code.
+		const build = mkdtempSync(join(tmpdir(), "plan-map-unread-"));
+		mkdirSync(join(build, "compiler"));
+		writeFileSync(
+			join(build, "compiler", "contract-info.json"),
+			JSON.stringify({
+				witnesses: [{ name: "flag" }, { name: "pin" }],
+				circuits: [{ name: "run", arguments: [] }],
+			}),
+		);
+		const s = { hidden: [{ input: "witness:pin" }] };
+		const units = [
+			{
+				circuit: "run",
+				status: "tested",
+				inputs: [{ input: "witness:flag", status: "tested", findings: [] }],
+			},
+		];
+		const report = { contract: build, units, summary: { failures: 0, untestable: 0, runs: 3 } };
+		const r = planMap.resultFor(report, "witness:pin") as { st: string; text: string };
+		expect(r).toEqual({ st: "untested", text: "테스트 안 함 (이번 실행에서 안 읽힘)" });
+		// A report whose build cannot be read says the same: unknown is not "gone".
+		expect(planMap.resultFor({ units }, "witness:pin")).toEqual(r);
+		const v = planMap.view(s, report, "A");
+		expect(v.counts?.untestable).toBe(1);
+		expect(v.untested.map((x) => x.name)).toContain("pin");
+	});
+
+	it("does not show a one-to-one value that is not a hash output as hidden", () => {
+		// Codex review C6: disclose(secret() * 2) is a TAG with derived "direct"; it can be
+		// worked back, so the map must not draw it as only a masked value.
+		const tag = (derived: string) => ({
+			units: [
+				{
+					circuit: "register",
+					status: "tested",
+					inputs: [
+						{
+							input: "witness:secret",
+							status: "tested",
+							findings: [
+								{
+									kind: "TAG",
+									where: "value",
+									attack: "A1",
+									onChain: true,
+									failure: false,
+									derived,
+									disclosure: null,
+									detail: "one-to-one function of a high-entropy value",
+									evidence: {},
+								},
+							],
+						},
+					],
+				},
+			],
+			summary: { failures: 0, untestable: 0, runs: 15 },
+		});
+		expect(planMap.resultFor(tag("direct"), "witness:secret")).toEqual({
+			st: "untested",
+			text: "가려졌는지 미확인 (해시 없이 기록됨)",
+		});
+		expect((planMap.resultFor(tag("hash"), "witness:secret") as { st: string }).st).toBe("ok");
+		const v = planMap.view({ hidden: [{ input: "witness:secret" }] }, tag("direct"), "A");
+		expect(v.counts?.unshown).toBe(1);
+		expect(planMap.render(null, [v])).toContain("가려졌는지 미확인");
 	});
 
 	it("reloads an open page only with --live, and only when what it shows changed", async () => {
@@ -467,7 +549,11 @@ describe("plan map", () => {
 		};
 		const v = planMap.view(spec, report, "A");
 		expect(v.quiet).toEqual(["close"]);
-		expect(v.untested).toHaveLength(0);
+		// The step is not untested; only the spec's hidden values, which no circuit read in this
+		// run, are (Codex review C2).
+		expect(v.untested.map((x) => x.name)).toEqual(
+			spec.hidden.map((h: { input: string }) => spec.story.labels[h.input]),
+		);
 	});
 
 	it("keeps allowed disclosures and a missing spec on the page, not only failures", () => {

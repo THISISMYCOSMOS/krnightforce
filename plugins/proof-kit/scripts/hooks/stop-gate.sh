@@ -36,7 +36,12 @@ set -euo pipefail
 #
 # When a contract has a spec beside it, its plan map (privacy-map.html in the same folder)
 # is redrawn with the report of this run, so the map made during planning fills in with
-# results as soon as the code exists and again after every change.
+# results as soon as the code exists and again after every change. A folder has one map, so
+# when several contracts beside one spec are checked, the map shows the one that most needs
+# attention (a failure, then one that was not tested, then untestable inputs, then no failure
+# but notices to check, then clean), never a clean one over a failure. A contract that does not compile, or that the engine
+# cannot run, leaves no result: its map is redrawn from the spec alone (every value 실행 전),
+# so an old result never reads as the current one.
 
 # shellcheck source=SCRIPTDIR/_common.sh
 source "$(dirname "$0")/_common.sh"
@@ -171,13 +176,48 @@ if [ -z "$ENGINE" ]; then
 	skip_notice "the project has no @midnight-ntwrk/compact-runtime, which the engine needs to run a contract. Run npm install @midnight-ntwrk/compact-runtime in the project, and the check runs at the next stop."
 fi
 
-mkdir -p "$STATE/build"
+mkdir -p "$STATE/build" "$STATE/reports"
 touch "$STATE/checked"
+# Each contract keeps its latest result: reports/<key>.rank (5 failure, 4 not tested,
+# 3 untestable inputs, 2 no failure but notices to check, 1 clean) and reports/<key>.json
+# (none when it was not tested). The folders to redraw are listed in maps.dirs; the maps are
+# drawn after the loop, one per folder. The list is cleared only once they are drawn, so a run
+# cut short still has the next stop draw the folders it had already checked.
+# One name per contract path and never the same for two (a/b and a_b differ): each "_" "/"
+# and space becomes "_" and a letter, so the build and the kept result are its own.
+contract_key() {
+	printf '%s' "${1%.compact}" | sed 's/_/_u/g; s#/#_s#g; s/ /_w/g'
+}
+map_entry() {
+	local f="$1" rank="$2" key
+	key=$(contract_key "$f")
+	printf '%s\n' "$rank" >"$STATE/reports/$key.rank"
+	if [ "$rank" = 4 ]; then
+		rm -f "$STATE/reports/$key.json"
+	else
+		cp "$STATE/report.json" "$STATE/reports/$key.json"
+	fi
+	if [ -f "$(dirname "$f")/privacy-spec.json" ]; then
+		printf '%s\n' "$(dirname "$f")" >>"$STATE/maps.dirs"
+	fi
+}
 
 PROBLEMS=""
 NOTICES=""
 MAPS=""
 CONTRACTS=$(changed_contracts)
+# What each finished spec or contract adds to the messages is kept in pending/ until the
+# messages are shown: it is recorded as checked as soon as it finishes, so after a run cut
+# short (hook timeout) the next stop shows it from here instead of passing it in silence.
+PEND="$STATE/pending"
+mkdir -p "$PEND"
+keep_pending() {
+	if [ -n "$2" ]; then
+		printf '%s' "$2" >"$1"
+	else
+		rm -f "$1"
+	fi
+}
 
 # A changed spec: list the allowed lines it adds against the committed version, and
 # check the contracts beside it again (their key below includes the spec).
@@ -192,8 +232,10 @@ while IFS= read -r s; do
 	done
 	key="spec $(sha "$s") $s"
 	grep -qxF "$key" "$STATE/checked" && continue
+	n0=${#NOTICES}
 	if [ ! -f "$s" ]; then
 		NOTICES+="- $s was deleted: the contracts beside it are now judged without a spec."$'\n'
+		keep_pending "$PEND/$(contract_key "$s").spec" "${NOTICES:n0}"
 		printf '%s\n' "$key" >>"$STATE/checked"
 		continue
 	fi
@@ -212,6 +254,7 @@ process.stdin.on("data", (d) => (old += d)).on("end", () => {
 	if [ -n "$added" ]; then
 		NOTICES+="- $s changed and allows more (new mayReveal lines; a spec line can hide a failure, so check each has the user's reason):"$'\n'"$added"$'\n'
 	fi
+	keep_pending "$PEND/$(contract_key "$s").spec" "${NOTICES:n0}"
 	printf '%s\n' "$key" >>"$STATE/checked"
 done <<<"$SPECS"
 CONTRACTS=$(printf '%s\n' "$CONTRACTS" | grep . | sort -u || true)
@@ -227,11 +270,17 @@ while IFS= read -r f; do
 	fi
 	# Recorded only once the check has finished, so a run cut short (hook timeout) is
 	# checked again at the next stop instead of passing from then on.
-	out="$STATE/build/$(printf '%s' "${f%.compact}" | tr '/ ' '__')"
+	ckey=$(contract_key "$f")
+	p0=${#PROBLEMS}
+	n0=${#NOTICES}
+	out="$STATE/build/$ckey"
 	rm -rf "$out"
 	if ! compile "$f" "$out" >/dev/null 2>"$STATE/compile.err"; then
 		PROBLEMS+="- $f: does not compile, so it was not tested ($(head -n 1 "$STATE/compile.err"))"$'\n'
 		PROBLEMS+="  Next: fix the compile error, then let the check run again (or run /proof:attack)."$'\n'
+		map_entry "$f" 4
+		keep_pending "$PEND/$ckey.problems" "${PROBLEMS:p0}"
+		keep_pending "$PEND/$ckey.notices" "${NOTICES:n0}"
 		printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
 		continue
 	fi
@@ -244,15 +293,16 @@ while IFS= read -r f; do
 		guide=$(node "$PK_PLUGIN_ROOT/scripts/next-steps.mjs" "$STATE/report.json" --hook || true)
 		# The plan map beside the spec follows the run: the page that showed the plan while
 		# it was made now shows this result next to each promise (an open page reloads itself).
-		spec_file="$(dirname "$f")/privacy-spec.json"
-		if [ -f "$spec_file" ]; then
-			map_file="$(dirname "$f")/privacy-map.html"
-			if node "$PK_PLUGIN_ROOT/scripts/plan-map.mjs" --spec "$spec_file" "$STATE/report.json" \
-				--live --out "$map_file" >/dev/null 2>&1; then
-				MAPS+="- ${map_file#./}"$'\n'
-			fi
-		fi
+		# Each contract keeps its own report; the map is drawn after the loop.
+		# No failure is not clean while the hook still asks to check something (an input no
+		# circuit read, a value not tried): that contract outranks a clean one beside it.
+		case "$code" in
+		1) map_entry "$f" 5 ;;
+		3) map_entry "$f" 3 ;;
+		*) if [ -n "$guide" ]; then map_entry "$f" 2; else map_entry "$f" 1; fi ;;
+		esac
 		;;
+	*) map_entry "$f" 4 ;;
 	esac
 	case "$code" in
 	0)
@@ -271,10 +321,66 @@ process.stdout.write(`${s.failures} failure(s), ${s.untestable} untestable input
 		PROBLEMS+="  Next: read the engine error; if @midnight-ntwrk/compact-runtime is missing, run npm install @midnight-ntwrk/compact-runtime in the project."$'\n'
 		;;
 	esac
+	keep_pending "$PEND/$ckey.problems" "${PROBLEMS:p0}"
+	keep_pending "$PEND/$ckey.notices" "${NOTICES:n0}"
 	printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
 done <<<"$CONTRACTS"
 mv "$STATE/run-start" "$STATE/last-run"
 
+# One map per folder: of the contracts beside the spec, the latest result of the one that most
+# needs attention (highest rank, first on a tie), so a clean contract never covers a failure.
+if [ -s "$STATE/maps.dirs" ]; then
+	while IFS= read -r dir; do
+		best=0
+		pick=""
+		names=""
+		for c in "$dir"/*.compact; do
+			[ -f "$c" ] || continue
+			c=${c#./}
+			key=$(contract_key "$c")
+			[ -f "$STATE/reports/$key.rank" ] || continue
+			rank=$(head -n 1 "$STATE/reports/$key.rank")
+			names+="${names:+, }$c"
+			if [ "$rank" -gt "$best" ]; then
+				best=$rank
+				pick=$c
+			fi
+		done
+		[ -n "$pick" ] || continue
+		spec_file="$dir/privacy-spec.json"
+		map_file="$dir/privacy-map.html"
+		rep="$STATE/reports/$(contract_key "$pick").json"
+		drawn=""
+		if [ ! -f "$rep" ]; then
+			if node "$PK_PLUGIN_ROOT/scripts/plan-map.mjs" --spec "$spec_file" --live \
+				--out "$map_file" >/dev/null 2>&1; then
+				drawn="drawn from the spec alone, every value 실행 전: $pick was not tested"
+			fi
+		elif node "$PK_PLUGIN_ROOT/scripts/plan-map.mjs" --spec "$spec_file" "$rep" --live \
+			--out "$map_file" >/dev/null 2>&1; then
+			drawn="results of $pick"
+		fi
+		if [ -n "$drawn" ]; then
+			case "$names" in
+			*", "*) drawn+="; one map per folder, showing the contract that most needs attention among $names" ;;
+			esac
+			MAPS+="- ${map_file#./} ($drawn)"$'\n'
+		fi
+	done < <(awk '!seen[$0]++' "$STATE/maps.dirs")
+	rm -f "$STATE/maps.dirs"
+fi
+
+# The messages: this run's and those a run cut short left unshown (a spec or contract checked
+# again in this run has replaced its own).
+PROBLEMS=""
+NOTICES=""
+for m in "$PEND"/*.spec "$PEND"/*.notices "$PEND"/*.problems; do
+	[ -f "$m" ] || continue
+	case "$m" in
+	*.problems) PROBLEMS+="$(cat "$m")"$'\n' ;;
+	*) NOTICES+="$(cat "$m")"$'\n' ;;
+	esac
+done
 [ -z "$MAPS" ] || MAPS="The plan map was redrawn with these results (an open page reloads by itself):"$'\n'"$MAPS"
 if [ -n "$PROBLEMS" ]; then
 	[ -z "$NOTICES" ] || PROBLEMS+="Also:"$'\n'"$NOTICES"
@@ -287,4 +393,5 @@ elif [ -n "$NOTICES" ]; then
 		"proof-kit: changed contracts have no failure. Read these before relying on that:
 ${NOTICES}${MAPS}"
 fi
+rm -f "$PEND"/*
 exit 0

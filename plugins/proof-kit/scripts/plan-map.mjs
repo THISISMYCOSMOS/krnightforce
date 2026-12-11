@@ -46,7 +46,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { GUIDE, classify, fill } from "./next-steps.mjs";
+import { GUIDE, classify, declaredInputs, fill } from "./next-steps.mjs";
 
 const PLACES = [
 	{ id: "device", label: "내 기기에만" },
@@ -118,11 +118,15 @@ export function resultFor(report, input, places = new Set()) {
 		const down = (report.units ?? [])
 			.filter((u) => u.status === "untestable")
 			.map((u) => u.circuit);
-		return down.length > 0
-			? { st: "untested", text: "테스트 안 함 (단계 실행 실패)" }
-			: // The spec names it, but no circuit of the compiled contract takes it: the plan and
-				// the code no longer talk about the same value.
-				{ st: "gone", text: "코드에 없음" };
+		if (down.length > 0) return { st: "untested", text: "테스트 안 함 (단계 실행 실패)" };
+		// The spec names it, but the compiled contract does not declare it: the plan and the
+		// code no longer talk about the same value.
+		const declared = declaredInputs(report);
+		if (declared && !declared.has(input.replace(/\..*$/, "")))
+			return { st: "gone", text: "코드에 없음" };
+		// Declared (or the build cannot be read) but read by no circuit in this run: the engine
+		// attacks what one base run reads, so a value read only in another branch was not tested.
+		return { st: "untested", text: "테스트 안 함 (이번 실행에서 안 읽힘)" };
 	}
 	const findings = entries.flatMap((e) => e.i.findings ?? []);
 	// The detail item is keyed by the input the engine reported (a leaf such as
@@ -133,6 +137,10 @@ export function resultFor(report, input, places = new Set()) {
 	if (findings.some((f) => f.evidence?.entropyAssumed))
 		return { st: "untested", text: "테스트 안 함 (복원 시도 없음)" };
 	const onChain = findings.filter((f) => f.onChain);
+	// One-to-one on chain but not a hash output the engine saw: recovery was not tried, and
+	// plain arithmetic (x * 2) can be worked back, so it is not shown hidden.
+	if (onChain.some((f) => f.kind === "TAG" && f.derived === "direct"))
+		return { st: "untested", text: "가려졌는지 미확인 (해시 없이 기록됨)" };
 	if (onChain.some((f) => f.disclosure === "spec")) return { st: "ok", text: "명세대로 공개" };
 	if (onChain.some((f) => f.disclosure === "declared"))
 		return { st: "ok", text: "코드에서 직접 공개" };
@@ -316,8 +324,12 @@ function runView(spec, report, title) {
 		counts: {
 			failures: report.summary?.failures ?? 0,
 			tested: report.summary?.tested ?? 0,
-			untestable: (report.summary?.untestable ?? 0) + (report.summary?.untestableCircuits ?? 0),
+			untestable:
+				(report.summary?.untestable ?? 0) +
+				(report.summary?.untestableCircuits ?? 0) +
+				items.filter((it) => it.row === "untestable-unread").length,
 			assumed: report.summary?.assumed ?? 0,
+			unshown: items.filter((it) => it.row === "note-tag-direct").length,
 			unchecked: report.summary?.unchecked ?? 0,
 			runs: report.summary?.runs ?? 0,
 		},
@@ -1093,7 +1105,7 @@ function draw(){
   if(v.clues.length) r+='<p class="head">동작을 연결할 수 있는 단서 '+v.clues.length+'건</p><p class="sub">참고 항목입니다. 명세에서 서로 연결되면 안 된다고 정한 동작에 같은 값을 쓰면 같은 기록이 남습니다. 실제로 두 동작을 연결할 수 있는지는 테스트하지 않았습니다.</p>'+v.clues.map(item).join("");
   if(v.checks.length) r+='<p class="head">명세가 허용한 공개 '+v.checks.length+'건</p><p class="sub">명세에서 허용한 내용과 실제로 체인에 남은 기록을 비교해 보세요.</p>'+v.checks.map(item).join("");
   r+='</section><section><div class="sh"><h2>테스트하지 않은 항목</h2></div>';
-  r+='<p>테스트 안 함 '+c.untestable+'건 · 복원 시도 없음 '+c.assumed+'건 · 엔진에서 확인하지 않은 명세 항목 '+c.unchecked+'건</p><p class="sub">결과는 실행 '+c.runs+'회의 테스트 범위에만 해당합니다. 테스트 대상은 A1 노출, A2 복원, A5 경로, T2 나눠 읽기, T4 다른 사람의 경로입니다.</p>';
+  r+='<p>테스트 안 함 '+c.untestable+'건 · 복원 시도 없음 '+c.assumed+'건'+(c.unshown?' · 가려졌는지 미확인 '+c.unshown+'건':'')+' · 엔진에서 확인하지 않은 명세 항목 '+c.unchecked+'건</p><p class="sub">결과는 실행 '+c.runs+'회의 테스트 범위에만 해당합니다. 테스트 대상은 A1 노출, A2 복원, A5 경로, T2 나눠 읽기, T4 다른 사람의 경로입니다.</p>';
   if(ck.typed||ck.asked) r+='<p class="sub">기획 점검 항목(문장 유형 '+ck.typed+'개, 수명 주기)은 실행 테스트 범위 밖입니다.'+[ck.open?'미결정 '+ck.open+'건':'',ck.unhandled?'미처리 '+ck.unhandled+'건':''].filter(Boolean).map((t,i)=>(i?' · ':' ')+t).join('')+'</p>';
   r+=v.untested.map(item).join("");
   r+='</section>';

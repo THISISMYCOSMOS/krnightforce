@@ -28,7 +28,8 @@
  * Exit 0, or 4 when some item matched no row (the guide needs a new row).
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /**
@@ -188,6 +189,15 @@ export const GUIDE = {
 			next: "Compact 컴파일러 0.36.0과 호환되는 @midnight-ntwrk/compact-runtime을 사용해 다시 컴파일한 뒤 실행하세요.",
 		},
 	},
+	"untestable-unread": {
+		meaning:
+			"privacy-spec.json hides {input}, but no circuit read it in this run, so it was not attacked. The engine attacks what one base run of each circuit reads; a value read only in a branch that run does not take is not tested. This is not a pass.",
+		next: "Find where the code reads {input}. If only some branch reads it, check that branch by hand with the design check (proof:proof-spec, design-tips Part B) and list it as untested. If the code no longer uses it, update privacy-spec.json.",
+		ko: {
+			meaning: "명세는 {input} 값을 숨기도록 정했지만, 이번 실행에서 이 값을 읽은 회로가 없어 테스트하지 않았습니다. 엔진은 회로마다 기준 실행 한 번에서 읽은 값만 공격하므로, 그 실행이 지나가지 않은 분기에서만 읽는 값은 테스트 범위 밖입니다.",
+			next: "코드에서 {input} 값을 읽는 곳을 찾아보세요. 특정 분기에서만 읽는다면 설계 점검 문서(design-tips Part B)를 따라 그 분기를 직접 확인하고 테스트하지 않은 값으로 표시하세요. 코드에서 더 이상 쓰지 않는 값이면 privacy-spec.json을 고치세요.",
+		},
+	},
 	"note-assumed-entropy": {
 		meaning:
 			"{input} of {circuit} goes on chain as a hash or tag, and the engine assumed from its name and type that it cannot be guessed. Recovery was not tried.",
@@ -195,6 +205,15 @@ export const GUIDE = {
 		ko: {
 			meaning: "{circuit} 단계에서 {input} 값은 해시나 태그로 체인에 남습니다. 엔진은 이름과 타입만 보고 추측할 수 없는 값으로 가정해 복원을 시도하지 않았습니다.",
 			next: "날짜, 번호, 작은 개수처럼 완전히 무작위인 값이 아니라면 privacy-spec.json에 range를 기록한 뒤 다시 실행하세요.",
+		},
+	},
+	"note-tag-direct": {
+		meaning:
+			"{input} of {circuit} goes on chain as a value that changes one-to-one with it, but not as the output of a hash or commitment the engine saw. The engine took {input} to be high-entropy and did not try to recover it, so whether it is hidden was not shown: a value made with plain arithmetic (x * 2, x + 1) can be worked back by anyone who reads the contract.",
+		next: 'If {input} must stay hidden, put it through a hash or commitment ("Hide a value: salted commitment"). If the step uses a one-way function the engine does not count as a hash (a public key made from a secret key), check it by hand and list it as untested.',
+		ko: {
+			meaning: "{circuit} 단계에서 {input} 값은 일대일로 바뀌는 값으로 체인에 남지만, 엔진이 확인한 해시나 커밋의 출력은 아닙니다. 엔진은 이 값을 추측할 수 없는 값으로 보고 복원을 시도하지 않았습니다. 단순 연산(x * 2, x + 1)으로 만든 값이면 계약 코드를 읽은 누구나 원래 값을 계산할 수 있어, 가려졌는지는 확인하지 못했습니다.",
+			next: "값을 숨겨야 하면 “Hide a value: salted commitment” 패턴으로 해시나 커밋을 거쳐 기록하세요. 비밀 키로 만든 공개 키처럼 엔진이 해시로 세지 않는 일방향 함수라면 직접 확인하고 테스트하지 않은 값으로 표시하세요.",
 		},
 	},
 	"note-tag": {
@@ -358,9 +377,28 @@ export function classify(report, { spec } = {}) {
 					});
 				else if (row !== undefined)
 					add(row, u.circuit, i.input, { kind: f.kind, where: f.where, detail: f.detail });
+				// A tag that is not a hash output the engine saw: one-to-one, recovery not tried,
+				// and plain arithmetic can be worked back. Not a failure, but not shown hidden.
+				if (f.onChain && !f.failure && f.kind === "TAG" && f.derived === "direct")
+					add("note-tag-direct", u.circuit, i.input, {
+						kind: f.kind,
+						where: f.where,
+						detail: f.detail,
+					});
 				if (f.evidence?.setupWrote) add("note-setup-wrote", u.circuit, i.input, { kind: f.kind });
 			}
 		}
+	}
+	// Hidden inputs of the spec that no circuit read in this run were never attacked: the engine
+	// attacks what one base run reads, so a value read only in another branch is left out.
+	// An input the compiled contract does not declare at all is the plan and code drifting
+	// apart (the map says 코드에 없음), not an untested value.
+	const declared = declaredInputs(report);
+	for (const h of specData?.hidden ?? []) {
+		if (!h?.input) continue;
+		if (!unread(report, h.input)) continue;
+		if (declared && !declared.has(h.input.replace(/\..*$/, ""))) continue;
+		add("untestable-unread", null, h.input);
 	}
 	// Linking clues: an input that goes on chain as a tag, gathered over its circuits.
 	const tags = new Map();
@@ -395,6 +433,31 @@ export function classify(report, { spec } = {}) {
 function readSpec(path) {
 	try {
 		return path ? JSON.parse(readFileSync(path, "utf8")) : null;
+	} catch {
+		return null;
+	}
+}
+
+/** Whether no unit of the report has the input (or a leaf of it). */
+export function unread(report, input) {
+	return !(report.units ?? []).some((u) =>
+		(u.inputs ?? []).some((i) => i.input === input || i.input.startsWith(`${input}.`)),
+	);
+}
+
+/**
+ * The inputs the compiled contract declares (`witness:<name>`, `arg:<name>`), read from the
+ * build the report names. Null when it cannot be read (a report moved from another machine).
+ */
+export function declaredInputs(report) {
+	try {
+		const file = join(report.contract ?? "", "compiler", "contract-info.json");
+		if (!report.contract || !existsSync(file)) return null;
+		const info = JSON.parse(readFileSync(file, "utf8"));
+		return new Set([
+			...(info.witnesses ?? []).map((w) => `witness:${w.name}`),
+			...(info.circuits ?? []).flatMap((c) => (c.arguments ?? []).map((a) => `arg:${a.name}`)),
+		]);
 	} catch {
 		return null;
 	}
@@ -444,7 +507,8 @@ export function describe(item) {
 /**
  * Items sorted: no spec first, then failures, untestable, allowed disclosures and notes.
  * `hook` keeps what the Stop hook shows: no spec, failures, linking clues on actions the spec
- * calls unlinkable, untestable and allowed disclosures (the spec's words next to what the engine saw).
+ * calls unlinkable, untestable, allowed disclosures (the spec's words next to what the engine saw),
+ * and tags not shown hidden (recovery not tried, or not a hash output): none of these is a pass.
  */
 export function guideText(report, { hook = false } = {}) {
 	const rank = (row) =>
@@ -460,7 +524,11 @@ export function guideText(report, { hook = false } = {}) {
 	const items = classify(report)
 		.filter(
 			(i) =>
-				!hook || i.row === null || /^(no-spec|fail-|link-clue|untestable|public-spec)/.test(i.row),
+				!hook ||
+				i.row === null ||
+				/^(no-spec|fail-|link-clue|untestable|public-spec|note-assumed-entropy|note-tag-direct)/.test(
+					i.row,
+				),
 		)
 		.sort((a, b) => rank(a.row) - rank(b.row));
 	return items.map(describe).join("\n");
