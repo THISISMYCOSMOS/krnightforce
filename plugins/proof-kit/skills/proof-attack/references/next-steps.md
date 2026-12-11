@@ -50,6 +50,6 @@ Rules when you tell the user:
 | `verifier-missing` | {input} is shared with {party} in the spec, but no circuit puts a masked or hashed value of it on chain, so {party} has nothing to check what it receives against. | Apply "Keep what a verifier will re-check" or "Show the verifier only". |
 | `unchecked-spec` | The spec entry {input} is not checked by any attack in this engine (linking, accepted leakage and vouching are planned). | Review it by hand with the design check (proof:proof-spec, design-tips Part B) and list it as untested. |
 | `stop-compile` | {input} changed and does not compile, so it was not tested. | Fix the compile error, then let the check run again (or run /proof:attack). |
-| `stop-engine` | {input} changed and the engine could not run on it, so it was not tested. | Read the engine error. If it says @midnight-ntwrk/compact-runtime is missing, run `npm install @midnight-ntwrk/compact-runtime` in the project. |
+| `stop-engine` | {input} changed and the engine could not run on it, so it was not tested. | Read the engine error. If it says @midnight-ntwrk/compact-runtime is missing, or `Version mismatch: compiled code expects X`, run `npm install @midnight-ntwrk/compact-runtime@X` in the project (0.21.0 for Compact compiler 0.36.0; a newer runtime rejects that compiler's output). |
 
 Rows starting with `stop-` are for the Stop hook, where `{input}` is the contract file.

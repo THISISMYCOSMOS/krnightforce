@@ -33,11 +33,11 @@ node "${CLAUDE_PLUGIN_ROOT}/engine/proofkit.mjs" attack <out-dir> --source <cont
 
 Use the spec the user agreed to: if `privacy-spec.json` (from `/proof:spec`) is not next to the contract, add `--spec <path>`. When the report's `spec` is null, say first that this run was judged without the user's promise (every direct disclosure passes as declared).
 
-This is the engine bundled with the plugin; no npm install is needed. It loads the contract's runtime from the project, so if it reports `Cannot find module '@midnight-ntwrk/compact-runtime'`, tell the user to run `npm install @midnight-ntwrk/compact-runtime` in the project and stop. Do not run attacks by hand and do not judge results yourself.
+This is the engine bundled with the plugin; no npm install is needed. It loads the contract's runtime from the project, so if it reports `Cannot find module '@midnight-ntwrk/compact-runtime'` or `Version mismatch: compiled code expects X`, tell the user to run `npm install @midnight-ntwrk/compact-runtime@X` in the project (0.21.0 for Compact compiler 0.36.0) and stop. Do not run attacks by hand and do not judge results yourself.
 
 ## Step 4: Write the replay test
 
-If the run found failures, write them as a test next to the contract:
+If the run found failures and the project already has `vitest` (in `package.json`), write them as a test next to the contract. Without `vitest`, do not write the file: say in one line that a replay test can be written once `vitest` is installed, so the user does not get a file that cannot run:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/engine/proofkit.mjs" export <out-dir> --source <contract.compact> --out <contract-dir>/proof-attack.test.ts

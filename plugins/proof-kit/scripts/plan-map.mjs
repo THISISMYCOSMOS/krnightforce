@@ -46,7 +46,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { GUIDE, classify, declaredInputs, fill } from "./next-steps.mjs";
+import { GUIDE, classify, declaredInputs, fill, ledgerPathInputs } from "./next-steps.mjs";
 
 const PLACES = [
 	{ id: "device", label: "내 기기에만" },
@@ -124,6 +124,10 @@ export function resultFor(report, input, places = new Set()) {
 		const declared = declaredInputs(report);
 		if (declared && !declared.has(input.replace(/\..*$/, "")))
 			return { st: "gone", text: "코드에 없음" };
+		// A Merkle path from the ledger has no input of its own: the engine attacks the leaf it
+		// proves and tries another member's path (T4), which reports only a failure.
+		if (ledgerPathInputs(report).has(input.replace(/\..*$/, "")))
+			return { st: "ok", text: "경로 값 · 다른 사람의 경로로 바꾼 실행에서 실패 없음" };
 		// Declared (or the build cannot be read) but read by no circuit in this run: the engine
 		// attacks what one base run reads, so a value read only in another branch was not tested.
 		return { st: "untested", text: "테스트 안 함 (이번 실행에서 안 읽힘)" };
@@ -1025,7 +1029,7 @@ function valueDet(x,v){
  return '<h3>'+e(x.label)+'</h3><dl><dt>위치</dt><dd>'+e(x.all&&x.all.size>1?[...x.all].map(p=>PLACE[p]).join(", "):PLACE[x.place])+(x.share?' · '+e(x.share)+'에게도 공유':'')+'</dd>'+(x.why?'<dt>'+(x.assumed?'추천 이유':'이유')+'</dt><dd>'+e(x.why)+'</dd>':'')+(x.assumed?'<dt>정한 방식</dt><dd>추천안 적용</dd>':'')+(x.clash?'<dt>충돌</dt><dd>충돌 해결 중</dd>':'')+(x.place==="code"?'<dt>명세</dt><dd>코드에만 있는 값입니다.</dd>':'')+(x.place==="fact"?'<dt>조건</dt><dd><code>'+e(x.facts.join(", "))+'</code></dd>':'')+(!v.pending&&x.result&&x.result.st!=="none"?'<dt>실행 결과</dt><dd>'+e(stampText(x.result.text))+'</dd>':'')+'<dt>코드 이름</dt><dd><code>'+e(x.input)+'</code></dd>'+(x.place!=="code"?'<dt>위치 변경 요청</dt><dd><button class="copy" data-copy="'+e(ask)+'">'+e(ask)+' (복사)</button></dd>':'')+'</dl>';
 }
 function diffDet(x,v,i){
- const d=(i>=0&&v.diffs[i])||diffOf(v,x)||{};const pl=plain(d,x.label);const fix="체인 기록에서 「"+x.label+"」 값이 드러났어. 약속대로 숨기도록 고쳐 줘.";
+ const d=(i>=0&&v.diffs[i])||diffOf(v,x)||{};const pl=plain(d,x.label);const factOnly=x.place==="fact"&&/^fail-(exposed|recoverable|partial)/.test(d.row||"");if(pl&&factOnly)pl.next="「"+x.label+"」 값은 체인에 쓰지 말고, 약속한 조건("+x.facts.join(", ")+")이 맞는지만 공개하세요. 값을 장부에 쓰는 줄을 지우면 됩니다.";const fix="체인 기록에서 「"+x.label+"」 값이 드러났어. "+(factOnly?"약속대로 조건만 증명하도록 고쳐 줘.":"약속대로 숨기도록 고쳐 줘.");
  const m=/recovered the hidden value (.+?) after (\\d+) candidates/.exec(d.evidence||"");
  return '<h3>'+e(x.label)+' · 약속과 다름</h3><dl><dt>실제 결과</dt><dd>'+e(pl?pl.real:LEAK[d.row]||"약속과 다르게 노출됨")+(m?' · 후보 '+e(m[2])+'개를 대입해 원래 값 '+e(m[1])+jo(m[1],'을','를')+' 찾음':'')+'</dd>'+(x.why?'<dt>약속</dt><dd>'+e(x.why)+'</dd>':'')+(pl?'<dt>다음 행동</dt><dd>'+e(pl.next)+'</dd>':'')+'<dt>수정 요청</dt><dd><button class="copy" data-copy="'+e(fix)+'">'+e(fix)+' (복사)</button></dd><dt></dt><dd>'+more(d)+'</dd></dl>';
 }

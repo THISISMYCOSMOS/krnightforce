@@ -478,6 +478,40 @@ describe("plan map", () => {
 		expect(v.untested.map((x) => x.name)).toContain("pin");
 	});
 
+	it("does not call a ledger Merkle path untested: the engine checks it with another member's path", () => {
+		// E2E 12/11: a hidden cred_path(leaf) was shown as 테스트 안 함 (안 읽힘) although the
+		// circuit reads it; the engine attacks the leaf and runs T4 on the path instead.
+		const build = mkdtempSync(join(tmpdir(), "plan-map-path-"));
+		mkdirSync(join(build, "compiler"));
+		const pathType = { "type-name": "Struct", name: "MerkleTreePath" };
+		writeFileSync(
+			join(build, "compiler", "contract-info.json"),
+			JSON.stringify({
+				witnesses: [
+					{ name: "secret" },
+					{ name: "cred_path", arguments: [{ name: "leaf" }], "result type": pathType },
+				],
+				circuits: [{ name: "show", arguments: [] }],
+			}),
+		);
+		const units = [
+			{
+				circuit: "show",
+				status: "tested",
+				inputs: [{ input: "witness:secret", status: "tested", findings: [] }],
+			},
+		];
+		const report = { contract: build, units, summary: { failures: 0, untestable: 0, runs: 3 } };
+		const r = planMap.resultFor(report, "witness:cred_path") as { st: string; text: string };
+		expect(r.st).toBe("ok");
+		expect(r.text).toContain("다른 사람의 경로");
+		// The setup line the report keeps is enough when the build cannot be read.
+		const moved = { units, setup: { witnesses: ["cred_path = path of its leaf in the ledger's Merkle tree"] } };
+		expect(planMap.resultFor(moved, "witness:cred_path")).toEqual(r);
+		const v = planMap.view({ hidden: [{ input: "witness:cred_path" }] }, report, "A");
+		expect(v.counts?.untestable).toBe(0);
+	});
+
 	it("does not show a one-to-one value that is not a hash output as hidden", () => {
 		// Codex review C6: disclose(secret() * 2) is a TAG with derived "direct"; it can be
 		// worked back, so the map must not draw it as only a masked value.

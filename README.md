@@ -111,7 +111,7 @@ Proof Kit은 이 문제들을 기획 단계에서 돕습니다. 기획 대화에
 
 - Claude Code (Windows는 WSL에서. Windows 기본 셸에서는 훅이 동작하지 않습니다)
 - Node 22 이상
-- 실행 확인을 쓸 때만: Compact 컴파일러 0.36.0과 프로젝트의 `@midnight-ntwrk/compact-runtime`. 컴파일러는 [공식 설치 스크립트](https://github.com/midnightntwrk/compact/releases)로 `compact`를 설치한 뒤 `compact update 0.36.0`을 실행합니다. GitHub API 요청 한도에 걸리면 [0.36.0 릴리스 파일](https://github.com/midnightntwrk/compact/releases/tag/compactc-v0.36.0)을 내려받아 `compactc`가 있는 폴더를 `PATH`에 추가합니다. 런타임이 없으면 `npm install @midnight-ntwrk/compact-runtime`으로 설치합니다.
+- 실행 확인을 쓸 때만: Compact 컴파일러 0.36.0과 프로젝트의 `@midnight-ntwrk/compact-runtime`. 컴파일러는 [공식 설치 스크립트](https://github.com/midnightntwrk/compact/releases)로 `compact`를 설치한 뒤 `compact update 0.36.0`을 실행합니다. GitHub API 요청 한도에 걸리면 [0.36.0 릴리스 파일](https://github.com/midnightntwrk/compact/releases/tag/compactc-v0.36.0)을 내려받아 `compactc`가 있는 폴더를 `PATH`에 추가합니다. 런타임은 `npm install @midnight-ntwrk/compact-runtime@0.21.0`으로 버전을 맞춰 설치합니다. 버전 없이 설치하면 더 새 런타임(0.22.0)이 깔리는데, 이 런타임은 컴파일러 0.36.0이 만든 계약을 거부해 실행 확인이 되지 않습니다.
 
 기획과 지도만 쓸 때는 컴파일러와 런타임이 없어도 됩니다.
 
@@ -125,6 +125,8 @@ Claude Code 안에서 두 줄을 입력합니다.
 ```
 
 터미널에서는 `claude plugin marketplace add THISISMYCOSMOS/krnightforce`, `claude plugin install proof@krnightforce`로 같은 일을 합니다. 엔진은 플러그인 안에 한 파일로 들어 있어 따로 설치하지 않습니다.
+
+이미 설치했다면 `/plugin marketplace update krnightforce`와 `/plugin update proof@krnightforce`로 새 판을 받습니다. 플러그인 버전 번호가 바뀐 판만 받아지므로, 0.0.2보다 오래된 판(0.0.1)은 `/plugin uninstall proof@krnightforce` 뒤 다시 설치합니다.
 
 ### 실행
 
