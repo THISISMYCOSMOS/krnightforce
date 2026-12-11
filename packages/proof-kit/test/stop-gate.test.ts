@@ -327,6 +327,30 @@ describe.skipIf(!bash)("Stop hook", () => {
 		);
 	}, 120_000);
 
+	it("still draws a folder's map when the run was cut short in another folder", async () => {
+		// The maps are drawn after the loop, so a run killed in b/ had checked a/ without
+		// drawing its map; the next run skips a/ as checked and must still draw it.
+		writeFileSync(
+			join(bin, "fake-compactc"),
+			'#!/usr/bin/env bash\ncase "$2" in b/*) [ -z "$KILL_HOOK" ] || kill -9 "$PPID" ;; esac\nname=$(basename "$2" .compact)\ncp -r "$FAKE_BUILDS/$name/." "$3/"\n',
+			{ mode: 0o755 },
+		);
+		for (const [dir, name] of [
+			["a", "member-holed"],
+			["b", "owner-fixed"],
+		]) {
+			mkdirSync(join(project, dir));
+			copyFileSync(join(sources, `${name}.compact`), join(project, dir, `${name}.compact`));
+			writeFileSync(join(project, dir, "privacy-spec.json"), JSON.stringify({ hidden: [] }));
+		}
+		const killed = await runHook({}, { KILL_HOOK: "1" });
+		expect(killed.stdout.trim()).toBe("");
+		expect(existsSync(join(project, "a", "privacy-map.html"))).toBe(false);
+		await stop();
+		expect(readFileSync(join(project, "a", "privacy-map.html"), "utf8")).toContain('"failures":1');
+		expect(existsSync(join(project, "b", "privacy-map.html"))).toBe(true);
+	}, 120_000);
+
 	it("checks the contract again when the spec beside it changes, and shows the lines it allows", async () => {
 		addContract("member-holed");
 		git("add", "-A");

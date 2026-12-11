@@ -181,8 +181,8 @@ touch "$STATE/checked"
 # Each contract keeps its latest result: reports/<key>.rank (5 failure, 4 not tested,
 # 3 untestable inputs, 2 no failure but notices to check, 1 clean) and reports/<key>.json
 # (none when it was not tested). The folders to redraw are listed in maps.dirs; the maps are
-# drawn after the loop, one per folder.
-rm -f "$STATE/maps.dirs"
+# drawn after the loop, one per folder. The list is cleared only once they are drawn, so a run
+# cut short still has the next stop draw the folders it had already checked.
 # One name per contract path and never the same for two (a/b and a_b differ): each "_" "/"
 # and space becomes "_" and a letter, so the build and the kept result are its own.
 contract_key() {
@@ -345,6 +345,7 @@ if [ -s "$STATE/maps.dirs" ]; then
 			MAPS+="- ${map_file#./} ($drawn)"$'\n'
 		fi
 	done < <(awk '!seen[$0]++' "$STATE/maps.dirs")
+	rm -f "$STATE/maps.dirs"
 fi
 
 [ -z "$MAPS" ] || MAPS="The plan map was redrawn with these results (an open page reloads by itself):"$'\n'"$MAPS"
