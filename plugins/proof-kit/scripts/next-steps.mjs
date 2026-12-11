@@ -198,6 +198,15 @@ export const GUIDE = {
 			next: "코드에서 {input} 값을 읽는 곳을 찾아보세요. 특정 분기에서만 읽는다면 설계 점검 문서(design-tips Part B)를 따라 그 분기를 직접 확인하고 테스트하지 않은 값으로 표시하세요. 코드에서 더 이상 쓰지 않는 값이면 privacy-spec.json을 고치세요.",
 		},
 	},
+	"untestable-range": {
+		meaning:
+			"privacy-spec.json gives {input} a range, but the engine took it from its name as a high-entropy secret, so the value it hid in the run lay outside that range and trying the range could not find it. Whether {input} of {circuit} can be recovered from the chain was not shown. This is not a pass.",
+		next: 'Keep the value in a `Uint` (the engine tries a `Uint` within its range), or apply "Hide a value: salted commitment". Until then, check by hand whether its hash can be undone by trying the range, and list it as untested.',
+		ko: {
+			meaning: "명세는 {input} 값에 범위를 정했지만, 엔진은 이름을 보고 추측할 수 없는 값으로 가정해 범위 밖의 값을 숨긴 채 실행했습니다. 그래서 범위 안의 후보를 대입해도 찾을 수 없었고, {circuit} 단계에서 이 값을 체인 기록으로 복원할 수 있는지는 확인하지 못했습니다. 통과가 아닙니다.",
+			next: "값을 Uint 타입에 담으면 엔진이 범위 안에서 대입합니다. 또는 “Hide a value: salted commitment” 패턴을 적용하세요. 그 전까지는 범위 안의 값을 대입해 해시를 되돌릴 수 있는지 직접 확인하고 테스트하지 않은 값으로 표시하세요.",
+		},
+	},
 	"note-assumed-entropy": {
 		meaning:
 			"{input} of {circuit} goes on chain as a hash or tag, and the engine assumed from its name and type that it cannot be guessed. Recovery was not tried.",
@@ -400,6 +409,17 @@ export function classify(report, { spec } = {}) {
 		if (declared && !declared.has(h.input.replace(/\..*$/, ""))) continue;
 		add("untestable-unread", null, h.input);
 	}
+	// A spec range the engine could not use (Codex review C3): it took the value from its name as
+	// a high-entropy secret, so the value it hid lay outside the range and trying the range
+	// could not find it. A hash of it on chain then reads as not recoverable, which is not a pass.
+	for (const u of report.units ?? [])
+		for (const i of u.inputs ?? [])
+			if (
+				i.entropy === "secret" &&
+				specRange(specData, i.input) &&
+				(i.findings ?? []).some((f) => f.onChain && !f.failure && f.kind === "TAG")
+			)
+				add("untestable-range", u.circuit, i.input);
 	// Linking clues: an input that goes on chain as a tag, gathered over its circuits.
 	const tags = new Map();
 	for (const u of report.units ?? [])
@@ -439,6 +459,16 @@ function readSpec(path) {
 }
 
 /** Whether no unit of the report has the input (or a leaf of it). */
+/** Whether the spec gives a hidden input (or the witness it belongs to) a numeric range. */
+export function specRange(specData, input) {
+	const base = input.replace(/\..*$/, "");
+	return (specData?.hidden ?? []).some(
+		(h) =>
+			(h?.input === input || h?.input === base) &&
+			/^\s*\d+\s*\.\.\s*\d+\s*$/.test(h.range ?? ""),
+	);
+}
+
 export function unread(report, input) {
 	return !(report.units ?? []).some((u) =>
 		(u.inputs ?? []).some((i) => i.input === input || i.input.startsWith(`${input}.`)),

@@ -412,6 +412,9 @@ if [ -s "$STATE/maps.dirs" ]; then
 		map_file="$dir/privacy-map.html"
 		rep="$pick_kept.json"
 		drawn=""
+		# The stamp beside the map is a hash of what it shows: a map that came out the same is
+		# not listed again.
+		before=$(cat "$map_file.live.js" 2>/dev/null || true)
 		if [ ! -f "$rep" ]; then
 			if node "$PK_PLUGIN_ROOT/scripts/plan-map.mjs" --spec "$spec_file" --live \
 				--out "$map_file" >/dev/null 2>&1; then
@@ -421,7 +424,7 @@ if [ -s "$STATE/maps.dirs" ]; then
 			--out "$map_file" >/dev/null 2>&1; then
 			drawn="results of $pick"
 		fi
-		if [ -n "$drawn" ]; then
+		if [ -n "$drawn" ] && [ "$(cat "$map_file.live.js" 2>/dev/null || true)" != "$before" ]; then
 			case "$names" in
 			*", "*) drawn+="; one map per folder, showing the contract that most needs attention among $names" ;;
 			esac
