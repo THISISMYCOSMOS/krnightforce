@@ -399,6 +399,83 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(page).not.toContain('"failures":1');
 	}, 120_000);
 
+	it("redraws the map when a contract is put back to its committed contents", async () => {
+		// Clean and committed, then a failure, then put back with git checkout: git no longer
+		// lists the contract as changed, but the map must not keep showing the failure.
+		writeFileSync(
+			join(bin, "fake-compactc"),
+			'#!/usr/bin/env bash\nif grep -q HOLED "$2"; then name=member-holed; else name=owner-fixed; fi\ncp -r "$FAKE_BUILDS/$name/." "$3/"\n',
+			{ mode: 0o755 },
+		);
+		const clean = readFileSync(join(sources, "owner-fixed.compact"), "utf8");
+		const holed = `${readFileSync(join(sources, "member-holed.compact"), "utf8")}\n// HOLED\n`;
+		writeFileSync(join(project, "privacy-spec.json"), JSON.stringify({ hidden: [] }));
+		writeFileSync(join(project, "a-x.compact"), clean);
+		await stop();
+		git("add", "-A");
+		git("commit", "-q", "-m", "x");
+		writeFileSync(join(project, "a-x.compact"), holed);
+		expect((await stop()).reason).toContain("a-x.compact: 1 failure(s)");
+		expect(readFileSync(join(project, "privacy-map.html"), "utf8")).toContain('"failures":1');
+		git("checkout", "--", "a-x.compact");
+		expect(await stop()).toEqual({});
+		const page = readFileSync(join(project, "privacy-map.html"), "utf8");
+		expect(page).toContain('"failures":0');
+		expect(page).not.toContain('"failures":1');
+	}, 120_000);
+
+	it("checks a contract the engine could not run again once the compiler or runtime changed", async () => {
+		// A runtime that does not match the compiler leaves the contract untested. The fix the
+		// hook asks for (install the matching runtime, or another compiler) does not change the
+		// contract, so its contents alone must not keep it from being checked again.
+		writeFileSync(
+			join(bin, "fake-compactc"),
+			'#!/usr/bin/env bash\nif [ "$1" = --version ]; then cat "$FAKE_DIR/version"; exit 0; fi\nname=$(basename "$2" .compact)\ncp -r "$FAKE_BUILDS/$name/." "$3/"\nif [ -e "$FAKE_DIR/broken" ]; then echo "throw new Error(\'Version mismatch: compiled code expects 9.9.9, runtime is 0.21.0\');" > "$3/contract/index.js"; fi\n',
+			{ mode: 0o755 },
+		);
+		writeFileSync(join(bin, "version"), "0.37.0\n");
+		writeFileSync(join(bin, "broken"), "");
+		copyFileSync(join(sources, "member-holed.compact"), join(project, "member-holed.compact"));
+		const env = { FAKE_DIR: slash(bin) };
+		const first = await runHook({}, env);
+		expect(JSON.parse(first.stdout).reason).toContain("the engine could not run");
+		// Nothing changed: not blocked again.
+		expect((await runHook({}, env)).stdout.trim()).toBe("");
+		// The compiler changed (compact update 0.36.0): checked again, and now it runs.
+		writeFileSync(join(bin, "version"), "0.36.0\n");
+		rmSync(join(bin, "broken"));
+		const again = await runHook({}, env);
+		expect(JSON.parse(again.stdout).reason).toContain("member-holed.compact: 1 failure(s)");
+	}, 120_000);
+
+	it("keeps that retry for a committed contract until it finishes", async () => {
+		// Committed, so git does not list it: only the retry brings it back. A retry cut short
+		// (hook timeout) must still be there at the next stop.
+		writeFileSync(
+			join(bin, "fake-compactc"),
+			'#!/usr/bin/env bash\nif [ "$1" = --version ]; then cat "$FAKE_DIR/version"; exit 0; fi\n[ ! -e "$FAKE_DIR/kill" ] || kill -9 "$PPID"\nname=$(basename "$2" .compact)\ncp -r "$FAKE_BUILDS/$name/." "$3/"\nif [ -e "$FAKE_DIR/broken" ]; then echo "throw new Error(\'Version mismatch\');" > "$3/contract/index.js"; fi\n',
+			{ mode: 0o755 },
+		);
+		writeFileSync(join(bin, "version"), "0.37.0\n");
+		writeFileSync(join(bin, "broken"), "");
+		copyFileSync(join(sources, "member-holed.compact"), join(project, "member-holed.compact"));
+		const env = { FAKE_DIR: slash(bin) };
+		expect(JSON.parse((await runHook({}, env)).stdout).reason).toContain(
+			"the engine could not run",
+		);
+		git("add", "-A");
+		git("commit", "-q", "-m", "x");
+		writeFileSync(join(bin, "version"), "0.36.0\n");
+		rmSync(join(bin, "broken"));
+		writeFileSync(join(bin, "kill"), "");
+		expect((await runHook({}, env)).status).not.toBe(0);
+		rmSync(join(bin, "kill"));
+		const again = await runHook({}, env);
+		expect(JSON.parse(again.stdout).reason).toContain("member-holed.compact: 1 failure(s)");
+		// Finished: not retried again.
+		expect((await runHook({}, env)).stdout.trim()).toBe("");
+	}, 120_000);
+
 	it("rebuilds a kept result that is gone, without saying it again", async () => {
 		// Only the last 8 contents of a contract keep their result. A checked contract whose
 		// result is gone must not drop out of the map, so a clean one beside it covers it.
