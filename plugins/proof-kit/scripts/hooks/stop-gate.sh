@@ -219,6 +219,13 @@ note_unrun() {
 	[ -n "${ENV_STAMP:-}" ] || ENV_STAMP=$(env_stamp)
 	printf '%s\t%s\n' "$1" "$ENV_STAMP" >>"$STATE/unrun"
 }
+# Forget what was remembered for one contract path, except the content given (its current one).
+drop_unrun() {
+	[ -s "$STATE/unrun" ] || return 0
+	awk -F'\t' -v f="$1" -v keep="${2:-}" '{ e = $1; h = e; sub(/ .*/, "", h); p = substr(e, length(h) + 2) } p != f || (keep != "" && h == keep)' \
+		"$STATE/unrun" >"$STATE/unrun.new"
+	mv "$STATE/unrun.new" "$STATE/unrun"
+}
 if ! compiler_found; then
 	skip_notice "no Compact compiler was found (set COMPACTC, or put compactc or compact on PATH). Install it, and the check runs at the next stop."
 fi
@@ -331,21 +338,17 @@ if [ -s "$STATE/maps.shown" ]; then
 fi
 # A contract that was not tested (it did not compile, or the engine could not run it) is
 # checked again once the runtime or the compiler changed, though its contents did not.
+# The entry stays in unrun until that check has finished, so a run cut short (hook timeout)
+# tries again at the next stop.
 if [ -s "$STATE/unrun" ]; then
 	ENV_STAMP=$(env_stamp)
-	: >"$STATE/unrun.keep"
 	while IFS=$'\t' read -r entry stamp; do
-		[ -n "$entry" ] || continue
-		if [ "$stamp" = "$ENV_STAMP" ]; then
-			printf '%s\t%s\n' "$entry" "$stamp" >>"$STATE/unrun.keep"
-			continue
-		fi
+		[ -n "$entry" ] && [ "$stamp" != "$ENV_STAMP" ] || continue
 		f=${entry#* }
 		if [ -f "$f" ]; then CONTRACTS+=$'\n'"$f"; fi
 		grep -vxF "$entry" "$STATE/checked" >"$STATE/checked.new" || true
 		mv "$STATE/checked.new" "$STATE/checked"
 	done <"$STATE/unrun"
-	mv "$STATE/unrun.keep" "$STATE/unrun"
 fi
 CONTRACTS=$(printf '%s\n' "$CONTRACTS" | grep . | sort -u || true)
 # Without git, last-run marks what was checked; it moves only once every file was, so a
@@ -361,6 +364,8 @@ finish_item() {
 	fi
 	keep_pending "$PEND/$ckey.problems" "${PROBLEMS:p0}"
 	keep_pending "$PEND/$ckey.notices" "${NOTICES:n0}"
+	drop_unrun "$f"
+	if [ -n "$unrun_now" ]; then note_unrun "$hash $f"; fi
 	printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
 }
 while IFS= read -r f; do
@@ -371,11 +376,14 @@ while IFS= read -r f; do
 	# Checked before: its result is not said again. When the map needs its kept result and
 	# that is gone (only the last 8 contents are kept), it is run again quietly to rebuild it.
 	quiet=""
+	unrun_now=""
 	if grep -qxF "$hash $f" "$STATE/checked"; then
 		if [ ! -f "$(dirname "$f")/privacy-spec.json" ] || [ -f "$STATE/reports/$ckey/$hash.rank" ]; then
 			# Its map still follows it: put back after a compile failure, the map shows its
 			# kept result again instead of the spec alone.
 			queue_map "$f"
+			# A retry left for an older content of this path is no longer needed.
+			drop_unrun "$f" "$hash"
 			continue
 		fi
 		quiet=1
@@ -390,7 +398,7 @@ while IFS= read -r f; do
 		PROBLEMS+="- $f: does not compile, so it was not tested ($(head -n 1 "$STATE/compile.err"))"$'\n'
 		PROBLEMS+="  Next: fix the compile error, then let the check run again (or run /proof:attack)."$'\n'
 		map_entry "$f" 4 "$hash"
-		note_unrun "$hash $f"
+		unrun_now=1
 		finish_item
 		continue
 	fi
@@ -428,7 +436,7 @@ while IFS= read -r f; do
 		;;
 	*)
 		map_entry "$f" 4 "$hash"
-		note_unrun "$hash $f"
+		unrun_now=1
 		;;
 	esac
 	case "$code" in
