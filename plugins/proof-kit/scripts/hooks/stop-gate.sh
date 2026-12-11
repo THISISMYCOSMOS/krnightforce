@@ -268,16 +268,34 @@ CONTRACTS=$(printf '%s\n' "$CONTRACTS" | grep . | sort -u || true)
 # Without git, last-run marks what was checked; it moves only once every file was, so a
 # run cut short leaves the remaining files changed for the next stop.
 touch "$STATE/run-start"
+# The end of one contract's check: keep what it adds to the messages and record it, or, for
+# a quiet run that only rebuilt a kept result, drop what it added.
+finish_item() {
+	if [ -n "$quiet" ]; then
+		PROBLEMS=${PROBLEMS:0:p0}
+		NOTICES=${NOTICES:0:n0}
+		return
+	fi
+	keep_pending "$PEND/$ckey.problems" "${PROBLEMS:p0}"
+	keep_pending "$PEND/$ckey.notices" "${NOTICES:n0}"
+	printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
+}
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	# The contract and the spec beside it: a changed spec makes the contract new again.
 	hash=$(sha "$f" "$(dirname "$f")/privacy-spec.json")
+	ckey=$(contract_key "$f")
+	# Checked before: its result is not said again. When the map needs its kept result and
+	# that is gone (only the last 8 contents are kept), it is run again quietly to rebuild it.
+	quiet=""
 	if grep -qxF "$hash $f" "$STATE/checked"; then
-		continue
+		if [ ! -f "$(dirname "$f")/privacy-spec.json" ] || [ -f "$STATE/reports/$ckey/$hash.rank" ]; then
+			continue
+		fi
+		quiet=1
 	fi
 	# Recorded only once the check has finished, so a run cut short (hook timeout) is
 	# checked again at the next stop instead of passing from then on.
-	ckey=$(contract_key "$f")
 	p0=${#PROBLEMS}
 	n0=${#NOTICES}
 	out="$STATE/build/$ckey"
@@ -286,9 +304,7 @@ while IFS= read -r f; do
 		PROBLEMS+="- $f: does not compile, so it was not tested ($(head -n 1 "$STATE/compile.err"))"$'\n'
 		PROBLEMS+="  Next: fix the compile error, then let the check run again (or run /proof:attack)."$'\n'
 		map_entry "$f" 4 "$hash"
-		keep_pending "$PEND/$ckey.problems" "${PROBLEMS:p0}"
-		keep_pending "$PEND/$ckey.notices" "${NOTICES:n0}"
-		printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
+		finish_item
 		continue
 	fi
 	set +e
@@ -328,9 +344,7 @@ process.stdout.write(`${s.failures} failure(s), ${s.untestable} untestable input
 		PROBLEMS+="  Next: read the engine error; if @midnight-ntwrk/compact-runtime is missing, run npm install @midnight-ntwrk/compact-runtime in the project."$'\n'
 		;;
 	esac
-	keep_pending "$PEND/$ckey.problems" "${PROBLEMS:p0}"
-	keep_pending "$PEND/$ckey.notices" "${NOTICES:n0}"
-	printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
+	finish_item
 done <<<"$CONTRACTS"
 mv "$STATE/run-start" "$STATE/last-run"
 

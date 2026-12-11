@@ -379,6 +379,21 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(page).not.toContain('"failures":1');
 	}, 120_000);
 
+	it("rebuilds a kept result that is gone, without saying it again", async () => {
+		// Only the last 8 contents of a contract keep their result. A checked contract whose
+		// result is gone must not drop out of the map, so a clean one beside it covers it.
+		aliasContracts({ "a-x": "member-holed", "b-y": "owner-fixed" });
+		copyFileSync(join(sources, "member-holed.compact"), join(project, "a-x.compact"));
+		writeFileSync(join(project, "privacy-spec.json"), JSON.stringify({ hidden: [] }));
+		expect((await stop()).reason).toContain("a-x.compact: 1 failure(s)");
+		rmSync(join(project, ".proofkit-cache", "stop-gate", "reports"), { recursive: true });
+		copyFileSync(join(sources, "owner-fixed.compact"), join(project, "b-y.compact"));
+		expect(await stop()).toEqual({});
+		const page = readFileSync(join(project, "privacy-map.html"), "utf8");
+		expect(page).toContain("a-x.compact");
+		expect(page).toContain('"failures":1');
+	}, 120_000);
+
 	it("checks the contract again when the spec beside it changes, and shows the lines it allows", async () => {
 		addContract("member-holed");
 		git("add", "-A");
