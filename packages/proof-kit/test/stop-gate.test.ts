@@ -59,6 +59,18 @@ function addContract(name: string): void {
 	copyFileSync(join(sources, `${name}.compact`), join(project, `${name}.compact`));
 }
 
+/** Compiles each named contract from another prebuilt fixture (name -> fixture). */
+function aliasContracts(alias: Record<string, string>): void {
+	const cases = Object.entries(alias)
+		.map(([from, to]) => `${from}) name=${to} ;;`)
+		.join(" ");
+	writeFileSync(
+		join(bin, "fake-compactc"),
+		`#!/usr/bin/env bash\nname=$(basename "$2" .compact)\ncase "$name" in ${cases} esac\ncp -r "$FAKE_BUILDS/$name/." "$3/"\n`,
+		{ mode: 0o755 },
+	);
+}
+
 /**
  * Runs the hook without blocking the test worker: a synchronous spawn holds the worker's
  * event loop for the whole engine run, and vitest then times out its own progress reports.
@@ -282,6 +294,37 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(r.reason).toContain("member-holed.compact: does not compile, so it was not tested");
 		expect(r.reason).toContain("drawn from the spec alone, every value 실행 전");
 		expect(readFileSync(join(project, "privacy-map.html"), "utf8")).toContain('"pending":true');
+	}, 120_000);
+
+	it("keeps the result of a/b.compact apart from a_b.compact", async () => {
+		// Their kept results once shared one name, so the clean one covered the failure beside
+		// the spec. Under C sorting x/ runs first and x_ second, as in that report.
+		aliasContracts({ "x_member-holed": "owner-fixed" });
+		mkdirSync(join(project, "x"));
+		copyFileSync(join(sources, "member-holed.compact"), join(project, "x", "member-holed.compact"));
+		copyFileSync(join(sources, "owner-fixed.compact"), join(project, "x_member-holed.compact"));
+		writeFileSync(join(project, "x", "privacy-spec.json"), JSON.stringify({ hidden: [] }));
+		const run = await runHook({}, { LC_ALL: "C" });
+		expect(run.status, run.stderr).toBe(0);
+		const r = JSON.parse(run.stdout);
+		expect(r.reason).toContain("x/member-holed.compact: 1 failure(s)");
+		expect(r.reason).toContain("- x/privacy-map.html (results of x/member-holed.compact)");
+		expect(readFileSync(join(project, "x", "privacy-map.html"), "utf8")).toContain('"failures":1');
+	}, 120_000);
+
+	it("shows the contract the hook asks to check over a clean one beside it", async () => {
+		// a-quiet (owner-fixed) is clean; member-fixed has no failure but values the engine did
+		// not try. Both exit 0, and the first on a tie used to win.
+		aliasContracts({ "a-quiet": "owner-fixed" });
+		copyFileSync(join(sources, "owner-fixed.compact"), join(project, "a-quiet.compact"));
+		addContract("member-fixed");
+		writeFileSync(join(project, "privacy-spec.json"), JSON.stringify({ hidden: [] }));
+		const r = await stop();
+		expect(r.decision).toBeUndefined();
+		expect(r.systemMessage).toContain("member-fixed.compact: no failure; check these");
+		expect(r.systemMessage).toContain(
+			"- privacy-map.html (results of member-fixed.compact; one map per folder",
+		);
 	}, 120_000);
 
 	it("checks the contract again when the spec beside it changes, and shows the lines it allows", async () => {

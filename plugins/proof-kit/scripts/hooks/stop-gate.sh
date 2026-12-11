@@ -178,18 +178,21 @@ fi
 
 mkdir -p "$STATE/build" "$STATE/reports"
 touch "$STATE/checked"
-# Each contract keeps its latest result: reports/<key>.rank (4 failure, 3 not tested,
-# 2 untestable inputs, 1 clean) and reports/<key>.json (none when it was not tested). The
-# folders to redraw are listed in maps.dirs; the maps are drawn after the loop, one per folder.
+# Each contract keeps its latest result: reports/<key>.rank (5 failure, 4 not tested,
+# 3 untestable inputs, 2 no failure but notices to check, 1 clean) and reports/<key>.json
+# (none when it was not tested). The folders to redraw are listed in maps.dirs; the maps are
+# drawn after the loop, one per folder.
 rm -f "$STATE/maps.dirs"
+# One name per contract path and never the same for two (a/b and a_b differ): each "_" "/"
+# and space becomes "_" and a letter, so the build and the kept result are its own.
 contract_key() {
-	printf '%s' "${1%.compact}" | tr '/ ' '__'
+	printf '%s' "${1%.compact}" | sed 's/_/_u/g; s#/#_s#g; s/ /_w/g'
 }
 map_entry() {
 	local f="$1" rank="$2" key
 	key=$(contract_key "$f")
 	printf '%s\n' "$rank" >"$STATE/reports/$key.rank"
-	if [ "$rank" = 3 ]; then
+	if [ "$rank" = 4 ]; then
 		rm -f "$STATE/reports/$key.json"
 	else
 		cp "$STATE/report.json" "$STATE/reports/$key.json"
@@ -257,7 +260,7 @@ while IFS= read -r f; do
 	if ! compile "$f" "$out" >/dev/null 2>"$STATE/compile.err"; then
 		PROBLEMS+="- $f: does not compile, so it was not tested ($(head -n 1 "$STATE/compile.err"))"$'\n'
 		PROBLEMS+="  Next: fix the compile error, then let the check run again (or run /proof:attack)."$'\n'
-		map_entry "$f" 3
+		map_entry "$f" 4
 		printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
 		continue
 	fi
@@ -271,13 +274,15 @@ while IFS= read -r f; do
 		# The plan map beside the spec follows the run: the page that showed the plan while
 		# it was made now shows this result next to each promise (an open page reloads itself).
 		# Each contract keeps its own report; the map is drawn after the loop.
+		# No failure is not clean while the hook still asks to check something (an input no
+		# circuit read, a value not tried): that contract outranks a clean one beside it.
 		case "$code" in
-		1) map_entry "$f" 4 ;;
-		3) map_entry "$f" 2 ;;
-		*) map_entry "$f" 1 ;;
+		1) map_entry "$f" 5 ;;
+		3) map_entry "$f" 3 ;;
+		*) if [ -n "$guide" ]; then map_entry "$f" 2; else map_entry "$f" 1; fi ;;
 		esac
 		;;
-	*) map_entry "$f" 3 ;;
+	*) map_entry "$f" 4 ;;
 	esac
 	case "$code" in
 	0)
