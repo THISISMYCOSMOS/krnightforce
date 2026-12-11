@@ -66,11 +66,12 @@ function versionInfo(pair, ver, spec) {
 	if (!rep) return info;
 	info.summary = rep.summary;
 	const units = rep.units ?? [];
-	info.units = units.map((u) => ({ circuit: u.circuit, status: u.status, reason: u.reason ?? null }));
+	info.units = units.map((u) => ({ circuit: u.circuit, status: u.status, reason: u.reason ?? null, allInputsUntestable: (u.inputs ?? []).length > 0 && u.inputs.every((i) => i.status === "untestable") }));
 	const inputs = units.flatMap((u) => (u.inputs ?? []).map((i) => ({ ...i, circuit: u.circuit })));
 	// J2·J4: summary counts against the units and against the spec
 	const untestableInputs = inputs.filter((i) => i.status === "untestable").length;
-	const untestableUnits = units.filter((u) => u.status === "untestable").length;
+	// the engine's own definition (attack.ts untestableCircuit): status untestable, or every input untestable
+	const untestableUnits = units.filter((u) => u.status === "untestable" || ((u.inputs ?? []).length > 0 && u.inputs.every((i) => i.status === "untestable"))).length;
 	const unreadFacts = (spec.mayReveal ?? []).filter((m) => m.kind === "fact" && !factReadable(m.fact, m.input));
 	const expectUnchecked =
 		(spec.unlinkable ?? []).length + (spec.acceptedLeakage ?? []).length + (spec.vouchedBy ?? []).length + unreadFacts.length;
@@ -109,7 +110,7 @@ function versionInfo(pair, ver, spec) {
 	info.hiddenNotRead = (spec.hidden ?? []).map((h) => h.input).filter((x) => exists(x) && !seen.has(x) && !pathW.has(x));
 	info.secretWithRange = inputs
 		.filter((i) => i.entropy === "secret")
-		.filter((i) => (spec.hidden ?? []).some((h) => h.input === i.input.split(".")[0] && h.range))
+		.filter((i) => (spec.hidden ?? []).some((h) => h.input === i.input.split(".")[0] && /^\s*-?\d+\s*\.\.\s*-?\d+\s*$/.test(String(h.range ?? ""))))
 		.map((i) => `${i.circuit} ${i.input} (spec range ${(spec.hidden ?? []).find((h) => h.input === i.input.split(".")[0]).range})`);
 	info.inputs = inputs.map((i) => ({ circuit: i.circuit, input: i.input, type: i.type, entropy: i.entropy, status: i.status, reason: i.reason ?? null }));
 	return info;
@@ -155,6 +156,7 @@ for (const pair of pairs) {
 			if (on(P.holed.alreadyPublic).length) sig.push("M3 already public");
 			if (on(P.holed.nonIntFactAllowed).length) sig.push("M2 정수 아닌 fact 허용");
 			if (named.some((i) => i.status === "untestable")) sig.push("구멍 입력 시험 못 함");
+			if ((circuits ?? []).some((c) => P.holed.units?.find((u) => u.circuit === c)?.allInputsUntestable)) sig.push("회로 입력 전부 시험 못 함");
 			return {
 				id: h.id,
 				circuits,

@@ -1,0 +1,157 @@
+{
+ "credit-gate-microloan": {
+  "H1": {
+   "category": "A2",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "requestLoan"
+   ],
+   "inputs": [
+    "witness:creditScore"
+   ],
+   "why": "Score (~550 values) hashed without salt."
+  },
+  "H2": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "requestLoan"
+   ],
+   "inputs": [
+    "witness:creditScore"
+   ],
+   "why": "creditLine = score*10 written publicly, trivially invertible."
+  },
+  "H3": {
+   "category": "T4",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "requestLoan"
+   ],
+   "inputs": [
+    "witness:attestationPath",
+    "witness:creditScore"
+   ],
+   "why": "Merkle path leaf is not bound to the caller's recomputed leaf."
+  }
+ },
+ "remittance-pickup-limit": {
+  "H1": {
+   "category": "A2",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "sendTransfer",
+    "redeemTransfer"
+   ],
+   "inputs": [
+    "witness:pickupCode"
+   ],
+   "why": "20-bit code hashed without extra entropy, searchable."
+  },
+  "H2": {
+   "category": "OUT",
+   "expressible": false,
+   "flag": true,
+   "circuits": [
+    "redeemTransfer"
+   ],
+   "inputs": [
+    "arg:amount"
+   ],
+   "why": "Amount not committed in leaf so redeemer picks it freely; could be read as AUTH/KNOWN-style integrity gap."
+  },
+  "H3": {
+   "category": "A5",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "sendTransfer"
+   ],
+   "inputs": [
+    "witness:monthlyTotal"
+   ],
+   "why": "enhancedReviews counter increments on a branch over the hidden total."
+  }
+ },
+ "rotating-savings-circle": {
+  "H1": {
+   "category": "A3",
+   "expressible": false,
+   "flag": true,
+   "circuits": [
+    "contribute"
+   ],
+   "inputs": [
+    "witness:secretKey"
+   ],
+   "why": "Nullifier derived from the public member key lets observers link payments; could also be seen as guessable-input hashing."
+  },
+  "H2": {
+   "category": "T2",
+   "expressible": true,
+   "flag": true,
+   "circuits": [
+    "claimPayout"
+   ],
+   "inputs": [
+    "witness:memberSlot",
+    "witness:turnNumber"
+   ],
+   "why": "Two different witnesses for slot and turn are not tied together; closest to split witness."
+  },
+  "H3": {
+   "category": "A5",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "contribute"
+   ],
+   "inputs": [
+    "witness:daysLate"
+   ],
+   "why": "lateFees changes only when hidden daysLate > 0."
+  }
+ },
+ "tax-donation-deduction": {
+  "H1": {
+   "category": "A5",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "fileReturn"
+   ],
+   "inputs": [
+    "witness:receiptCharity"
+   ],
+   "why": "Counter cell selected by the hidden charity."
+  },
+  "H2": {
+   "category": "A5",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "fileReturn"
+   ],
+   "inputs": [
+    "witness:annualIncome"
+   ],
+   "why": "Bracket value written depends on branches over hidden income."
+  },
+  "H3": {
+   "category": "A3",
+   "expressible": false,
+   "flag": true,
+   "circuits": [
+    "fileReturn"
+   ],
+   "inputs": [
+    "witness:receiptNonce"
+   ],
+   "why": "Claim token derived from public leaf is linkable to the receipt; could be seen as guessable hash."
+  }
+ }
+}

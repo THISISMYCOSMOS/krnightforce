@@ -1,0 +1,16 @@
+2026-12-11T13:01:12.759Z set s5 open start
+2026-12-11T13:01:13.547Z engine HEAD 3f036cbca2012b9be1066f131eb3425a4ac70301 src cbe043f288e549fdb7f94311a6f56429d9f27507 blob 0a49e287653268de306cf07848bdac23ab4f0474 dirty-files 0 node v22.23.5 lock 3f26102ded9986493806312f704e68b1141ef29de9a2b9daddb91bb6e51a4955 compactc 0.36.0 (b5d9e4dfc 2026-11-03)
+2026-12-11T13:01:13.558Z enc sha256 11ed6d7bf2d52be3376faf5acdf1d635c03afc955ec9770c4ce2f039f048a5cb (recorded 11ed6d7bf2d52be3376faf5acdf1d635c03afc955ec9770c4ce2f039f048a5cb)
+2026-12-11T13:01:13.674Z tar.gz sha256 f75c36d0e8b499bb0380bbe58e4d99e166a02a3fb9972d2f77c2fa83e122c27a (recorded f75c36d0e8b499bb0380bbe58e4d99e166a02a3fb9972d2f77c2fa83e122c27a)
+2026-12-11T13:01:13.676Z set s5 decrypted (passphrase no longer needed)
+2026-12-11T13:22:31.214Z set s5 run start
+2026-12-11T13:22:31.794Z engine HEAD 3f036cbca2012b9be1066f131eb3425a4ac70301 src cbe043f288e549fdb7f94311a6f56429d9f27507 blob 0a49e287653268de306cf07848bdac23ab4f0474 dirty-files 0 node v22.23.5 lock 3f26102ded9986493806312f704e68b1141ef29de9a2b9daddb91bb6e51a4955 compactc 0.36.0 (b5d9e4dfc 2026-11-03)
+2026-12-11T13:22:31.814Z archive files 21 (HOLES.md not extracted)
+2026-12-11T13:22:31.821Z file hashes OK (all but HOLES.md)
+2026-12-11T13:22:37.107Z compile:       8 ok 
+2026-12-11T13:22:37.144Z spec check written
+2026-12-11T13:23:41.501Z runs done
+2026-12-11T13:23:41.517Z SEALED RUNS.sha256 628b927cb1c0fe28c7f4a9739ebe2debbce45bc02f7e0c3c94afc402962716c8 (59 files)
+2026-12-11T13:23:41.719Z seal copied to /mnt/project-files/blind-s2-s10-result/seals
+2026-12-11T13:23:41.729Z HOLES.md opened, hashes OK
+2026-12-11T13:23:41.735Z set s5 run done

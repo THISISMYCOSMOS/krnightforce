@@ -1,0 +1,159 @@
+{
+ "contractor-timesheet": {
+  "H1": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "submitInvoice"
+   ],
+   "inputs": [
+    "witness:weekHours"
+   ],
+   "why": "hours-40 is added to a public counter, trivially invertible to the hidden hours"
+  },
+  "H2": {
+   "category": "EXPERT",
+   "expressible": false,
+   "flag": true,
+   "circuits": [
+    "submitInvoice"
+   ],
+   "inputs": [
+    "witness:agreedRate"
+   ],
+   "why": "free rate witness trusted without comparison to stored commitment; could also be read as unbound witness"
+  },
+  "H3": {
+   "category": "A3",
+   "expressible": false,
+   "flag": false,
+   "circuits": [
+    "submitInvoice",
+    "onboard"
+   ],
+   "inputs": [
+    "witness:contractorSecret"
+   ],
+   "why": "same contractor key repeats across deployments, enabling linking"
+  }
+ },
+ "gig-delivery-bonus": {
+  "H1": {
+   "category": "A2",
+   "expressible": true,
+   "flag": true,
+   "circuits": [
+    "claimBonus"
+   ],
+   "inputs": [
+    "witness:platformWorkerId"
+   ],
+   "why": "tag hashes month with a courier id the platform knows and can enumerate; could be KNOWN (attacker-known input)"
+  },
+  "H2": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "claimBonus"
+   ],
+   "inputs": [
+    "witness:myDeliveries"
+   ],
+   "why": "payout stored is 2x deliveries, trivially invertible"
+  },
+  "H3": {
+   "category": "EXPERT",
+   "expressible": false,
+   "flag": true,
+   "circuits": [
+    "claimBonus"
+   ],
+   "inputs": [
+    "witness:summaryMonth",
+    "arg:month"
+   ],
+   "why": "month witness not bound to claimed month argument; two-value consistency gap, no clear expressible row"
+  }
+ },
+ "wage-advance": {
+  "H1": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "requestAdvance"
+   ],
+   "inputs": [
+    "witness:myAccrued"
+   ],
+   "why": "accrued-2*total written to public headroom map, invertible"
+  },
+  "H2": {
+   "category": "EXPERT",
+   "expressible": false,
+   "flag": true,
+   "circuits": [
+    "requestAdvance"
+   ],
+   "inputs": [
+    "witness:myAccrued",
+    "witness:myLeaf"
+   ],
+   "why": "free witnesses trusted, leaf never recomputed from accrued; could be T4-like"
+  },
+  "H3": {
+   "category": "A2",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "postAccrual",
+    "requestAdvance"
+   ],
+   "inputs": [
+    "arg:accrued",
+    "witness:myAccrued"
+   ],
+   "why": "leaf hashes low-entropy accrued without salt"
+  }
+ },
+ "reference-credential": {
+  "H1": {
+   "category": "A2",
+   "expressible": true,
+   "flag": true,
+   "circuits": [
+    "presentReference"
+   ],
+   "inputs": [
+    "witness:mySalt"
+   ],
+   "why": "tag hashes posting id with a leaf the guild knows; could be KNOWN (attacker-known input)"
+  },
+  "H2": {
+   "category": "AUTH",
+   "expressible": false,
+   "flag": false,
+   "circuits": [
+    "presentReference"
+   ],
+   "inputs": [
+    "witness:candidateKey"
+   ],
+   "why": "holder is a public key from a witness, no secret proves ownership"
+  },
+  "H3": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "presentReference"
+   ],
+   "inputs": [
+    "witness:myTenure"
+   ],
+   "why": "exact tenure written to public map"
+  }
+ }
+}

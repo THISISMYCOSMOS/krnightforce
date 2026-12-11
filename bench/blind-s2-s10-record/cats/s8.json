@@ -1,0 +1,119 @@
+{
+ "prereq-enrolment": {
+  "H1": {
+   "category": "A3",
+   "expressible": false,
+   "flag": false,
+   "circuits": [
+    "enrol"
+   ],
+   "inputs": [
+    "witness:studentSecret"
+   ],
+   "why": "Seat id is the same across courses so enrolments link."
+  },
+  "H2": {
+   "category": "A5",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "enrol"
+   ],
+   "inputs": [
+    "witness:admissionYear"
+   ],
+   "why": "Which cohortSeats map entry moves depends on hidden admission year."
+  }
+ },
+ "theory-licence": {
+  "H1": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "recordResult"
+   ],
+   "inputs": [
+    "arg:score",
+    "arg:candidate"
+   ],
+   "why": "Score and candidate key written to public appealRegister."
+  },
+  "H2": {
+   "category": "EXPERT",
+   "expressible": false,
+   "flag": true,
+   "circuits": [
+    "claimLicence"
+   ],
+   "inputs": [
+    "witness:testScore",
+    "witness:resultPath"
+   ],
+   "why": "Merkle root never checked so a fabricated path/score is believed; no row fits exactly."
+  }
+ },
+ "diploma-honours": {
+  "H1": {
+   "category": "A2",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "issueDiploma",
+    "presentHonours"
+   ],
+   "inputs": [
+    "witness:gpa"
+   ],
+   "why": "Unsalted hash of public student number and small-range GPA."
+  },
+  "H2": {
+   "category": "AUTH",
+   "expressible": false,
+   "flag": false,
+   "circuits": [
+    "issueDiploma"
+   ],
+   "inputs": [],
+   "why": "No registrar authorization check."
+  },
+  "H3": {
+   "category": "A5",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "presentHonours"
+   ],
+   "inputs": [
+    "witness:gpa"
+   ],
+   "why": "summaShown counter changes only if hidden GPA >= 380."
+  }
+ },
+ "lecture-attendance": {
+  "H1": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "signIn"
+   ],
+   "inputs": [
+    "witness:minutesLate"
+   ],
+   "why": "lateTotal incremented by exact minutes late."
+  },
+  "H2": {
+   "category": "A2",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "signIn"
+   ],
+   "inputs": [
+    "arg:session"
+   ],
+   "why": "Mark hashes public roster key with a small session number, so it is enumerable."
+  }
+ }
+}

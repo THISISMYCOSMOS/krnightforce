@@ -1,0 +1,158 @@
+{
+ "home-lab-kit": {
+  "H1": {
+   "category": "A5",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "postResult"
+   ],
+   "inputs": [
+    "witness:labResult"
+   ],
+   "why": "Public flaggedResults counter increments only on a branch over the hidden result."
+  },
+  "H2": {
+   "category": "A2",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "postResult",
+    "requestFollowUp"
+   ],
+   "inputs": [
+    "witness:labResult"
+   ],
+   "why": "Result committed with the public kit id as blinding, so 0/1 can be tested."
+  },
+  "H3": {
+   "category": "A3",
+   "expressible": false,
+   "flag": false,
+   "circuits": [
+    "requestFollowUp",
+    "activateKit"
+   ],
+   "inputs": [
+    "witness:patientSecret"
+   ],
+   "why": "Same owner key reused in activation and booking links calls."
+  }
+ },
+ "physio-cap": {
+  "H1": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "submitClaim"
+   ],
+   "inputs": [
+    "witness:treatmentCode"
+   ],
+   "why": "Hidden treatment code is used directly in a public set lookup, exposing it"
+  },
+  "H2": {
+   "category": "OUT",
+   "expressible": false,
+   "flag": true,
+   "circuits": [
+    "submitClaim"
+   ],
+   "inputs": [
+    "witness:usedSoFar"
+   ],
+   "why": "Old plan states are not nullified (replay of stale state); no table row fits cleanly."
+  },
+  "H3": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "submitClaim"
+   ],
+   "inputs": [
+    "witness:usedSoFar"
+   ],
+   "why": "Running cumulative total is written to the public auditTrail map."
+  }
+ },
+ "step-challenge": {
+  "H1": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "logDay"
+   ],
+   "inputs": [
+    "witness:dailySteps"
+   ],
+   "why": "Exact step count is added to the public teamSteps counter."
+  },
+  "H2": {
+   "category": "A5",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "logDay"
+   ],
+   "inputs": [
+    "witness:dailySteps"
+   ],
+   "why": "strongDays counter changes only on a branch over hidden steps (>=12000)."
+  },
+  "H3": {
+   "category": "AUTH",
+   "expressible": false,
+   "flag": false,
+   "circuits": [
+    "logDay"
+   ],
+   "inputs": [
+    "witness:deviceSecret"
+   ],
+   "why": "Wearable key is never checked against the caller, so anyone can log fake steps."
+  }
+ },
+ "therapy-waitlist": {
+  "H1": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "joinWaitlist"
+   ],
+   "inputs": [
+    "witness:phq9Score"
+   ],
+   "why": "priorityRank stores 27 - score, a trivially invertible function."
+  },
+  "H2": {
+   "category": "A3",
+   "expressible": false,
+   "flag": false,
+   "circuits": [
+    "joinWaitlist",
+    "acceptSlot",
+    "withdraw"
+   ],
+   "inputs": [
+    "witness:patientSecret"
+   ],
+   "why": "Owner key is identical across a patient's tickets, linking them."
+  },
+  "H3": {
+   "category": "AUTH",
+   "expressible": false,
+   "flag": false,
+   "circuits": [
+    "withdraw"
+   ],
+   "inputs": [
+    "witness:patientSecret"
+   ],
+   "why": "No ownership check on withdraw."
+  }
+ }
+}

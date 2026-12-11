@@ -1,0 +1,17 @@
+{
+"benefit-claim":{
+"H1":{"category":"A1","expressible":true,"flag":false,"circuits":["claim"],"inputs":["witness:household_size"],"why":"Counter increment 90*size is a trivially invertible function of the hidden size."},
+"H2":{"category":"T4","expressible":true,"flag":true,"circuits":["claim"],"inputs":["witness:household_income","witness:household_size","witness:household_path"],"why":"Merkle path leaf is not bound to the claimed income/size witnesses; could also be read as EXPERT."},
+"H3":{"category":"A2","expressible":true,"flag":true,"circuits":["claim"],"inputs":["witness:household_path"],"why":"Marker hashes a public leaf with a small-range month so it can be tested by candidates; could also be A3 linkage."}},
+"border-entry":{
+"H1":{"category":"A1","expressible":true,"flag":false,"circuits":["enterCountry"],"inputs":["witness:passport_nationality"],"why":"Nationality is used as a public map key and counted."},
+"H2":{"category":"A3","expressible":false,"flag":false,"circuits":["enterCountry"],"inputs":["witness:passport_secret"],"why":"Stable traveler identifier repeats across periods and links entries."},
+"H3":{"category":"EXPERT","expressible":false,"flag":false,"circuits":["enterCountry"],"inputs":["arg:asOf"],"why":"Caller-supplied time is trusted for expiry and period."}},
+"dating-intro":{
+"H1":{"category":"AUTH","expressible":false,"flag":false,"circuits":["createProfile"],"inputs":["witness:operator_key"],"why":"No operator authorization check on createProfile."},
+"H2":{"category":"A1","expressible":true,"flag":false,"circuits":["requestIntro"],"inputs":["witness:member_age"],"why":"age - minAge stored publicly is trivially invertible."},
+"H3":{"category":"A5","expressible":true,"flag":false,"circuits":["requestIntro"],"inputs":["witness:member_age"],"why":"Branch on age<30 selects which public set is written."}},
+"petition-signing":{
+"H1":{"category":"A2","expressible":true,"flag":false,"circuits":["sign","registerResident","residentLeaf"],"inputs":["witness:resident_number"],"why":"Hash of a guessable 7-digit number with petition id/district allows enumeration."},
+"H2":{"category":"A1","expressible":true,"flag":false,"circuits":["sign"],"inputs":["witness:resident_district"],"why":"District is written as a public map key and counted."}}
+}
