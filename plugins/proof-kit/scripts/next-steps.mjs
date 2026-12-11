@@ -189,6 +189,15 @@ export const GUIDE = {
 			next: "Compact 컴파일러 0.36.0과 호환되는 @midnight-ntwrk/compact-runtime을 사용해 다시 컴파일한 뒤 실행하세요.",
 		},
 	},
+	"untestable-path": {
+		meaning:
+			"privacy-spec.json hides {input}, a Merkle path the circuit looks up in the ledger. The engine never attacks the path value itself: it attacks the leaf the path proves, and shows the path only when a run with another member's path (T4) is accepted. So whether the path stays hidden was not tested, and this report cannot tell whether T4 ran. This is not a pass.",
+		next: "Check by hand that no circuit puts the path itself on chain (only the root it leads to), and that the circuit compares the path's leaf with the leaf it computes from the caller's secret. List the path as untested.",
+		ko: {
+			meaning: "명세는 {input} 값을 숨기도록 정했습니다. 이 값은 회로가 장부에서 찾아 쓰는 Merkle 경로입니다. 엔진은 경로 값 자체를 공격하지 않고, 경로가 증명하는 리프를 공격합니다. 다른 사람의 경로로 바꾼 실행(T4)이 통과할 때만 경로를 보고하므로, 경로가 숨겨지는지는 테스트하지 않았고 T4가 실행됐는지도 이 결과로는 알 수 없습니다.",
+			next: "경로 자체가 체인에 남지 않는지(경로로 계산한 루트만 남는지), 회로가 경로의 리프를 호출자의 비밀로 계산한 리프와 대조하는지 직접 확인하고, 테스트하지 않은 값으로 표시하세요.",
+		},
+	},
 	"untestable-unread": {
 		meaning:
 			"privacy-spec.json hides {input}, but no circuit read it in this run, so it was not attacked. The engine attacks what one base run of each circuit reads; a value read only in a branch that run does not take is not tested. This is not a pass.",
@@ -393,17 +402,17 @@ export function classify(report, { spec } = {}) {
 	// attacks what one base run reads, so a value read only in another branch is left out.
 	// An input the compiled contract does not declare at all is the plan and code drifting
 	// apart (the map says 코드에 없음), not an untested value.
-	// A Merkle path looked up in the ledger is not an input of its own: the engine attacks the
-	// leaf it proves and checks the path itself with T4 (another member's path), which reports
-	// on the path only when it fails. So a spec that names the path is not left untested.
+	// A Merkle path looked up in the ledger is never an input of its own, read or not: the
+	// engine attacks the leaf it proves and reports the path only when another member's path
+	// (T4) is accepted. The report cannot say whether the path was read or T4 ran, so the path
+	// stays untested, with that reason instead of "no circuit read it".
 	const declared = declaredInputs(report);
 	const paths = ledgerPathInputs(report);
 	for (const h of specData?.hidden ?? []) {
 		if (!h?.input) continue;
 		if (!unread(report, h.input)) continue;
 		if (declared && !declared.has(h.input.replace(/\..*$/, ""))) continue;
-		if (paths.has(h.input.replace(/\..*$/, ""))) continue;
-		add("untestable-unread", null, h.input);
+		add(paths.has(h.input.replace(/\..*$/, "")) ? "untestable-path" : "untestable-unread", null, h.input);
 	}
 	// Linking clues: an input that goes on chain as a tag, gathered over its circuits.
 	const tags = new Map();

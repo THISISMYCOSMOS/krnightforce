@@ -124,10 +124,11 @@ export function resultFor(report, input, places = new Set()) {
 		const declared = declaredInputs(report);
 		if (declared && !declared.has(input.replace(/\..*$/, "")))
 			return { st: "gone", text: "코드에 없음" };
-		// A Merkle path from the ledger has no input of its own: the engine attacks the leaf it
-		// proves and tries another member's path (T4), which reports only a failure.
+		// A Merkle path from the ledger is never an input of its own: the engine attacks the leaf
+		// it proves and reports the path only when another member's path (T4) is accepted. Not
+		// "not read": the report cannot tell whether it was read or whether T4 ran.
 		if (ledgerPathInputs(report).has(input.replace(/\..*$/, "")))
-			return { st: "ok", text: "경로 값 · 다른 사람의 경로로 바꾼 실행에서 실패 없음" };
+			return { st: "untested", text: "테스트 안 함 (경로 값은 직접 공격하지 않음)" };
 		// Declared (or the build cannot be read) but read by no circuit in this run: the engine
 		// attacks what one base run reads, so a value read only in another branch was not tested.
 		return { st: "untested", text: "테스트 안 함 (이번 실행에서 안 읽힘)" };
@@ -331,7 +332,7 @@ function runView(spec, report, title) {
 			untestable:
 				(report.summary?.untestable ?? 0) +
 				(report.summary?.untestableCircuits ?? 0) +
-				items.filter((it) => it.row === "untestable-unread").length,
+				items.filter((it) => it.row === "untestable-unread" || it.row === "untestable-path").length,
 			assumed: report.summary?.assumed ?? 0,
 			unshown: items.filter((it) => it.row === "note-tag-direct").length,
 			unchecked: report.summary?.unchecked ?? 0,
