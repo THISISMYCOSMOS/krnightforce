@@ -500,7 +500,34 @@ proof-kit: 1 changed contract(s) were not checked: the project has no @midnight-
 
 사전 기록 규칙으로는 "보강 실패"입니다. 걱정 끌어내기 차이는 1.0에서 0.33으로 줄었지만, 놓치면 안 되는 지점은 크게 졌습니다. 한 번에 하나만 묻는 쪽은 같은 4턴 안에 다룬 지점이 적어서, 7턴까지 갔다면 차이가 줄었을 수 있지만 재지 않았습니다. 다음 고침은 질문 수는 그대로 두고, 첫 답에서 그 지점들을 추천값으로 먼저 깔아 두는 것입니다.
 
-**엔진 블라인드 측정 S0 (2026-12-07, 엔진 d167994).** 엔진을 모르는 다른 모델이 구멍 판과 고친 판 4쌍, 구멍 10개를 쓰고 측정 전까지 열지 않았습니다. 사전 기록 기준으로 시험할 수 있는 구멍 6개 중 5개를 찾았습니다(표현 불가 3, 시험 못 함 1). 세트 작성자의 설명 오류로 구멍 하나를 빼면 5개 중 4개입니다. 고친 판에서도 실패 13건이 나와 완료 기준(고친 판 실패 0)은 통과하지 못했습니다. 같은 입력 3회 실행은 16/16 같았고, 계약당 최대 1.6초였습니다. 재현율 추정이 아닙니다. 고친 엔진은 새 블라인드 세트 S1로 12월 11일에 다시 잽니다([prereg-s1.md](docs/prereg-s1.md)).
+**엔진 블라인드 측정 S0 (2026-12-07, 엔진 d167994).** 엔진을 모르는 다른 모델이 구멍 판과 고친 판 4쌍, 구멍 10개를 쓰고 측정 전까지 열지 않았습니다. 사전 기록 기준으로 시험할 수 있는 구멍 6개 중 5개를 찾았습니다(표현 불가 3, 시험 못 함 1). 세트 작성자의 설명 오류로 구멍 하나를 빼면 5개 중 4개입니다. 고친 판에서도 실패 13건이 나와 완료 기준(고친 판 실패 0)은 통과하지 못했습니다. 같은 입력 3회 실행은 16/16 같았고, 계약당 최대 1.6초였습니다. 재현율 추정이 아닙니다. 이 결과로 고친 엔진을 아래 S1과 S2–S10으로 다시 쟀습니다.
+
+**엔진 블라인드 측정 S1, S2–S10 (2026-12-11, 엔진 3f036cb).** S0 결과로 고친 엔진을 새 세트로 쟀습니다. 세트마다 새 맥락의 Claude Sonnet이 엔진을 보지 않고 구멍 판과 고친 판을 짝으로 썼고, 세트는 암호화해 봉인한 뒤 측정 전까지 열지 않았습니다. 격리에는 빈틈이 있었습니다. S2–S10은 기록 세션이 지시문의 암호 자리를 채웠고, 같은 컨테이너에서 병렬로 쓴 작성자들이 서로의 암호를 프로세스 목록으로 볼 수 있었으며, 지시문의 금지 주제 목록에 이전 공격 범주를 가리키는 말이 있었습니다([부록](docs/prereg-s2-s10-addendum.md) 8절). 누가 다른 세트를 실제로 봤는지는 확인할 수 없습니다. S1(4쌍)이 사전 기록한 본 측정이고([prereg-s1.md](docs/prereg-s1.md)), S2–S10(9세트 36쌍)은 판정을 바꾸지 않는 추가 측정입니다([prereg-s2-s10.md](docs/prereg-s2-s10.md), [부록](docs/prereg-s2-s10-addendum.md)).
+
+| 세트 | 심은 구멍 | 시험 가능한 구멍 중 찾음 | 엔진 범위 밖 | 회로를 시험 못 함 | 고친 판 실패 |
+| --- | --- | --- | --- | --- | --- |
+| S1 (본 측정, 4쌍) | 11 | 2/4 | 2 | 5 | 9 |
+| S2–S10 (추가 측정, 36쌍) | 97 | 31/47 | 34 | 16 | 25 |
+| 합계 | 108 | 33/51 | 36 | 21 | 34 |
+
+"시험 가능한 구멍"은 엔진 공격으로 잡을 수 있는 종류이고, 그 회로를 엔진이 실제로 실행한 구멍입니다. "엔진 범위 밖"은 연결(A3)처럼 엔진에 아직 없는 공격으로만 잡히는 구멍, "회로를 시험 못 함"은 기준 실행이 권한 확인 같은 곳에서 멈춰 그 회로를 공격하지 못한 경우입니다. 심은 구멍 전체로 보면 33/108입니다.
+
+| 기준 | 합격선 | S1 | S2–S10 |
+| --- | --- | --- | --- |
+| J1 | 시험 가능한 구멍을 모두 찾음 | 2/4, 불통과 | 31/47, 불통과 |
+| J3 | 고친 판 실패 0 | 9건, 불통과 | 25건, 불통과 |
+| J2·J4 | 요약 줄의 시험 못 함·확인 못 하는 항목 수가 명세와 맞음 | 8/8, 통과 | 72/72, 통과 |
+| J6 | 같은 입력 3회 실행 결과가 같음 | 8/8, 통과 | 72/72, 통과 |
+| D3 | 계약당 10초 이하, AI 호출 없음 | 통과(최대 1.34초) | 불통과(72개 중 8개가 10초 넘음, 최대 84.6초) |
+
+J1과 J3의 공식 판정은 사전 기록대로 S1로 하며, 둘 다 불통과입니다. 재현율 추정이 아닙니다.
+
+- **세는 방법.** S1의 sealed-auction H1은 같은 해시를 거꾸로 푼 실패가 구멍이 있는 회로가 아니라 다른 회로에서만 나와 놓침으로 셌습니다(넓게 세면 3/4). S1은 실패를 하나씩 사람이 구멍에 맞췄습니다. S2–S10은 사전에 정한 문자열 규칙으로 먼저 맞추고(일치 7행), 애매한 40행은 결과를 본 측정 세션(Claude Opus)이 판정 초안을 쓰고 사용자가 그대로 확정했습니다. 문자열 규칙만으로 세면 6/47입니다. 엔진 범위 안팎을 가른 범주는 결과를 보지 않은 분류자(Sonnet)가 정했고, 범주가 어긋나 보이는 놓침 3개를 범위 밖으로 바꾸면 31/44지만 규칙대로 바꾸지 않았습니다.
+- **놓친 이유.** S2–S10에서 놓친 16개 중 9개는 [한계와 범위 밖](#한계와-범위-밖)에 공개한 엔진 한계와 같은 꼴입니다. 4개는 이름만 보고 엔트로피가 높다고 가정한 값(농장 번호, 7자리 주민 번호 등)이라 후보를 대입하지 않았거나 그 값에 가려졌다고 본 경우이고, 2개는 해시 없이 곱셈만 해서 공개한 값, 3개는 공격자가 아는 값으로 가린 값(`masked`)입니다. S1에서 놓친 rental-prequal H1도 이름으로 엔트로피를 가정한 경우입니다. 나머지 7개는 범주 논란 3, 작성자 명세가 그 공개를 허용 1, 엔진이 받는 입력 밖 1, 입력은 시험 못 했는데 회로는 시험됨 1, 원인 미확인 1입니다.
+- **고친 판 실패.** 원시 개수이며 사람이 아직 하나씩 보지 않았습니다. S2–S10의 21행(25건) 중 15행은 한 호출에서 같은 비밀을 두 번 읽는 것(T2)과 경로가 호출자 leaf에 묶이지 않은 것(T4)입니다. 작성자가 적지 않은 실제 구멍인지 엔진의 헛 실패인지는 사람이 봐야 합니다. S1 9건 중 8건은 명세가 글(`acceptedLeakage`)로만 허용했거나 다른 회로에서만 허용한 공개입니다.
+- **측정한 엔진과 지금 플러그인 엔진.** 측정한 엔진은 S0 결과로 고친 판(커밋 3f036cb, [PR 8](https://github.com/THISISMYCOSMOS/krnightforce/pull/8))이고, PR 8은 아직 main에 병합하지 않았습니다. 그래서 지금 플러그인에 든 엔진에는 그 고침(명세의 `fact` 확인, 이미 공개된 id, leaf 인자 없는 Merkle 경로)이 없습니다. 측정 동안 엔진은 사전 기록대로 고정했습니다.
+
+결과 기록: [S1](bench/blind-s1-record/RESULT.md), [S2–S10](bench/blind-s2-s10-record/RESULT.md)(확정 판정 [adjudication.json](bench/blind-s2-s10-record/adjudication.json), 봉인 사본 `seals/`, 범주표 `cats/`).
 
 **아직 안 한 것.** 사람이 직접 쓰는 시험(설치 10분, 지도 이해)은 아직 없습니다. 실제 Claude Code 대화에서 훅이 지도를 다시 그리는 것도 사용자 PC에서 확인하기 전입니다.
 
@@ -622,14 +649,14 @@ cd packages/proof-kit && npm install && COMPACTC=<compactc 경로> npm run fixtu
 | `docs/design-guide/walkthrough-*.md` | 따라 하기: [건강 정보](docs/design-guide/walkthrough-health-credential.md), [차 동호회](docs/design-guide/walkthrough-car-club.md), [장학금](docs/design-guide/walkthrough-scholarship.md) |
 | `plugins/proof-kit/` | 명령 세 개(`commands/`), 스킬 세 개와 참고 문서(`skills/`), 훅, 한 파일로 묶은 엔진(`engine/`) |
 | `packages/proof-kit/` | 엔진과 CLI |
-| `bench/` | 시나리오 8쌍과 정답표 형식 |
+| `bench/` | 시나리오 8쌍과 정답표 형식, 블라인드 세트(암호화)와 측정 기록(`blind-s1-record/`, `blind-s2-s10-record/`) |
 | `spike/a1-differential/` | 엔진을 만들기 전에 로컬 실행과 장부 기록 비교가 되는지 확인한 초기 실험 |
 
 ## English
 
 Proof Kit is a Claude Code plugin for planning Midnight apps. While you plan with Claude (`/proof:spec`), it draws a map of where each value sits: only on the user's device, proved as a condition only, or public on chain. Claude asks one question per reply, centred on four Midnight-specific ones (where each value sits, whether a sentence holds as one circuit, what happens to hidden values on leave/loss/reissue, who gains from the hiding and which promises conflict), plus confirmation questions. Every time the spec is saved, a hook redraws the map with a script (no AI call, same layout for the same spec) and an open page reloads. Once contract code exists, the engine runs the compiled contract locally with varied inputs and marks values that differ from the plan in red on the same map. Verdicts come only from execution, never from an LLM; a pass means "not reproduced by this attack list", not "safe".
 
-Measured as is, with model users and model graders, no human test yet. Reading the service flow from the map alone: new map 39/41, plain Claude drawing 41/41 (ceiling, no difference). Finding a leaking value and spotting changes after a fix: tie with a plain Claude drawing (3/3, 6/6, pilot). Ten planning scenarios: must-catch points 54/68 vs plain Claude 55/68, traps 0 vs 3, unspoken worries drawn out 2.9 vs 3.9, flow read from the final picture 0.74 vs 0.93; the pre-registered key criteria failed. A two-topic comparison on an earlier build (3fa11c2, draft before review): readers preferred plain Claude 6 of 6 times. After changing the skill (caaed11), six new scenarios: one question per reply against 3.58, unspoken worries 7.0 vs 7.33 (counted as equal), must-catch points 0.61 vs 0.86 (lost), traps 0 vs 0; by the pre-registered rule the fix failed. Engine blind set S0: 5 of 6 testable holes found (4 of 5 after removing one set-description error), 13 failures on fixed versions, so the criterion failed; S1 is measured on December 11. Live redraw was checked by running the plugin's scripts in a cloud container, not yet in a real Claude Code session on a user's PC. Engine gaps reproduced in an external code review (Dec 11) are listed in the Korean section 한계와 범위 밖; the engine is frozen for the pre-registered measurements, so only the Stop hook and the map now report them. Install inside Claude Code: `/plugin marketplace add THISISMYCOSMOS/krnightforce`, then `/plugin install proof@krnightforce`. Execution checks need Compact compiler 0.36.0 (`compact update 0.36.0`; plain `compact update` installs 0.37.0, whose output needs runtime 0.22.0) and `npm install @midnight-ntwrk/compact-runtime@0.21.0` in the project (a plain install brings 0.22.0, which rejects 0.36.0 output). On Windows, run Claude Code inside WSL. The step-by-step guide (Korean) is the section 시작하기, and a script for user tests is in [docs/user-test.md](docs/user-test.md).
+Measured as is, with model users and model graders, no human test yet. Reading the service flow from the map alone: new map 39/41, plain Claude drawing 41/41 (ceiling, no difference). Finding a leaking value and spotting changes after a fix: tie with a plain Claude drawing (3/3, 6/6, pilot). Ten planning scenarios: must-catch points 54/68 vs plain Claude 55/68, traps 0 vs 3, unspoken worries drawn out 2.9 vs 3.9, flow read from the final picture 0.74 vs 0.93; the pre-registered key criteria failed. A two-topic comparison on an earlier build (3fa11c2, draft before review): readers preferred plain Claude 6 of 6 times. After changing the skill (caaed11), six new scenarios: one question per reply against 3.58, unspoken worries 7.0 vs 7.33 (counted as equal), must-catch points 0.61 vs 0.86 (lost), traps 0 vs 0; by the pre-registered rule the fix failed. Engine blind set S0: 5 of 6 testable holes found (4 of 5 after removing one set-description error), 13 failures on fixed versions, so the criterion failed. The engine fixed after S0 (commit 3f036cb, PR 8, not merged into main yet, so the plugin's bundled engine does not have those fixes) was measured on new sealed sets on December 11: S1, the pre-registered measurement, found 2 of 4 testable holes (one counted strictly as missed); S2–S10, an additional measurement, found 31 of 47; 33 of 51 combined. Fixed versions still had 9 and 25 failures, so J1 and J3 failed; in S2–S10, 8 of 72 contracts took over 10 seconds (max 84.6 s). Of the 16 holes missed in S2–S10, 9 match engine limits already disclosed in 한계와 범위 밖. Records: bench/blind-s1-record/ and bench/blind-s2-s10-record/. Not a recall estimate. Live redraw was checked by running the plugin's scripts in a cloud container, not yet in a real Claude Code session on a user's PC. Engine gaps reproduced in an external code review (Dec 11) are listed in the Korean section 한계와 범위 밖; the engine is frozen for the pre-registered measurements, so only the Stop hook and the map now report them. Install inside Claude Code: `/plugin marketplace add THISISMYCOSMOS/krnightforce`, then `/plugin install proof@krnightforce`. Execution checks need Compact compiler 0.36.0 (`compact update 0.36.0`; plain `compact update` installs 0.37.0, whose output needs runtime 0.22.0) and `npm install @midnight-ntwrk/compact-runtime@0.21.0` in the project (a plain install brings 0.22.0, which rejects 0.36.0 output). On Windows, run Claude Code inside WSL. The step-by-step guide (Korean) is the section 시작하기, and a script for user tests is in [docs/user-test.md](docs/user-test.md).
 
 ## License
 
