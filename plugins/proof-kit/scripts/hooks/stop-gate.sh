@@ -178,9 +178,11 @@ fi
 
 mkdir -p "$STATE/build" "$STATE/reports"
 touch "$STATE/checked"
-# Each contract keeps its latest result: reports/<key>.rank (5 failure, 4 not tested,
-# 3 untestable inputs, 2 no failure but notices to check, 1 clean) and reports/<key>.json
-# (none when it was not tested). The folders to redraw are listed in maps.dirs; the maps are
+# Each contract keeps its result per content (the contract and the spec beside it, as in
+# checked): reports/<key>/<hash>.rank (5 failure, 4 not tested, 3 untestable inputs, 2 no
+# failure but notices to check, 1 clean) and <hash>.json (none when it was not tested), the
+# last 8 contents of each. The map reads the one for the current content, so a contract put
+# back to contents checked before shows that result, not the last run's. The folders to redraw are listed in maps.dirs; the maps are
 # drawn after the loop, one per folder. The list is cleared only once they are drawn, so a run
 # cut short still has the next stop draw the folders it had already checked.
 # One name per contract path and never the same for two (a/b and a_b differ): each "_" "/"
@@ -189,14 +191,19 @@ contract_key() {
 	printf '%s' "${1%.compact}" | sed 's/_/_u/g; s#/#_s#g; s/ /_w/g'
 }
 map_entry() {
-	local f="$1" rank="$2" key
-	key=$(contract_key "$f")
-	printf '%s\n' "$rank" >"$STATE/reports/$key.rank"
+	local f="$1" rank="$2" hash="$3" kept old
+	kept="$STATE/reports/$(contract_key "$f")"
+	mkdir -p "$kept"
+	printf '%s\n' "$rank" >"$kept/$hash.rank"
 	if [ "$rank" = 4 ]; then
-		rm -f "$STATE/reports/$key.json"
+		rm -f "$kept/$hash.json"
 	else
-		cp "$STATE/report.json" "$STATE/reports/$key.json"
+		cp "$STATE/report.json" "$kept/$hash.json"
 	fi
+	# shellcheck disable=SC2012 # the names are hex hashes
+	ls -t "$kept"/*.rank | tail -n +9 | while IFS= read -r old; do
+		rm -f "$old" "${old%.rank}.json"
+	done
 	if [ -f "$(dirname "$f")/privacy-spec.json" ]; then
 		printf '%s\n' "$(dirname "$f")" >>"$STATE/maps.dirs"
 	fi
@@ -261,16 +268,34 @@ CONTRACTS=$(printf '%s\n' "$CONTRACTS" | grep . | sort -u || true)
 # Without git, last-run marks what was checked; it moves only once every file was, so a
 # run cut short leaves the remaining files changed for the next stop.
 touch "$STATE/run-start"
+# The end of one contract's check: keep what it adds to the messages and record it, or, for
+# a quiet run that only rebuilt a kept result, drop what it added.
+finish_item() {
+	if [ -n "$quiet" ]; then
+		PROBLEMS=${PROBLEMS:0:p0}
+		NOTICES=${NOTICES:0:n0}
+		return
+	fi
+	keep_pending "$PEND/$ckey.problems" "${PROBLEMS:p0}"
+	keep_pending "$PEND/$ckey.notices" "${NOTICES:n0}"
+	printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
+}
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	# The contract and the spec beside it: a changed spec makes the contract new again.
 	hash=$(sha "$f" "$(dirname "$f")/privacy-spec.json")
+	ckey=$(contract_key "$f")
+	# Checked before: its result is not said again. When the map needs its kept result and
+	# that is gone (only the last 8 contents are kept), it is run again quietly to rebuild it.
+	quiet=""
 	if grep -qxF "$hash $f" "$STATE/checked"; then
-		continue
+		if [ ! -f "$(dirname "$f")/privacy-spec.json" ] || [ -f "$STATE/reports/$ckey/$hash.rank" ]; then
+			continue
+		fi
+		quiet=1
 	fi
 	# Recorded only once the check has finished, so a run cut short (hook timeout) is
 	# checked again at the next stop instead of passing from then on.
-	ckey=$(contract_key "$f")
 	p0=${#PROBLEMS}
 	n0=${#NOTICES}
 	out="$STATE/build/$ckey"
@@ -278,10 +303,8 @@ while IFS= read -r f; do
 	if ! compile "$f" "$out" >/dev/null 2>"$STATE/compile.err"; then
 		PROBLEMS+="- $f: does not compile, so it was not tested ($(head -n 1 "$STATE/compile.err"))"$'\n'
 		PROBLEMS+="  Next: fix the compile error, then let the check run again (or run /proof:attack)."$'\n'
-		map_entry "$f" 4
-		keep_pending "$PEND/$ckey.problems" "${PROBLEMS:p0}"
-		keep_pending "$PEND/$ckey.notices" "${NOTICES:n0}"
-		printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
+		map_entry "$f" 4 "$hash"
+		finish_item
 		continue
 	fi
 	set +e
@@ -297,12 +320,12 @@ while IFS= read -r f; do
 		# No failure is not clean while the hook still asks to check something (an input no
 		# circuit read, a value not tried): that contract outranks a clean one beside it.
 		case "$code" in
-		1) map_entry "$f" 5 ;;
-		3) map_entry "$f" 3 ;;
-		*) if [ -n "$guide" ]; then map_entry "$f" 2; else map_entry "$f" 1; fi ;;
+		1) map_entry "$f" 5 "$hash" ;;
+		3) map_entry "$f" 3 "$hash" ;;
+		*) if [ -n "$guide" ]; then map_entry "$f" 2 "$hash"; else map_entry "$f" 1 "$hash"; fi ;;
 		esac
 		;;
-	*) map_entry "$f" 4 ;;
+	*) map_entry "$f" 4 "$hash" ;;
 	esac
 	case "$code" in
 	0)
@@ -321,9 +344,7 @@ process.stdout.write(`${s.failures} failure(s), ${s.untestable} untestable input
 		PROBLEMS+="  Next: read the engine error; if @midnight-ntwrk/compact-runtime is missing, run npm install @midnight-ntwrk/compact-runtime in the project."$'\n'
 		;;
 	esac
-	keep_pending "$PEND/$ckey.problems" "${PROBLEMS:p0}"
-	keep_pending "$PEND/$ckey.notices" "${NOTICES:n0}"
-	printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
+	finish_item
 done <<<"$CONTRACTS"
 mv "$STATE/run-start" "$STATE/last-run"
 
@@ -333,23 +354,25 @@ if [ -s "$STATE/maps.dirs" ]; then
 	while IFS= read -r dir; do
 		best=0
 		pick=""
+		pick_kept=""
 		names=""
 		for c in "$dir"/*.compact; do
 			[ -f "$c" ] || continue
 			c=${c#./}
-			key=$(contract_key "$c")
-			[ -f "$STATE/reports/$key.rank" ] || continue
-			rank=$(head -n 1 "$STATE/reports/$key.rank")
+			kept="$STATE/reports/$(contract_key "$c")/$(sha "$c" "$dir/privacy-spec.json")"
+			[ -f "$kept.rank" ] || continue
+			rank=$(head -n 1 "$kept.rank")
 			names+="${names:+, }$c"
 			if [ "$rank" -gt "$best" ]; then
 				best=$rank
 				pick=$c
+				pick_kept=$kept
 			fi
 		done
 		[ -n "$pick" ] || continue
 		spec_file="$dir/privacy-spec.json"
 		map_file="$dir/privacy-map.html"
-		rep="$STATE/reports/$(contract_key "$pick").json"
+		rep="$pick_kept.json"
 		drawn=""
 		if [ ! -f "$rep" ]; then
 			if node "$PK_PLUGIN_ROOT/scripts/plan-map.mjs" --spec "$spec_file" --live \

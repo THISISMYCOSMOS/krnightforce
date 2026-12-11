@@ -356,6 +356,44 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(await stop()).toEqual({});
 	}, 120_000);
 
+	it("shows the result of a contract's current contents after it is put back", async () => {
+		// a-x is clean, then fails, then is put back to its clean contents, which are not
+		// checked again; a change beside it must not redraw the map with a-x's old failure.
+		writeFileSync(
+			join(bin, "fake-compactc"),
+			'#!/usr/bin/env bash\nif grep -q HOLED "$2"; then name=member-holed; else name=owner-fixed; fi\ncp -r "$FAKE_BUILDS/$name/." "$3/"\n',
+			{ mode: 0o755 },
+		);
+		const clean = readFileSync(join(sources, "owner-fixed.compact"), "utf8");
+		const holed = `${readFileSync(join(sources, "member-holed.compact"), "utf8")}\n// HOLED\n`;
+		writeFileSync(join(project, "privacy-spec.json"), JSON.stringify({ hidden: [] }));
+		writeFileSync(join(project, "a-x.compact"), clean);
+		await stop();
+		writeFileSync(join(project, "a-x.compact"), holed);
+		expect((await stop()).reason).toContain("a-x.compact: 1 failure(s)");
+		writeFileSync(join(project, "a-x.compact"), clean);
+		writeFileSync(join(project, "b-y.compact"), clean);
+		await stop();
+		const page = readFileSync(join(project, "privacy-map.html"), "utf8");
+		expect(page).toContain('"failures":0');
+		expect(page).not.toContain('"failures":1');
+	}, 120_000);
+
+	it("rebuilds a kept result that is gone, without saying it again", async () => {
+		// Only the last 8 contents of a contract keep their result. A checked contract whose
+		// result is gone must not drop out of the map, so a clean one beside it covers it.
+		aliasContracts({ "a-x": "member-holed", "b-y": "owner-fixed" });
+		copyFileSync(join(sources, "member-holed.compact"), join(project, "a-x.compact"));
+		writeFileSync(join(project, "privacy-spec.json"), JSON.stringify({ hidden: [] }));
+		expect((await stop()).reason).toContain("a-x.compact: 1 failure(s)");
+		rmSync(join(project, ".proofkit-cache", "stop-gate", "reports"), { recursive: true });
+		copyFileSync(join(sources, "owner-fixed.compact"), join(project, "b-y.compact"));
+		expect(await stop()).toEqual({});
+		const page = readFileSync(join(project, "privacy-map.html"), "utf8");
+		expect(page).toContain("a-x.compact");
+		expect(page).toContain('"failures":1');
+	}, 120_000);
+
 	it("checks the contract again when the spec beside it changes, and shows the lines it allows", async () => {
 		addContract("member-holed");
 		git("add", "-A");
