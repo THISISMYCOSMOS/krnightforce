@@ -189,6 +189,15 @@ export const GUIDE = {
 			next: "Compact 컴파일러 0.36.0과 호환되는 @midnight-ntwrk/compact-runtime을 사용해 다시 컴파일한 뒤 실행하세요.",
 		},
 	},
+	"note-ledger-path": {
+		meaning:
+			"privacy-spec.json hides {input}, a Merkle path the circuit looks up in the ledger. The engine never attacks the path value itself: it attacks the leaf the path proves, and shows the path only when a run with another member's path (T4) is accepted. So whether the path stays hidden was not tested, and this report cannot tell whether T4 ran. This is not a pass.",
+		next: "Check by hand that no circuit puts the path itself on chain (only the root it leads to), and that the circuit compares the path's leaf with the leaf it computes from the caller's secret. List the path as untested.",
+		ko: {
+			meaning: "명세는 {input} 값을 숨기도록 정했습니다. 이 값은 회로가 장부에서 찾아 쓰는 Merkle 경로입니다. 엔진은 경로 값 자체를 공격하지 않고, 경로가 증명하는 리프를 공격합니다. 다른 사람의 경로로 바꾼 실행(T4)이 통과할 때만 경로를 보고하므로, 경로가 숨겨지는지는 테스트하지 않았고 T4가 실행됐는지도 이 결과로는 알 수 없습니다.",
+			next: "경로 자체가 체인에 남지 않는지(경로로 계산한 루트만 남는지), 회로가 경로의 리프를 호출자의 비밀로 계산한 리프와 대조하는지 직접 확인하고, 테스트하지 않은 값으로 표시하세요.",
+		},
+	},
 	"untestable-unread": {
 		meaning:
 			"privacy-spec.json hides {input}, but no circuit read it in this run, so it was not attacked. The engine attacks what one base run of each circuit reads; a value read only in a branch that run does not take is not tested. This is not a pass.",
@@ -307,10 +316,10 @@ export const GUIDE = {
 	},
 	"stop-engine": {
 		meaning: "{input} changed and the engine could not run on it, so it was not tested.",
-		next: "Read the engine error. If it says @midnight-ntwrk/compact-runtime is missing, run `npm install @midnight-ntwrk/compact-runtime` in the project.",
+		next: "Read the engine error. If it says @midnight-ntwrk/compact-runtime is missing, or `Version mismatch: compiled code expects X`, run `npm install @midnight-ntwrk/compact-runtime@X` in the project (0.21.0 for Compact compiler 0.36.0; a newer runtime rejects that compiler's output).",
 		ko: {
 			meaning: "변경한 계약({input})에서 엔진이 실행되지 않아 테스트하지 못했습니다.",
-			next: "엔진 오류를 확인하세요. @midnight-ntwrk/compact-runtime이 없다는 오류가 나오면 프로젝트에서 npm install @midnight-ntwrk/compact-runtime을 실행하세요.",
+			next: "엔진 오류를 확인하세요. @midnight-ntwrk/compact-runtime이 없거나 `Version mismatch: compiled code expects X`가 나오면 프로젝트에서 npm install @midnight-ntwrk/compact-runtime@X를 실행하세요. Compact 컴파일러 0.36.0에는 0.21.0이 맞고, 더 새 런타임은 이 컴파일러의 결과를 거부합니다.",
 		},
 	},
 };
@@ -402,12 +411,19 @@ export function classify(report, { spec } = {}) {
 	// attacks what one base run reads, so a value read only in another branch is left out.
 	// An input the compiled contract does not declare at all is the plan and code drifting
 	// apart (the map says 코드에 없음), not an untested value.
+	// A Merkle path looked up in the ledger is never an input of its own, read or not: the
+	// engine attacks the leaf it proves and reports the path only when another member's path
+	// (T4) is accepted. The report cannot say whether the path was read or T4 ran, so the path
+	// stays untested on the map, with that reason instead of "no circuit read it". The hook
+	// shows it as a notice, like an assumed entropy, and does not block every membership
+	// contract on it: what can go wrong with a path (another member's path) is what T4 tries.
 	const declared = declaredInputs(report);
+	const paths = ledgerPathInputs(report);
 	for (const h of specData?.hidden ?? []) {
 		if (!h?.input) continue;
 		if (!unread(report, h.input)) continue;
 		if (declared && !declared.has(h.input.replace(/\..*$/, ""))) continue;
-		add("untestable-unread", null, h.input);
+		add(paths.has(h.input.replace(/\..*$/, "")) ? "note-ledger-path" : "untestable-unread", null, h.input);
 	}
 	// A spec range the engine could not use (Codex review C3): it took the value from its name as
 	// a high-entropy secret, so the value it hid lay outside the range and trying the range
@@ -481,9 +497,8 @@ export function unread(report, input) {
  */
 export function declaredInputs(report) {
 	try {
-		const file = join(report.contract ?? "", "compiler", "contract-info.json");
-		if (!report.contract || !existsSync(file)) return null;
-		const info = JSON.parse(readFileSync(file, "utf8"));
+		const info = contractInfo(report);
+		if (!info) return null;
 		return new Set([
 			...(info.witnesses ?? []).map((w) => `witness:${w.name}`),
 			...(info.circuits ?? []).flatMap((c) => (c.arguments ?? []).map((a) => `arg:${a.name}`)),
@@ -491,6 +506,36 @@ export function declaredInputs(report) {
 	} catch {
 		return null;
 	}
+}
+
+/** The compiled contract's contract-info.json from the build the report names, or null. */
+function contractInfo(report) {
+	const file = join(report?.contract ?? "", "compiler", "contract-info.json");
+	if (!report?.contract || !existsSync(file)) return null;
+	return JSON.parse(readFileSync(file, "utf8"));
+}
+
+/**
+ * The Merkle path witnesses the engine looks up in the ledger (`witness:<name>`): a witness
+ * that takes an argument and returns a MerkleTreePath, the same rule as the engine. Read from
+ * the build, or from the setup line the report keeps for each one. Empty when neither says.
+ */
+export function ledgerPathInputs(report) {
+	const out = new Set();
+	try {
+		for (const w of contractInfo(report)?.witnesses ?? [])
+			if (
+				w["result type"]?.["type-name"] === "Struct" &&
+				w["result type"]?.name === "MerkleTreePath" &&
+				(w.arguments ?? []).length >= 1
+			)
+				out.add(`witness:${w.name}`);
+	} catch {}
+	for (const line of report?.setup?.witnesses ?? []) {
+		const m = /^(\S+) = path of its leaf/.exec(String(line));
+		if (m) out.add(`witness:${m[1]}`);
+	}
+	return out;
 }
 
 function specEntries(spec) {
@@ -556,7 +601,7 @@ export function guideText(report, { hook = false } = {}) {
 			(i) =>
 				!hook ||
 				i.row === null ||
-				/^(no-spec|fail-|link-clue|untestable|public-spec|note-assumed-entropy|note-tag-direct)/.test(
+				/^(no-spec|fail-|link-clue|untestable|public-spec|note-assumed-entropy|note-tag-direct|note-ledger-path)/.test(
 					i.row,
 				),
 		)

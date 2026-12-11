@@ -173,7 +173,7 @@ skip_notice() {
 }
 
 if [ -z "$ENGINE" ]; then
-	skip_notice "the project has no @midnight-ntwrk/compact-runtime, which the engine needs to run a contract. Run npm install @midnight-ntwrk/compact-runtime in the project, and the check runs at the next stop."
+	skip_notice "the project has no @midnight-ntwrk/compact-runtime, which the engine needs to run a contract. Run npm install @midnight-ntwrk/compact-runtime@0.21.0 in the project (the runtime Compact compiler 0.36.0 needs; a newer one rejects its output), and the check runs at the next stop."
 fi
 # Without a compiler every contract would read as "does not compile" and be recorded as
 # checked, so it would not be tested once the compiler is installed.
@@ -379,7 +379,14 @@ process.stdout.write(`${s.failures} failure(s), ${s.untestable} untestable input
 		;;
 	*)
 		PROBLEMS+="- $f: the engine could not run, so it was not tested (exit $code: $(head -n 1 "$STATE/attack.err"))"$'\n'
-		PROBLEMS+="  Next: read the engine error; if @midnight-ntwrk/compact-runtime is missing, run npm install @midnight-ntwrk/compact-runtime in the project."$'\n'
+		# The compiler and the project's runtime must match: compactc 0.36.0 output loads only
+		# under compact-runtime 0.21.0, and a plain npm install now brings a newer one.
+		want=$(sed -n 's/.*compiled code expects \([0-9][0-9.a-z-]*\), runtime is \([0-9][0-9.a-z-]*\).*/\1 \2/p' "$STATE/attack.err" | head -n 1)
+		if [ -n "$want" ]; then
+			PROBLEMS+="  Next: the project's @midnight-ntwrk/compact-runtime is ${want#* } but the compiled contract needs ${want%% *}: run npm install @midnight-ntwrk/compact-runtime@${want%% *} in the project, then let the check run again."$'\n'
+		else
+			PROBLEMS+="  Next: read the engine error; if @midnight-ntwrk/compact-runtime is missing, run npm install @midnight-ntwrk/compact-runtime@0.21.0 in the project (the runtime Compact compiler 0.36.0 needs)."$'\n'
+		fi
 		;;
 	esac
 	finish_item

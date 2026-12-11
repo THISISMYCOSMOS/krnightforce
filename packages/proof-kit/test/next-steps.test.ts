@@ -304,6 +304,44 @@ describe("next-steps guide", () => {
 		);
 	});
 
+	it("lists a ledger Merkle path as untested with its own reason, not as unread", () => {
+		const dir = mkdtempSync(join(tmpdir(), "next-steps-path-"));
+		const spec = join(dir, "privacy-spec.json");
+		writeFileSync(spec, JSON.stringify({ hidden: [{ input: "witness:cred_path" }] }));
+		const b = mkdtempSync(join(tmpdir(), "next-steps-build-"));
+		mkdirSync(join(b, "compiler"));
+		writeFileSync(
+			join(b, "compiler", "contract-info.json"),
+			JSON.stringify({
+				witnesses: [
+					{ name: "secret" },
+					{
+						name: "cred_path",
+						arguments: [{ name: "leaf" }],
+						"result type": { "type-name": "Struct", name: "MerkleTreePath" },
+					},
+				],
+				circuits: [],
+			}),
+		);
+		const units = [
+			{
+				circuit: "show",
+				status: "tested",
+				inputs: [{ input: "witness:secret", status: "tested", findings: [] }],
+			},
+		];
+		const rows = (r: unknown) => classifyReport(r).map((i) => `${i.row} ${i.input}`);
+		expect(rows({ spec, contract: b, units })).toContain("note-ledger-path witness:cred_path");
+		expect(rows({ spec, contract: b, units })).not.toContain("untestable-unread witness:cred_path");
+		// From the report's setup line alone (build moved or unreadable).
+		const setup = { witnesses: ["cred_path = path of its leaf in the ledger's Merkle tree"] };
+		expect(rows({ spec, units, setup })).toContain("note-ledger-path witness:cred_path");
+		expect(nextSteps.guideText({ spec, units, setup }, { hook: true })).toContain(
+			"[note-ledger-path] witness:cred_path",
+		);
+	});
+
 	it("shows the Stop hook a tag that was not tried or not made by a hash", () => {
 		// Codex review C4 and C6: neither is a failure, and neither is shown hidden.
 		const tag = (derived: string, evidence: Record<string, unknown>) => ({
