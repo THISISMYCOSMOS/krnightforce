@@ -46,7 +46,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { GUIDE, classify, declaredInputs, fill, ledgerPathInputs } from "./next-steps.mjs";
+import { GUIDE, classify, declaredInputs, fill, ledgerPathInputs, specRange } from "./next-steps.mjs";
 
 const PLACES = [
 	{ id: "device", label: "내 기기에만" },
@@ -108,7 +108,7 @@ export function promises(spec) {
 }
 
 /** What the runs of one report showed for one input, from its findings only. */
-export function resultFor(report, input, places = new Set()) {
+export function resultFor(report, input, places = new Set(), ranged = false) {
 	const entries = [];
 	for (const u of report.units ?? [])
 		for (const i of u.inputs ?? [])
@@ -146,6 +146,14 @@ export function resultFor(report, input, places = new Set()) {
 	// plain arithmetic (x * 2) can be worked back, so it is not shown hidden.
 	if (onChain.some((f) => f.kind === "TAG" && f.derived === "direct"))
 		return { st: "untested", text: "가려졌는지 미확인 (해시 없이 기록됨)" };
+	// The spec gives it a range, but the engine took it from its name as a high-entropy secret:
+	// the value it hid lay outside the range, so trying the range could not find it.
+	if (
+		ranged &&
+		entries.some((e) => e.i.entropy === "secret") &&
+		onChain.some((f) => f.kind === "TAG")
+	)
+		return { st: "untested", text: "테스트 안 함 (명세 범위로 시험 못 함)" };
 	if (onChain.some((f) => f.disclosure === "spec")) return { st: "ok", text: "명세대로 공개" };
 	if (onChain.some((f) => f.disclosure === "declared"))
 		return { st: "ok", text: "코드에서 직접 공개" };
@@ -266,7 +274,7 @@ function runView(spec, report, title) {
 		at: p?.at ?? {},
 		assumed: p?.assumed ?? false,
 		why: p?.why ?? null,
-		result: resultFor(report, input, p?.places),
+		result: resultFor(report, input, p?.places, specRange(spec, input)),
 	});
 	const detail = (it) => ({
 		id: it.input,
@@ -332,7 +340,9 @@ function runView(spec, report, title) {
 			untestable:
 				(report.summary?.untestable ?? 0) +
 				(report.summary?.untestableCircuits ?? 0) +
-				items.filter((it) => it.row === "untestable-unread" || it.row === "untestable-path").length,
+				items.filter((it) =>
+					["untestable-unread", "untestable-range", "note-ledger-path"].includes(it.row),
+				).length,
 			assumed: report.summary?.assumed ?? 0,
 			unshown: items.filter((it) => it.row === "note-tag-direct").length,
 			unchecked: report.summary?.unchecked ?? 0,

@@ -16,8 +16,8 @@
 set -euo pipefail
 
 # Stop hook: attack every changed .compact file and block the stop when one has a
-# failure, an untestable input (exit 3), or does not compile, since an unchecked
-# contract must not read as a pass.
+# failure, an untestable input (exit 3, or a hidden value of the spec that no circuit
+# read), or does not compile, since an unchecked contract must not read as a pass.
 #
 # Changed means: modified or untracked in git (outside git, newer than the last run).
 # Each file content is attacked once: its hash goes to .proofkit-cache/stop-gate/checked,
@@ -111,7 +111,7 @@ compile() {
 	elif command -v compact >/dev/null 2>&1; then
 		compact compile --skip-zk "$src" "$out"
 	else
-		echo "no Compact compiler found (set COMPACTC, or put compactc or compact on PATH)"
+		echo "no Compact compiler found (set COMPACTC, or put compactc or compact on PATH)" >&2
 		return 1
 	fi
 }
@@ -175,6 +175,18 @@ skip_notice() {
 if [ -z "$ENGINE" ]; then
 	skip_notice "the project has no @midnight-ntwrk/compact-runtime, which the engine needs to run a contract. Run npm install @midnight-ntwrk/compact-runtime@0.21.0 in the project (the runtime Compact compiler 0.36.0 needs; a newer one rejects its output), and the check runs at the next stop."
 fi
+# Without a compiler every contract would read as "does not compile" and be recorded as
+# checked, so it would not be tested once the compiler is installed.
+compiler_found() {
+	if [ -n "${COMPACTC:-}" ]; then
+		command -v "$COMPACTC" >/dev/null 2>&1
+	else
+		command -v compactc >/dev/null 2>&1 || command -v compact >/dev/null 2>&1
+	fi
+}
+if ! compiler_found; then
+	skip_notice "no Compact compiler was found (set COMPACTC, or put compactc or compact on PATH). Install it, and the check runs at the next stop."
+fi
 
 mkdir -p "$STATE/build" "$STATE/reports"
 touch "$STATE/checked"
@@ -204,8 +216,12 @@ map_entry() {
 	ls -t "$kept"/*.rank | tail -n +9 | while IFS= read -r old; do
 		rm -f "$old" "${old%.rank}.json"
 	done
-	if [ -f "$(dirname "$f")/privacy-spec.json" ]; then
-		printf '%s\n' "$(dirname "$f")" >>"$STATE/maps.dirs"
+	queue_map "$f"
+}
+# The folder's map is redrawn after the loop (an unchanged page does not reload).
+queue_map() {
+	if [ -f "$(dirname "$1")/privacy-spec.json" ]; then
+		printf '%s\n' "$(dirname "$1")" >>"$STATE/maps.dirs"
 	fi
 }
 
@@ -290,6 +306,9 @@ while IFS= read -r f; do
 	quiet=""
 	if grep -qxF "$hash $f" "$STATE/checked"; then
 		if [ ! -f "$(dirname "$f")/privacy-spec.json" ] || [ -f "$STATE/reports/$ckey/$hash.rank" ]; then
+			# Its map still follows it: put back after a compile failure, the map shows its
+			# kept result again instead of the spec alone.
+			queue_map "$f"
 			continue
 		fi
 		quiet=1
@@ -314,6 +333,12 @@ while IFS= read -r f; do
 	case "$code" in
 	0 | 1 | 3)
 		guide=$(node "$PK_PLUGIN_ROOT/scripts/next-steps.mjs" "$STATE/report.json" --hook || true)
+		# A hidden value of the spec that no circuit read was not attacked, though the engine
+		# exits 0 for it: it blocks like an untestable input.
+		unread=0
+		if [ "$code" = 0 ]; then
+			unread=$(printf '%s\n' "$guide" | grep -c '^- \[untestable' || true)
+		fi
 		# The plan map beside the spec follows the run: the page that showed the plan while
 		# it was made now shows this result next to each promise (an open page reloads itself).
 		# Each contract keeps its own report; the map is drawn after the loop.
@@ -322,14 +347,27 @@ while IFS= read -r f; do
 		case "$code" in
 		1) map_entry "$f" 5 "$hash" ;;
 		3) map_entry "$f" 3 "$hash" ;;
-		*) if [ -n "$guide" ]; then map_entry "$f" 2 "$hash"; else map_entry "$f" 1 "$hash"; fi ;;
+		*)
+			if [ "$unread" -gt 0 ]; then
+				map_entry "$f" 3 "$hash"
+			elif [ -n "$guide" ]; then
+				map_entry "$f" 2 "$hash"
+			else
+				map_entry "$f" 1 "$hash"
+			fi
+			;;
 		esac
 		;;
 	*) map_entry "$f" 4 "$hash" ;;
 	esac
 	case "$code" in
 	0)
-		[ -z "$guide" ] || NOTICES+="- $f: no failure; check these:"$'\n'"$(printf '%s\n' "$guide" | sed 's/^/  /')"$'\n'
+		if [ "$unread" -gt 0 ]; then
+			PROBLEMS+="- $f: no failure, but $unread hidden value(s) were not tested"$'\n'
+			PROBLEMS+="$(printf '%s\n' "$guide" | sed 's/^/  /')"$'\n'
+		elif [ -n "$guide" ]; then
+			NOTICES+="- $f: no failure; check these:"$'\n'"$(printf '%s\n' "$guide" | sed 's/^/  /')"$'\n'
+		fi
 		;;
 	1 | 3)
 		# shellcheck disable=SC2016 # the template literal is JavaScript, not shell
@@ -381,6 +419,9 @@ if [ -s "$STATE/maps.dirs" ]; then
 		map_file="$dir/privacy-map.html"
 		rep="$pick_kept.json"
 		drawn=""
+		# The stamp beside the map is a hash of what it shows: a map that came out the same is
+		# not listed again.
+		before=$(cat "$map_file.live.js" 2>/dev/null || true)
 		if [ ! -f "$rep" ]; then
 			if node "$PK_PLUGIN_ROOT/scripts/plan-map.mjs" --spec "$spec_file" --live \
 				--out "$map_file" >/dev/null 2>&1; then
@@ -390,7 +431,7 @@ if [ -s "$STATE/maps.dirs" ]; then
 			--out "$map_file" >/dev/null 2>&1; then
 			drawn="results of $pick"
 		fi
-		if [ -n "$drawn" ]; then
+		if [ -n "$drawn" ] && [ "$(cat "$map_file.live.js" 2>/dev/null || true)" != "$before" ]; then
 			case "$names" in
 			*", "*) drawn+="; one map per folder, showing the contract that most needs attention among $names" ;;
 			esac

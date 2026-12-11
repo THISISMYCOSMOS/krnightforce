@@ -189,7 +189,7 @@ export const GUIDE = {
 			next: "Compact 컴파일러 0.36.0과 호환되는 @midnight-ntwrk/compact-runtime을 사용해 다시 컴파일한 뒤 실행하세요.",
 		},
 	},
-	"untestable-path": {
+	"note-ledger-path": {
 		meaning:
 			"privacy-spec.json hides {input}, a Merkle path the circuit looks up in the ledger. The engine never attacks the path value itself: it attacks the leaf the path proves, and shows the path only when a run with another member's path (T4) is accepted. So whether the path stays hidden was not tested, and this report cannot tell whether T4 ran. This is not a pass.",
 		next: "Check by hand that no circuit puts the path itself on chain (only the root it leads to), and that the circuit compares the path's leaf with the leaf it computes from the caller's secret. List the path as untested.",
@@ -207,13 +207,22 @@ export const GUIDE = {
 			next: "코드에서 {input} 값을 읽는 곳을 찾아보세요. 특정 분기에서만 읽는다면 설계 점검 문서(design-tips Part B)를 따라 그 분기를 직접 확인하고 테스트하지 않은 값으로 표시하세요. 코드에서 더 이상 쓰지 않는 값이면 privacy-spec.json을 고치세요.",
 		},
 	},
+	"untestable-range": {
+		meaning:
+			"privacy-spec.json gives {input} a range, but the engine took it from its name as a high-entropy secret, so the value it hid in the run lay outside that range and trying the range could not find it. Whether {input} of {circuit} can be recovered from the chain was not shown. This is not a pass.",
+		next: 'Keep the value in a `Uint` (the engine tries a `Uint` within its range), or apply "Hide a value: salted commitment". Until then, check by hand whether its hash can be undone by trying the range, and list it as untested.',
+		ko: {
+			meaning: "명세는 {input} 값에 범위를 정했지만, 엔진은 이름을 보고 추측할 수 없는 값으로 가정해 범위 밖의 값을 숨긴 채 실행했습니다. 그래서 범위 안의 후보를 대입해도 찾을 수 없었고, {circuit} 단계에서 이 값을 체인 기록으로 복원할 수 있는지는 확인하지 못했습니다. 통과가 아닙니다.",
+			next: "값을 Uint 타입에 담으면 엔진이 범위 안에서 대입합니다. 또는 “Hide a value: salted commitment” 패턴을 적용하세요. 그 전까지는 범위 안의 값을 대입해 해시를 되돌릴 수 있는지 직접 확인하고 테스트하지 않은 값으로 표시하세요.",
+		},
+	},
 	"note-assumed-entropy": {
 		meaning:
 			"{input} of {circuit} goes on chain as a hash or tag, and the engine assumed from its name and type that it cannot be guessed. Recovery was not tried.",
-		next: "If the value is not truly random (a date, an id number, a small count), give its range in privacy-spec.json (`range`) and run again.",
+		next: 'A `range` in privacy-spec.json does not change this: the engine takes a `Bytes` or `Field` value\'s kind from its name, not from `range`. If the value can be guessed (a date, an id number, a plate, a small count), keep it in a `Uint` with a `range`, or apply "Hide a value: salted commitment". Otherwise check it by hand and treat it as untested.',
 		ko: {
 			meaning: "{circuit} 단계에서 {input} 값은 해시나 태그로 체인에 남습니다. 엔진은 이름과 타입만 보고 추측할 수 없는 값으로 가정해 복원을 시도하지 않았습니다.",
-			next: "날짜, 번호, 작은 개수처럼 완전히 무작위인 값이 아니라면 privacy-spec.json에 range를 기록한 뒤 다시 실행하세요.",
+			next: "privacy-spec.json에 range를 기록해도 달라지지 않습니다. 엔진은 Bytes·Field 값의 종류를 range가 아니라 이름으로 정하기 때문입니다. 날짜, 번호, 차량 번호, 작은 개수처럼 추측할 수 있는 값이면 Uint 타입에 담고 range를 기록하거나, “Hide a value: salted commitment” 패턴을 적용하세요. 그렇지 않으면 직접 확인하고 테스트하지 않은 값으로 다루세요.",
 		},
 	},
 	"note-tag-direct": {
@@ -405,15 +414,28 @@ export function classify(report, { spec } = {}) {
 	// A Merkle path looked up in the ledger is never an input of its own, read or not: the
 	// engine attacks the leaf it proves and reports the path only when another member's path
 	// (T4) is accepted. The report cannot say whether the path was read or T4 ran, so the path
-	// stays untested, with that reason instead of "no circuit read it".
+	// stays untested on the map, with that reason instead of "no circuit read it". The hook
+	// shows it as a notice, like an assumed entropy, and does not block every membership
+	// contract on it: what can go wrong with a path (another member's path) is what T4 tries.
 	const declared = declaredInputs(report);
 	const paths = ledgerPathInputs(report);
 	for (const h of specData?.hidden ?? []) {
 		if (!h?.input) continue;
 		if (!unread(report, h.input)) continue;
 		if (declared && !declared.has(h.input.replace(/\..*$/, ""))) continue;
-		add(paths.has(h.input.replace(/\..*$/, "")) ? "untestable-path" : "untestable-unread", null, h.input);
+		add(paths.has(h.input.replace(/\..*$/, "")) ? "note-ledger-path" : "untestable-unread", null, h.input);
 	}
+	// A spec range the engine could not use (Codex review C3): it took the value from its name as
+	// a high-entropy secret, so the value it hid lay outside the range and trying the range
+	// could not find it. A hash of it on chain then reads as not recoverable, which is not a pass.
+	for (const u of report.units ?? [])
+		for (const i of u.inputs ?? [])
+			if (
+				i.entropy === "secret" &&
+				specRange(specData, i.input) &&
+				(i.findings ?? []).some((f) => f.onChain && !f.failure && f.kind === "TAG")
+			)
+				add("untestable-range", u.circuit, i.input);
 	// Linking clues: an input that goes on chain as a tag, gathered over its circuits.
 	const tags = new Map();
 	for (const u of report.units ?? [])
@@ -453,6 +475,16 @@ function readSpec(path) {
 }
 
 /** Whether no unit of the report has the input (or a leaf of it). */
+/** Whether the spec gives a hidden input (or the witness it belongs to) a numeric range. */
+export function specRange(specData, input) {
+	const base = input.replace(/\..*$/, "");
+	return (specData?.hidden ?? []).some(
+		(h) =>
+			(h?.input === input || h?.input === base) &&
+			/^\s*\d+\s*\.\.\s*\d+\s*$/.test(h.range ?? ""),
+	);
+}
+
 export function unread(report, input) {
 	return !(report.units ?? []).some((u) =>
 		(u.inputs ?? []).some((i) => i.input === input || i.input.startsWith(`${input}.`)),
@@ -569,7 +601,7 @@ export function guideText(report, { hook = false } = {}) {
 			(i) =>
 				!hook ||
 				i.row === null ||
-				/^(no-spec|fail-|link-clue|untestable|public-spec|note-assumed-entropy|note-tag-direct)/.test(
+				/^(no-spec|fail-|link-clue|untestable|public-spec|note-assumed-entropy|note-tag-direct|note-ledger-path)/.test(
 					i.row,
 				),
 		)
