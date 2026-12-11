@@ -82,7 +82,7 @@ const planMap = (await import(
 		clashOpen: number;
 	};
 	promises: (spec: Spec) => { input: string; places: Set<string> }[];
-	resultFor: (report: unknown, input: string) => unknown;
+	resultFor: (report: unknown, input: string, places?: Set<string>, ranged?: boolean) => unknown;
 	stepName: (does: string) => string;
 };
 
@@ -251,7 +251,10 @@ describe("plan map", () => {
 				actors: ["관람객", "주최자"],
 				steps: [{ actor: "관람객", does: "입장", circuit: "enter", type: "once" }],
 				lifecycle: { reissue: "새 표 발급, 옛 표는 무효 목록에 올림" },
-				benefit: { adopter: "주최자", gains: { 관람객: "좌석이 알려지지 않음", 주최자: "nothing" } },
+				benefit: {
+					adopter: "주최자",
+					gains: { 관람객: "좌석이 알려지지 않음", 주최자: "nothing" },
+				},
 				conflicts: [{ between: ["분실하면 재발급", "누가 가진 표인지 아무도 모름"] }],
 			},
 		};
@@ -348,14 +351,23 @@ describe("plan map", () => {
 		expect(html2).not.toContain("<b>참여자별로 아는 정보</b> · 확인 전");
 		// A step a person takes outside the contract has no circuit and says so.
 		const people: Spec = structuredClone(s2);
-		people.story.steps.splice(1, 0, { actor: "운영자", does: "신청 심사, 서류 확인", seen: "신청 서류" });
+		people.story.steps.splice(1, 0, {
+			actor: "운영자",
+			does: "신청 심사, 서류 확인",
+			seen: "신청 서류",
+		});
 		const withPeople = planMap.render(people, [planMap.view(people, null, "A")]);
 		expect(planMap.planExtras(people).flow[1]).toMatchObject({ name: "신청 심사", uses: [] });
 		expect(withPeople).toContain('"n":"신청 심사","a":"운영자","s":"신청 서류","u":[],"off":true');
 		expect(html).not.toContain(">체인 밖<");
 		// A spec without any of these fields draws no empty boxes.
 		const plain = planMap.render(spec, [planMap.view(spec, null, "A")]);
-		for (const t of ["참여자별로 아는 정보", "이 설계의 한계", "추천안을 적용한 항목", 'class="clash']) {
+		for (const t of [
+			"참여자별로 아는 정보",
+			"이 설계의 한계",
+			"추천안을 적용한 항목",
+			'class="clash',
+		]) {
 			expect(plain).not.toContain(t);
 		}
 	});
@@ -514,6 +526,13 @@ describe("plan map", () => {
 			text: "가려졌는지 미확인 (해시 없이 기록됨)",
 		});
 		expect((planMap.resultFor(tag("hash"), "witness:secret") as { st: string }).st).toBe("ok");
+		// Codex review C3: a spec range on a value the engine took as a secret from its name.
+		const secret = tag("hash");
+		(secret.units[0].inputs[0] as Record<string, unknown>).entropy = "secret";
+		expect(planMap.resultFor(secret, "witness:secret", new Set(), true)).toEqual({
+			st: "untested",
+			text: "테스트 안 함 (명세 범위로 시험 못 함)",
+		});
 		const v = planMap.view({ hidden: [{ input: "witness:secret" }] }, tag("direct"), "A");
 		expect(v.counts?.unshown).toBe(1);
 		expect(planMap.render(null, [v])).toContain("가려졌는지 미확인");
@@ -528,7 +547,14 @@ describe("plan map", () => {
 		);
 		const draw = async (s: Spec) => {
 			writeFileSync(specPath, JSON.stringify(s));
-			await promisify(execFile)(process.execPath, [script, "--spec", specPath, "--out", out, "--live"]);
+			await promisify(execFile)(process.execPath, [
+				script,
+				"--spec",
+				specPath,
+				"--out",
+				out,
+				"--live",
+			]);
 			return readFileSync(`${out}.live.js`, "utf8");
 		};
 		const first = await draw({ story: spec.story });
@@ -536,7 +562,13 @@ describe("plan map", () => {
 		expect(await draw({ story: spec.story })).toBe(first);
 		expect(await draw(spec)).not.toBe(first);
 		// Without --live the page stays one file that loads nothing.
-		await promisify(execFile)(process.execPath, [script, "--spec", specPath, "--out", join(dir, "plain.html")]);
+		await promisify(execFile)(process.execPath, [
+			script,
+			"--spec",
+			specPath,
+			"--out",
+			join(dir, "plain.html"),
+		]);
 		expect(existsSync(join(dir, "plain.html.live.js"))).toBe(false);
 		expect(readFileSync(join(dir, "plain.html"), "utf8")).not.toContain("__pkLive");
 	});
