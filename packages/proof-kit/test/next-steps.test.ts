@@ -13,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -268,6 +268,81 @@ describe("next-steps guide", () => {
 		const says = items.find((i) => i.row === "public-spec")?.says ?? "";
 		expect(says).toContain("which ledger cell or branch it selects");
 		expect(says).not.toContain("the value itself");
+	});
+
+	it("lists a hidden input no circuit read as untested, unless the contract does not declare it", () => {
+		// Codex review C2: a witness read only in a branch the base run does not take is never
+		// attacked. Without this row the run reads as a pass.
+		const dir = mkdtempSync(join(tmpdir(), "next-steps-unread-"));
+		const spec = join(dir, "privacy-spec.json");
+		writeFileSync(spec, JSON.stringify({ hidden: [{ input: "witness:pin" }] }));
+		const build = (witnesses: string[]) => {
+			const b = mkdtempSync(join(tmpdir(), "next-steps-build-"));
+			mkdirSync(join(b, "compiler"));
+			writeFileSync(
+				join(b, "compiler", "contract-info.json"),
+				JSON.stringify({ witnesses: witnesses.map((name) => ({ name })), circuits: [] }),
+			);
+			return b;
+		};
+		const report = (contract?: string) => ({
+			spec,
+			contract,
+			units: [
+				{
+					circuit: "run",
+					status: "tested",
+					inputs: [{ input: "witness:flag", status: "tested", findings: [] }],
+				},
+			],
+		});
+		const rows = (r: unknown) => classifyReport(r).map((i) => `${i.row} ${i.input}`);
+		expect(rows(report(build(["flag", "pin"])))).toContain("untestable-unread witness:pin");
+		// The build cannot be read: still not a pass.
+		expect(rows(report())).toContain("untestable-unread witness:pin");
+		// The contract no longer declares it: plan and code drifted, which the map shows apart.
+		expect(rows(report(build(["flag"])))).not.toContain("untestable-unread witness:pin");
+		expect(nextSteps.guideText(report(), { hook: true })).toContain(
+			"[untestable-unread] witness:pin",
+		);
+	});
+
+	it("shows the Stop hook a tag that was not tried or not made by a hash", () => {
+		// Codex review C4 and C6: neither is a failure, and neither is shown hidden.
+		const tag = (derived: string, evidence: Record<string, unknown>) => ({
+			spec: "privacy-spec.json",
+			units: [
+				{
+					circuit: "register",
+					status: "tested",
+					inputs: [
+						{
+							input: "witness:secret",
+							status: "tested",
+							findings: [
+								{
+									kind: "TAG",
+									where: "value",
+									attack: "A1",
+									onChain: true,
+									failure: false,
+									derived,
+									disclosure: null,
+									detail: "one-to-one function",
+									evidence,
+								},
+							],
+						},
+					],
+				},
+			],
+		});
+		const direct = nextSteps.guideText(tag("direct", {}), { hook: true });
+		expect(direct).toContain("[note-tag-direct] register · witness:secret");
+		const assumed = nextSteps.guideText(tag("hash", { entropyAssumed: true }), { hook: true });
+		expect(assumed).toContain("[note-assumed-entropy] register · witness:secret");
+		// A tag made by a hash of a value the user called secret stays out of the hook.
+		expect(nextSteps.guideText(tag("hash", {}), { hook: true })).toBe("");
 	});
 
 	it("every row has Korean text for the plan map", () => {

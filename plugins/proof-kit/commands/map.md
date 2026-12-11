@@ -15,7 +15,7 @@ If there are no results yet (right after `/proof:spec`, before the contract comp
 
 ## Step 2: Render the plan map
 
-If `privacy-map.html` already sits beside the spec, the hooks drew it (on every spec save, and after every attack the Stop hook runs) and it is current: point the user to it instead of drawing it again, unless they ask for two versions side by side or a specific report.
+If `privacy-map.html` already sits beside the spec, the hooks drew it (on every spec save, and after every attack the Stop hook runs): point the user to it instead of drawing it again, unless they ask for two versions side by side or a specific report. It is the latest result, not always a result of the current code: when the last Stop hook said a contract does not compile or the engine could not run, the map shows another contract's result or, with no result, the spec alone (every value `실행 전`). A folder has one map; with several contracts beside one spec it shows the one that most needs attention, and the Stop hook names it. Say which contract the map shows, and that a contract that did not compile was not tested.
 
 The plan map is the default: one HTML page with (1) the user's promise per value (my device only, proven as a condition only, public on chain) with the run result beside each, (2) where the run differs from the promise, with the meaning and next step, (3) what was not tested.
 

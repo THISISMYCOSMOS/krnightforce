@@ -241,6 +241,49 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(existsSync(join(project, "privacy-map.html.live.js"))).toBe(true);
 	}, 120_000);
 
+	it("never lets a clean contract's map cover a failure beside the same spec", async () => {
+		// Codex review C7: one map per folder used to be redrawn per contract, so the last one
+		// checked won (owner-fixed is checked after member-holed).
+		addContract("member-holed");
+		addContract("owner-fixed");
+		writeFileSync(join(project, "privacy-spec.json"), JSON.stringify({ hidden: [] }));
+		const r = await stop();
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain("member-holed.compact: 1 failure(s)");
+		expect(r.reason).toContain(
+			"- privacy-map.html (results of member-holed.compact; one map per folder",
+		);
+		expect(r.reason).toContain("among member-holed.compact, owner-fixed.compact");
+		expect(r.reason?.match(/- privacy-map\.html/g)).toHaveLength(1);
+		const page = readFileSync(join(project, "privacy-map.html"), "utf8");
+		expect(page).toContain("member-holed.compact");
+		expect(page).toContain('"failures":1');
+	}, 120_000);
+
+	it("draws the map from the spec alone once the contract stops compiling", async () => {
+		// Codex review C8: an old result must not read as the current one.
+		addContract("member-holed");
+		writeFileSync(join(project, "privacy-spec.json"), JSON.stringify({ hidden: [] }));
+		await stop();
+		expect(readFileSync(join(project, "privacy-map.html"), "utf8")).not.toContain('"pending":true');
+		writeFileSync(
+			join(bin, "fake-compactc"),
+			'#!/usr/bin/env bash\necho "error: syntax" >&2\nexit 1\n',
+			{
+				mode: 0o755,
+			},
+		);
+		writeFileSync(
+			join(project, "member-holed.compact"),
+			`${readFileSync(join(project, "member-holed.compact"), "utf8")}\n// edited\n`,
+		);
+		const r = await stop();
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain("member-holed.compact: does not compile, so it was not tested");
+		expect(r.reason).toContain("drawn from the spec alone, every value 실행 전");
+		expect(readFileSync(join(project, "privacy-map.html"), "utf8")).toContain('"pending":true');
+	}, 120_000);
+
 	it("checks the contract again when the spec beside it changes, and shows the lines it allows", async () => {
 		addContract("member-holed");
 		git("add", "-A");
