@@ -204,6 +204,19 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(await stop()).toEqual({});
 	}, 120_000);
 
+	it("says once, without blocking, that no compiler was found, and checks once there is one", async () => {
+		addContract("member-holed");
+		const missing = await runHook({}, { COMPACTC: `${slash(bin)}/no-such-compactc` });
+		expect(missing.status, missing.stderr).toBe(0);
+		const r = JSON.parse(missing.stdout);
+		expect(r.decision).toBeUndefined();
+		expect(r.systemMessage).toContain("were not checked: no Compact compiler was found");
+		// Not recorded as checked: with the compiler, the same contents are tested.
+		const next = await stop();
+		expect(next.decision).toBe("block");
+		expect(next.reason).toContain("member-holed.compact: 1 failure(s)");
+	}, 120_000);
+
 	it("says a contract beside a changed spec was skipped too (no compact-runtime)", async () => {
 		addContract("member-holed");
 		git("add", "-A");

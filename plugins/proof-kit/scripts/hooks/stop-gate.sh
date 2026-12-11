@@ -111,7 +111,7 @@ compile() {
 	elif command -v compact >/dev/null 2>&1; then
 		compact compile --skip-zk "$src" "$out"
 	else
-		echo "no Compact compiler found (set COMPACTC, or put compactc or compact on PATH)"
+		echo "no Compact compiler found (set COMPACTC, or put compactc or compact on PATH)" >&2
 		return 1
 	fi
 }
@@ -174,6 +174,18 @@ skip_notice() {
 
 if [ -z "$ENGINE" ]; then
 	skip_notice "the project has no @midnight-ntwrk/compact-runtime, which the engine needs to run a contract. Run npm install @midnight-ntwrk/compact-runtime in the project, and the check runs at the next stop."
+fi
+# Without a compiler every contract would read as "does not compile" and be recorded as
+# checked, so it would not be tested once the compiler is installed.
+compiler_found() {
+	if [ -n "${COMPACTC:-}" ]; then
+		command -v "$COMPACTC" >/dev/null 2>&1
+	else
+		command -v compactc >/dev/null 2>&1 || command -v compact >/dev/null 2>&1
+	fi
+}
+if ! compiler_found; then
+	skip_notice "no Compact compiler was found (set COMPACTC, or put compactc or compact on PATH). Install it, and the check runs at the next stop."
 fi
 
 mkdir -p "$STATE/build" "$STATE/reports"
