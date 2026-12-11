@@ -294,6 +294,13 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(r.reason).toContain("member-holed.compact: does not compile, so it was not tested");
 		expect(r.reason).toContain("drawn from the spec alone, every value 실행 전");
 		expect(readFileSync(join(project, "privacy-map.html"), "utf8")).toContain('"pending":true');
+		// Put back to the contents checked before: not said again, but the map shows its
+		// result again instead of the spec alone.
+		copyFileSync(join(sources, "member-holed.compact"), join(project, "member-holed.compact"));
+		expect(await stop()).toEqual({});
+		const page = readFileSync(join(project, "privacy-map.html"), "utf8");
+		expect(page).not.toContain('"pending":true');
+		expect(page).toContain('"failures":1');
 	}, 120_000);
 
 	it("keeps the result of a/b.compact apart from a_b.compact", async () => {
@@ -392,6 +399,37 @@ describe.skipIf(!bash)("Stop hook", () => {
 		const page = readFileSync(join(project, "privacy-map.html"), "utf8");
 		expect(page).toContain("a-x.compact");
 		expect(page).toContain('"failures":1');
+	}, 120_000);
+
+	it("blocks when a hidden value of the spec was read by no circuit", async () => {
+		// Codex review C2: the base run takes the flag branch, so pin is never attacked and the
+		// engine exits 0. The hook blocks it like an untestable input.
+		copyFileSync(
+			fileURLToPath(new URL("./fixtures/branch_unread.compact", import.meta.url)),
+			join(project, "branch_unread.compact"),
+		);
+		writeFileSync(
+			join(project, "privacy-spec.json"),
+			JSON.stringify({
+				hidden: [{ input: "witness:pin", why: "pin" }],
+				mayReveal: [
+					{ circuit: "run", input: "witness:flag", kind: "value", why: "mode" },
+					{ circuit: "run", input: "witness:flag", kind: "path", why: "mode" },
+				],
+			}),
+		);
+		const run = await runHook(
+			{},
+			{ FAKE_BUILDS: slash(fileURLToPath(new URL("./fixtures/managed/", import.meta.url))) },
+		);
+		expect(run.status, run.stderr).toBe(0);
+		const r = JSON.parse(run.stdout);
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain(
+			"branch_unread.compact: no failure, but 1 hidden value(s) were not tested",
+		);
+		expect(r.reason).toContain("[untestable-unread] witness:pin");
+		expect(await stop()).toEqual({});
 	}, 120_000);
 
 	it("checks the contract again when the spec beside it changes, and shows the lines it allows", async () => {

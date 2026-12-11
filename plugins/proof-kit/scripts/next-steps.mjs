@@ -201,10 +201,10 @@ export const GUIDE = {
 	"note-assumed-entropy": {
 		meaning:
 			"{input} of {circuit} goes on chain as a hash or tag, and the engine assumed from its name and type that it cannot be guessed. Recovery was not tried.",
-		next: "If the value is not truly random (a date, an id number, a small count), give its range in privacy-spec.json (`range`) and run again.",
+		next: 'A `range` in privacy-spec.json does not change this: the engine takes a `Bytes` or `Field` value\'s kind from its name, not from `range`. If the value can be guessed (a date, an id number, a plate, a small count), keep it in a `Uint` with a `range`, or apply "Hide a value: salted commitment". Otherwise check it by hand and treat it as untested.',
 		ko: {
 			meaning: "{circuit} 단계에서 {input} 값은 해시나 태그로 체인에 남습니다. 엔진은 이름과 타입만 보고 추측할 수 없는 값으로 가정해 복원을 시도하지 않았습니다.",
-			next: "날짜, 번호, 작은 개수처럼 완전히 무작위인 값이 아니라면 privacy-spec.json에 range를 기록한 뒤 다시 실행하세요.",
+			next: "privacy-spec.json에 range를 기록해도 달라지지 않습니다. 엔진은 Bytes·Field 값의 종류를 range가 아니라 이름으로 정하기 때문입니다. 날짜, 번호, 차량 번호, 작은 개수처럼 추측할 수 있는 값이면 Uint 타입에 담고 range를 기록하거나, “Hide a value: salted commitment” 패턴을 적용하세요. 그렇지 않으면 직접 확인하고 테스트하지 않은 값으로 다루세요.",
 		},
 	},
 	"note-tag-direct": {
