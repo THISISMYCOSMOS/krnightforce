@@ -42,6 +42,11 @@ set -euo pipefail
 # but notices to check, then clean), never a clean one over a failure. A contract that does not compile, or that the engine
 # cannot run, leaves no result: its map is redrawn from the spec alone (every value 실행 전),
 # so an old result never reads as the current one.
+#
+# Two cases are checked again though git does not list them as changed: the contracts beside
+# a map whose contents differ from those the map was drawn from (a contract put back to its
+# committed contents), and a contract that was not tested once the project's runtime or the
+# compiler changed (the fix the messages ask for changes neither the contract nor the spec).
 
 # shellcheck source=SCRIPTDIR/_common.sh
 source "$(dirname "$0")/_common.sh"
@@ -155,6 +160,15 @@ for (const f of process.argv.slice(1)) if (fs.existsSync(f)) h.update(fs.readFil
 process.stdout.write(h.digest("hex"));' "$@"
 }
 
+# What a folder's map is drawn from: every contract beside its spec, each with the spec, by
+# content. Kept in maps.shown when the map is drawn, compared at the next stop.
+shown_key() {
+	local dir="$1" c
+	for c in "$dir"/*.compact; do
+		if [ -f "$c" ]; then printf '%s %s\n' "$(sha "$c" "$dir/privacy-spec.json")" "${c#./}"; fi
+	done | sha /dev/stdin
+}
+
 # Say why changed contracts were not checked, once per set of contents, without blocking.
 skip_notice() {
 	local why="$1" contracts key
@@ -183,6 +197,27 @@ compiler_found() {
 	else
 		command -v compactc >/dev/null 2>&1 || command -v compact >/dev/null 2>&1
 	fi
+}
+
+# What the result of a contract that was not tested depends on besides its contents: the
+# project's runtime and the compiler. Installing the runtime the compiler needs, or another
+# compiler, is the fix the messages ask for, and it changes neither the contract nor the spec.
+env_stamp() {
+	local rt cc
+	rt=$(node -e 'try { process.stdout.write(require(require("path").resolve("node_modules/@midnight-ntwrk/compact-runtime/package.json")).version); } catch {}' 2>/dev/null || true)
+	if [ -n "${COMPACTC:-}" ]; then
+		cc=$("$COMPACTC" --version 2>/dev/null | head -n 1 || true)
+	elif command -v compactc >/dev/null 2>&1; then
+		cc=$(compactc --version 2>/dev/null | head -n 1 || true)
+	else
+		cc=$(compact compile --version 2>/dev/null | head -n 1 || true)
+	fi
+	printf 'runtime %s, compiler %s' "$rt" "$cc"
+}
+# Remember a contract content that was not tested, with what it was tried under.
+note_unrun() {
+	[ -n "${ENV_STAMP:-}" ] || ENV_STAMP=$(env_stamp)
+	printf '%s\t%s\n' "$1" "$ENV_STAMP" >>"$STATE/unrun"
 }
 if ! compiler_found; then
 	skip_notice "no Compact compiler was found (set COMPACTC, or put compactc or compact on PATH). Install it, and the check runs at the next stop."
@@ -280,6 +315,38 @@ process.stdin.on("data", (d) => (old += d)).on("end", () => {
 	keep_pending "$PEND/$(contract_key "$s").spec" "${NOTICES:n0}"
 	printf '%s\n' "$key" >>"$STATE/checked"
 done <<<"$SPECS"
+# A map keeps showing the contents it was drawn from. A contract put back to its committed
+# contents (git checkout, or a fix that restores them) is no longer changed in git, so
+# without this the map would keep an old failure. When the contents beside a map differ from
+# those it was drawn from, its contracts go through the loop again: a content checked before
+# only redraws the map from its kept result, one never checked is checked.
+if [ -s "$STATE/maps.shown" ]; then
+	while IFS=$'\t' read -r dir key; do
+		[ -n "$dir" ] && [ -f "$dir/privacy-spec.json" ] || continue
+		[ "$(shown_key "$dir")" = "$key" ] && continue
+		for c in "$dir"/*.compact; do
+			if [ -f "$c" ]; then CONTRACTS+=$'\n'"${c#./}"; fi
+		done
+	done <"$STATE/maps.shown"
+fi
+# A contract that was not tested (it did not compile, or the engine could not run it) is
+# checked again once the runtime or the compiler changed, though its contents did not.
+if [ -s "$STATE/unrun" ]; then
+	ENV_STAMP=$(env_stamp)
+	: >"$STATE/unrun.keep"
+	while IFS=$'\t' read -r entry stamp; do
+		[ -n "$entry" ] || continue
+		if [ "$stamp" = "$ENV_STAMP" ]; then
+			printf '%s\t%s\n' "$entry" "$stamp" >>"$STATE/unrun.keep"
+			continue
+		fi
+		f=${entry#* }
+		if [ -f "$f" ]; then CONTRACTS+=$'\n'"$f"; fi
+		grep -vxF "$entry" "$STATE/checked" >"$STATE/checked.new" || true
+		mv "$STATE/checked.new" "$STATE/checked"
+	done <"$STATE/unrun"
+	mv "$STATE/unrun.keep" "$STATE/unrun"
+fi
 CONTRACTS=$(printf '%s\n' "$CONTRACTS" | grep . | sort -u || true)
 # Without git, last-run marks what was checked; it moves only once every file was, so a
 # run cut short leaves the remaining files changed for the next stop.
@@ -323,6 +390,7 @@ while IFS= read -r f; do
 		PROBLEMS+="- $f: does not compile, so it was not tested ($(head -n 1 "$STATE/compile.err"))"$'\n'
 		PROBLEMS+="  Next: fix the compile error, then let the check run again (or run /proof:attack)."$'\n'
 		map_entry "$f" 4 "$hash"
+		note_unrun "$hash $f"
 		finish_item
 		continue
 	fi
@@ -358,7 +426,10 @@ while IFS= read -r f; do
 			;;
 		esac
 		;;
-	*) map_entry "$f" 4 "$hash" ;;
+	*)
+		map_entry "$f" 4 "$hash"
+		note_unrun "$hash $f"
+		;;
 	esac
 	case "$code" in
 	0)
@@ -430,6 +501,11 @@ if [ -s "$STATE/maps.dirs" ]; then
 		elif node "$PK_PLUGIN_ROOT/scripts/plan-map.mjs" --spec "$spec_file" "$rep" --live \
 			--out "$map_file" >/dev/null 2>&1; then
 			drawn="results of $pick"
+		fi
+		if [ -n "$drawn" ]; then
+			key=$(shown_key "$dir")
+			{ awk -F'\t' -v d="$dir" '$1 != d' "$STATE/maps.shown" 2>/dev/null || true; printf '%s\t%s\n' "$dir" "$key"; } >"$STATE/maps.shown.new"
+			mv "$STATE/maps.shown.new" "$STATE/maps.shown"
 		fi
 		if [ -n "$drawn" ] && [ "$(cat "$map_file.live.js" 2>/dev/null || true)" != "$before" ]; then
 			case "$names" in
