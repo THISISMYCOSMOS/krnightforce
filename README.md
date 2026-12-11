@@ -126,7 +126,7 @@ Claude Code 안에서 두 줄을 입력합니다.
 
 터미널에서는 `claude plugin marketplace add THISISMYCOSMOS/krnightforce`, `claude plugin install proof@krnightforce`로 같은 일을 합니다. 엔진은 플러그인 안에 한 파일로 들어 있어 따로 설치하지 않습니다.
 
-이미 설치했다면 `/plugin marketplace update krnightforce`와 `/plugin update proof@krnightforce`로 새 판을 받습니다. 플러그인 버전 번호가 바뀐 판만 받아지므로, 0.0.2보다 오래된 판(0.0.1)은 `/plugin uninstall proof@krnightforce` 뒤 다시 설치합니다.
+이미 설치했다면 `/plugin marketplace update krnightforce`와 `/plugin update proof@krnightforce`로 새 판을 받고 Claude Code를 다시 시작합니다. 업데이트는 플러그인 버전 번호가 바뀐 판만 받습니다.
 
 ### 실행
 
