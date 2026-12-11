@@ -38,8 +38,8 @@ set -euo pipefail
 # is redrawn with the report of this run, so the map made during planning fills in with
 # results as soon as the code exists and again after every change. A folder has one map, so
 # when several contracts beside one spec are checked, the map shows the one that most needs
-# attention (a failure, then one that was not tested, then untestable inputs, then clean),
-# never a clean one over a failure. A contract that does not compile, or that the engine
+# attention (a failure, then one that was not tested, then untestable inputs, then no failure
+# but notices to check, then clean), never a clean one over a failure. A contract that does not compile, or that the engine
 # cannot run, leaves no result: its map is redrawn from the spec alone (every value 실행 전),
 # so an old result never reads as the current one.
 
@@ -206,6 +206,18 @@ PROBLEMS=""
 NOTICES=""
 MAPS=""
 CONTRACTS=$(changed_contracts)
+# What each finished spec or contract adds to the messages is kept in pending/ until the
+# messages are shown: it is recorded as checked as soon as it finishes, so after a run cut
+# short (hook timeout) the next stop shows it from here instead of passing it in silence.
+PEND="$STATE/pending"
+mkdir -p "$PEND"
+keep_pending() {
+	if [ -n "$2" ]; then
+		printf '%s' "$2" >"$1"
+	else
+		rm -f "$1"
+	fi
+}
 
 # A changed spec: list the allowed lines it adds against the committed version, and
 # check the contracts beside it again (their key below includes the spec).
@@ -220,8 +232,10 @@ while IFS= read -r s; do
 	done
 	key="spec $(sha "$s") $s"
 	grep -qxF "$key" "$STATE/checked" && continue
+	n0=${#NOTICES}
 	if [ ! -f "$s" ]; then
 		NOTICES+="- $s was deleted: the contracts beside it are now judged without a spec."$'\n'
+		keep_pending "$PEND/$(contract_key "$s").spec" "${NOTICES:n0}"
 		printf '%s\n' "$key" >>"$STATE/checked"
 		continue
 	fi
@@ -240,6 +254,7 @@ process.stdin.on("data", (d) => (old += d)).on("end", () => {
 	if [ -n "$added" ]; then
 		NOTICES+="- $s changed and allows more (new mayReveal lines; a spec line can hide a failure, so check each has the user's reason):"$'\n'"$added"$'\n'
 	fi
+	keep_pending "$PEND/$(contract_key "$s").spec" "${NOTICES:n0}"
 	printf '%s\n' "$key" >>"$STATE/checked"
 done <<<"$SPECS"
 CONTRACTS=$(printf '%s\n' "$CONTRACTS" | grep . | sort -u || true)
@@ -255,12 +270,17 @@ while IFS= read -r f; do
 	fi
 	# Recorded only once the check has finished, so a run cut short (hook timeout) is
 	# checked again at the next stop instead of passing from then on.
-	out="$STATE/build/$(contract_key "$f")"
+	ckey=$(contract_key "$f")
+	p0=${#PROBLEMS}
+	n0=${#NOTICES}
+	out="$STATE/build/$ckey"
 	rm -rf "$out"
 	if ! compile "$f" "$out" >/dev/null 2>"$STATE/compile.err"; then
 		PROBLEMS+="- $f: does not compile, so it was not tested ($(head -n 1 "$STATE/compile.err"))"$'\n'
 		PROBLEMS+="  Next: fix the compile error, then let the check run again (or run /proof:attack)."$'\n'
 		map_entry "$f" 4
+		keep_pending "$PEND/$ckey.problems" "${PROBLEMS:p0}"
+		keep_pending "$PEND/$ckey.notices" "${NOTICES:n0}"
 		printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
 		continue
 	fi
@@ -301,6 +321,8 @@ process.stdout.write(`${s.failures} failure(s), ${s.untestable} untestable input
 		PROBLEMS+="  Next: read the engine error; if @midnight-ntwrk/compact-runtime is missing, run npm install @midnight-ntwrk/compact-runtime in the project."$'\n'
 		;;
 	esac
+	keep_pending "$PEND/$ckey.problems" "${PROBLEMS:p0}"
+	keep_pending "$PEND/$ckey.notices" "${NOTICES:n0}"
 	printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
 done <<<"$CONTRACTS"
 mv "$STATE/run-start" "$STATE/last-run"
@@ -348,6 +370,17 @@ if [ -s "$STATE/maps.dirs" ]; then
 	rm -f "$STATE/maps.dirs"
 fi
 
+# The messages: this run's and those a run cut short left unshown (a spec or contract checked
+# again in this run has replaced its own).
+PROBLEMS=""
+NOTICES=""
+for m in "$PEND"/*.spec "$PEND"/*.notices "$PEND"/*.problems; do
+	[ -f "$m" ] || continue
+	case "$m" in
+	*.problems) PROBLEMS+="$(cat "$m")"$'\n' ;;
+	*) NOTICES+="$(cat "$m")"$'\n' ;;
+	esac
+done
 [ -z "$MAPS" ] || MAPS="The plan map was redrawn with these results (an open page reloads by itself):"$'\n'"$MAPS"
 if [ -n "$PROBLEMS" ]; then
 	[ -z "$NOTICES" ] || PROBLEMS+="Also:"$'\n'"$NOTICES"
@@ -360,4 +393,5 @@ elif [ -n "$NOTICES" ]; then
 		"proof-kit: changed contracts have no failure. Read these before relying on that:
 ${NOTICES}${MAPS}"
 fi
+rm -f "$PEND"/*
 exit 0

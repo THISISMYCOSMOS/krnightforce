@@ -327,9 +327,9 @@ describe.skipIf(!bash)("Stop hook", () => {
 		);
 	}, 120_000);
 
-	it("still draws a folder's map when the run was cut short in another folder", async () => {
-		// The maps are drawn after the loop, so a run killed in b/ had checked a/ without
-		// drawing its map; the next run skips a/ as checked and must still draw it.
+	it("still shows a failure and draws its map when the run was cut short after it", async () => {
+		// A run killed in b/ has recorded a/ as checked without showing a/'s failure or drawing
+		// its map (the maps are drawn after the loop); the next run skips a/ and must still do both.
 		writeFileSync(
 			join(bin, "fake-compactc"),
 			'#!/usr/bin/env bash\ncase "$2" in b/*) [ -z "$KILL_HOOK" ] || kill -9 "$PPID" ;; esac\nname=$(basename "$2" .compact)\ncp -r "$FAKE_BUILDS/$name/." "$3/"\n',
@@ -346,9 +346,14 @@ describe.skipIf(!bash)("Stop hook", () => {
 		const killed = await runHook({}, { KILL_HOOK: "1" });
 		expect(killed.stdout.trim()).toBe("");
 		expect(existsSync(join(project, "a", "privacy-map.html"))).toBe(false);
-		await stop();
+		const next = await stop();
+		expect(next.decision).toBe("block");
+		expect(next.reason).toContain("a/member-holed.compact: 1 failure(s)");
+		expect(next.reason).toContain("- a/privacy-map.html (results of a/member-holed.compact)");
 		expect(readFileSync(join(project, "a", "privacy-map.html"), "utf8")).toContain('"failures":1');
 		expect(existsSync(join(project, "b", "privacy-map.html"))).toBe(true);
+		// Shown once: the same contents do not block again.
+		expect(await stop()).toEqual({});
 	}, 120_000);
 
 	it("checks the contract again when the spec beside it changes, and shows the lines it allows", async () => {
