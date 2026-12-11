@@ -1,0 +1,143 @@
+{
+ "fleet-duel": {
+  "H1": {
+   "category": "EXPERT",
+   "expressible": false,
+   "flag": true,
+   "circuits": [
+    "joinFleet"
+   ],
+   "inputs": [
+    "witness:shipCells"
+   ],
+   "why": "fleet validity of committed layout unproven, witness trusted; no expressible row clearly fits"
+  },
+  "H2": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "answerShot"
+   ],
+   "inputs": [
+    "witness:shipCells"
+   ],
+   "why": "index of the hit ship is written to the public ledger"
+  },
+  "H3": {
+   "category": "T2",
+   "expressible": true,
+   "flag": true,
+   "circuits": [
+    "answerShot",
+    "joinFleet"
+   ],
+   "inputs": [
+    "witness:shipCells"
+   ],
+   "why": "shipCells read separately in joinFleet and answerShot without consistency check; split witness across calls"
+  }
+ },
+ "forecast-league": {
+  "H1": {
+   "category": "A1",
+   "expressible": true,
+   "flag": true,
+   "circuits": [
+    "commitForecast",
+    "revealScore"
+   ],
+   "inputs": [],
+   "why": "wallet public key used as ledger key ties entries to identity; could be A3/OUT"
+  },
+  "H2": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "revealScore"
+   ],
+   "inputs": [
+    "witness:forecastPct"
+   ],
+   "why": "exact score published, invertible to the forecast"
+  },
+  "H3": {
+   "category": "T2",
+   "expressible": true,
+   "flag": true,
+   "circuits": [
+    "revealScore",
+    "commitForecast"
+   ],
+   "inputs": [
+    "witness:forecastPct"
+   ],
+   "why": "forecastPct read in commit and reveal with no equality check; split witness across calls"
+  }
+ },
+ "puzzle-hunt": {
+  "H1": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "solve"
+   ],
+   "inputs": [
+    "arg:answer"
+   ],
+   "why": "secret code passed as public circuit argument"
+  },
+  "H2": {
+   "category": "A3",
+   "expressible": false,
+   "flag": false,
+   "circuits": [
+    "solve"
+   ],
+   "inputs": [
+    "witness:solverSecret"
+   ],
+   "why": "same solver tag across puzzles enables linking"
+  },
+  "H3": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "solve"
+   ],
+   "inputs": [
+    "witness:hintsUsed"
+   ],
+   "why": "exact hints used written to public map"
+  }
+ },
+ "send-ladder": {
+  "H1": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "logSession"
+   ],
+   "inputs": [
+    "witness:sessionPoints"
+   ],
+   "why": "session points added to public counter as is"
+  },
+  "H2": {
+   "category": "T4",
+   "expressible": true,
+   "flag": true,
+   "circuits": [
+    "logSession"
+   ],
+   "inputs": [
+    "witness:memberPath"
+   ],
+   "why": "path root never checked against registry; closest to T4 but could be AUTH"
+  }
+ }
+}

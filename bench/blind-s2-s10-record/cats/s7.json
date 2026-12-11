@@ -1,0 +1,134 @@
+{
+ "coffee-origin": {
+  "H1": {
+   "category": "A2",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "registerLot"
+   ],
+   "inputs": [
+    "witness:farmNumber"
+   ],
+   "why": "Unsalted hash of a ~900-value farm number stored as tag."
+  },
+  "H2": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "registerLot"
+   ],
+   "inputs": [
+    "witness:lotWeightKg"
+   ],
+   "why": "Counter incremented by exact weight."
+  },
+  "H3": {
+   "category": "A2",
+   "expressible": true,
+   "flag": true,
+   "circuits": [
+    "registerLot",
+    "enrolFarm"
+   ],
+   "inputs": [
+    "witness:farmNumber"
+   ],
+   "why": "Enrolment leaf is a hash of a public number with no secret (could also be read as AUTH by public value)."
+  }
+ },
+ "gift-voucher": {
+  "H1": {
+   "category": "A3",
+   "expressible": false,
+   "flag": true,
+   "circuits": [
+    "redeem",
+    "issue"
+   ],
+   "inputs": [
+    "witness:voucherSecret"
+   ],
+   "why": "Spent marker equals the tree leaf, linking redemption to sale; no hidden value is itself disclosed as is."
+  },
+  "H2": {
+   "category": "EXPERT",
+   "expressible": false,
+   "flag": false,
+   "circuits": [
+    "redeem",
+    "issue"
+   ],
+   "inputs": [
+    "witness:voucherValue"
+   ],
+   "why": "Unbound witness voucherValue is believed."
+  }
+ },
+ "cold-chain-cert": {
+  "H1": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "certifyDelivery"
+   ],
+   "inputs": [
+    "witness:maxTemp"
+   ],
+   "why": "Highest reading written to public peakLog."
+  },
+  "H2": {
+   "category": "A3",
+   "expressible": false,
+   "flag": false,
+   "circuits": [
+    "certifyDelivery",
+    "claimPayout"
+   ],
+   "inputs": [
+    "witness:carrierSecret"
+   ],
+   "why": "Same carrier tag on every shipment lets calls be linked."
+  },
+  "H3": {
+   "category": "EXPERT",
+   "expressible": false,
+   "flag": false,
+   "circuits": [
+    "certifyDelivery",
+    "sealLog"
+   ],
+   "inputs": [
+    "witness:minTemp"
+   ],
+   "why": "Unbound witness minTemp is believed."
+  }
+ },
+ "purchase-credit": {
+  "H1": {
+   "category": "A5",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "placeOrder"
+   ],
+   "inputs": [
+    "witness:creditLimit",
+    "witness:drawnAmount"
+   ],
+   "why": "Counter moves only when hidden headroom is under 10000."
+  },
+  "H2": {
+   "category": "OUT",
+   "expressible": false,
+   "flag": true,
+   "circuits": [
+    "placeOrder"
+   ],
+   "inputs": [],
+   "why": "Old line commitment is never retired, a double-spend logic flaw not covered by any row."
+  }
+ }
+}

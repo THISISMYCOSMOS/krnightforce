@@ -1,0 +1,15 @@
+{
+"closing-escrow":{
+"H1":{"category":"A5","expressible":true,"flag":false,"circuits":["recordInspection"],"inputs":["witness:severityScore"],"why":"Branch on the hidden score decides which public set is written."},
+"H2":{"category":"AUTH","expressible":false,"flag":false,"circuits":["recordInspection"],"inputs":["witness:inspectorSecret"],"why":"Caller is never checked against the stored inspector key."}},
+"home-insurance-tier":{
+"H1":{"category":"A1","expressible":true,"flag":false,"circuits":["quoteRenewal"],"inputs":["witness:claimFreeYears"],"why":"Premium is base minus 15*years, a trivially invertible function of the hidden years."},
+"H2":{"category":"EXPERT","expressible":false,"flag":true,"circuits":["issueRecord","quoteRenewal"],"inputs":["witness:roofAge","arg:roof"],"why":"Roof age witness is trusted because the commitment omits it; not a split read, could also be OUT."}},
+"parcel-registry":{
+"H1":{"category":"A3","expressible":false,"flag":false,"circuits":["registerParcel","ownerCommit"],"inputs":["witness:ownerSecret"],"why":"Same owner commitment across parcels lets observers link them."},
+"H2":{"category":"A1","expressible":true,"flag":false,"circuits":["transferParcel"],"inputs":["witness:salePrice"],"why":"Sale price is written to the public lastSale map as is."},
+"H3":{"category":"AUTH","expressible":false,"flag":false,"circuits":["recordLien"],"inputs":["witness:ownerSecret"],"why":"No ownership check on recordLien."}},
+"utility-billing":{
+"H1":{"category":"A1","expressible":true,"flag":false,"circuits":["submitReading"],"inputs":["witness:newReading","witness:oldReading"],"why":"Exact usage is added to a public counter."},
+"H2":{"category":"A3","expressible":false,"flag":true,"circuits":["claimDiscount"],"inputs":["witness:voucherSecret"],"why":"Spent marker equals the public leaf so redemption links to issuance; linkage rather than a value leak."}}
+}
