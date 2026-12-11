@@ -15,4 +15,6 @@ e1322befdbddac345e78fc429fbf479821bbb48a67c51d502439fe67fd6901d4 *s0-blind/ride-
 6fb0015125f69886c089a721c442c8fb29f934ee8ad73c6a0583609bfc1a6f54 *s0-blind/rps-duel/HOLES.md
 61ac6b9204754140429192e12af4033ee42c302a4443cd7d88f84eb9f0ff0156 *s0-blind/rps-duel/fixed/duel.compact
 84ae729b0b4a7fb5bb4c836e508e8998fe64895ef075c8e1e662d6dee7d72049 *s0-blind/rps-duel/holed/duel.compact
-ed6280e019dd4e711e16b4b58fe79676ca7a4e09d9f4e8263b7fe1fe692f34f8 *s0-blind/rps-duel/privacy-spec.json
+79e31bbd6ee3efc2eb6d63b835e9acbdb476d9ee503f4ac174bbdd47f0c8613e *s0-blind/rps-duel/privacy-spec.json
+ed6280e019dd4e711e16b4b58fe79676ca7a4e09d9f4e8263b7fe1fe692f34f8 *s0-blind/rps-duel/privacy-spec.orig.json
+# 2026-12-07, after the blind measurement: rps-duel privacy-spec.json corrected (set description error: outcome plus the public bMove reveal myMove). The original is kept as privacy-spec.orig.json with its original hash. The blind result (engine d167994) used the original.
