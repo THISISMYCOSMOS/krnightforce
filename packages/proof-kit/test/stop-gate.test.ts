@@ -491,9 +491,9 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(page).toContain('"failures":1');
 	}, 120_000);
 
-	it("blocks when a hidden value of the spec was read by no circuit", async () => {
-		// Codex review C2: the base run takes the flag branch, so pin is never attacked and the
-		// engine exits 0. The hook blocks it like an untestable input.
+	it("blocks a value read only on a branch the base run did not take", async () => {
+		// Codex review C2: the base run takes the flag branch, so the base run never reads pin.
+		// The engine runs the circuit again with the flag flipped and attacks pin from that run.
 		copyFileSync(
 			fileURLToPath(new URL("./fixtures/branch_unread.compact", import.meta.url)),
 			join(project, "branch_unread.compact"),
@@ -515,10 +515,30 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(run.status, run.stderr).toBe(0);
 		const r = JSON.parse(run.stdout);
 		expect(r.decision).toBe("block");
-		expect(r.reason).toContain(
-			"branch_unread.compact: no failure, but 1 hidden value(s) were not tested",
+		expect(r.reason).toContain("branch_unread.compact: 1 failure(s)");
+		expect(r.reason).toContain("[fail-exposed] run · witness:pin");
+		expect(await stop()).toEqual({});
+	}, 120_000);
+
+	it("blocks when a hidden value of the spec was read in no run", async () => {
+		// pin is read only behind a passphrase no generated value matches, so no run reads it.
+		copyFileSync(
+			fileURLToPath(new URL("./fixtures/gap_branch_never.compact", import.meta.url)),
+			join(project, "gap_branch_never.compact"),
 		);
-		expect(r.reason).toContain("[untestable-unread] witness:pin");
+		writeFileSync(
+			join(project, "privacy-spec.json"),
+			JSON.stringify({ hidden: [{ input: "witness:pin", why: "pin" }] }),
+		);
+		const run = await runHook(
+			{},
+			{ FAKE_BUILDS: slash(fileURLToPath(new URL("./fixtures/managed/", import.meta.url))) },
+		);
+		expect(run.status, run.stderr).toBe(0);
+		const r = JSON.parse(run.stdout);
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain("gap_branch_never.compact: 0 failure(s), 1 untestable input(s)");
+		expect(r.reason).toContain("[untestable-unread] run · witness:pin");
 		expect(await stop()).toEqual({});
 	}, 120_000);
 
