@@ -38,6 +38,18 @@ const slash = (p: string) => p.replace(/\\/g, "/");
 const hook = slash(
 	fileURLToPath(new URL("../../../plugins/proof-kit/scripts/hooks/stop-gate.sh", import.meta.url)),
 );
+const mapHook = fileURLToPath(
+	new URL("../../../plugins/proof-kit/scripts/hooks/redraw-map.mjs", import.meta.url),
+);
+const managed = slash(fileURLToPath(new URL("./fixtures/managed/", import.meta.url)));
+// A spec under which branch_unread fails (pin is exposed on one branch); without it, it passes.
+const pinSpec = {
+	hidden: [{ input: "witness:pin", why: "pin" }],
+	mayReveal: [
+		{ circuit: "run", input: "witness:flag", kind: "value", why: "mode" },
+		{ circuit: "run", input: "witness:flag", kind: "path", why: "mode" },
+	],
+};
 const sources = fileURLToPath(new URL("../../../docs/design-guide/examples/", import.meta.url));
 const builds = slash(fileURLToPath(new URL("./fixtures/managed/examples/", import.meta.url)));
 
@@ -98,6 +110,25 @@ function runHook(
 		child.on("close", (status) => resolve({ status, stdout, stderr }));
 		child.stdin.end(
 			JSON.stringify({ hook_event_name: "Stop", stop_hook_active: false, cwd: project, ...input }),
+		);
+	});
+}
+
+/** The map hook (PostToolUse) after a Write of the given file, run as Claude Code runs it. */
+function saved(file: string): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const child = spawn(process.execPath, [mapHook], {
+			env: { ...process.env, CLAUDE_PROJECT_DIR: project },
+			stdio: ["pipe", "pipe", "inherit"],
+		});
+		let out = "";
+		child.stdout.setEncoding("utf8").on("data", (d) => {
+			out += d;
+		});
+		child.on("error", reject);
+		child.on("close", () => resolve(out));
+		child.stdin.end(
+			JSON.stringify({ cwd: project, tool_name: "Write", tool_input: { file_path: file } }),
 		);
 	});
 }
@@ -178,8 +209,161 @@ describe.skipIf(!bash)("Stop hook", () => {
 		git("add", "-A");
 		git("commit", "-q", "-m", "x");
 		expect(await stop()).toEqual({});
+		// A reattempt is checked but never blocked; the next stop tells Claude.
 		writeFileSync(join(project, "broken.compact"), "x\n");
-		expect(await stop({ stop_hook_active: true })).toEqual({});
+		const again = await stop({ stop_hook_active: true });
+		expect(again.decision).toBeUndefined();
+		expect(again.systemMessage).toContain("broken.compact: does not compile");
+		const next = await stop();
+		expect(next.decision).toBe("block");
+		expect(next.reason).toContain("broken.compact: does not compile");
+		expect(await stop()).toEqual({});
+	}, 120_000);
+
+	it("checks a reattempt, so the map shows the fix in the same turn", async () => {
+		// FAQ 12/12: after the block Claude fixed the contract, but the reattempt was not checked,
+		// so the map stayed red until the end of the next turn.
+		writeFileSync(
+			join(bin, "fake-compactc"),
+			'#!/usr/bin/env bash\nif grep -q HOLED "$2"; then name=member-holed; else name=owner-fixed; fi\ncp -r "$FAKE_BUILDS/$name/." "$3/"\n',
+			{ mode: 0o755 },
+		);
+		const clean = readFileSync(join(sources, "owner-fixed.compact"), "utf8");
+		const holed = `${readFileSync(join(sources, "member-holed.compact"), "utf8")}\n// HOLED\n`;
+		writeFileSync(join(project, "privacy-spec.json"), JSON.stringify({ hidden: [] }));
+		writeFileSync(join(project, "a-x.compact"), holed);
+		expect((await stop()).reason).toContain("a-x.compact: 1 failure(s)");
+		expect(readFileSync(join(project, "privacy-map.html"), "utf8")).toContain('"failures":1');
+		// Fixed in the same turn: the reattempt redraws the map, and passes.
+		writeFileSync(join(project, "a-x.compact"), clean);
+		const fixed = await stop({ stop_hook_active: true });
+		expect(fixed.decision).toBeUndefined();
+		const page = readFileSync(join(project, "privacy-map.html"), "utf8");
+		expect(page).toContain('"failures":0');
+		expect(page).not.toContain('"failures":1');
+		expect(await stop()).toEqual({});
+		// A fix that still fails: shown on the map and to the user now, to Claude at the next stop.
+		writeFileSync(join(project, "a-x.compact"), `${holed}// again\n`);
+		expect((await stop()).decision).toBe("block");
+		writeFileSync(join(project, "a-x.compact"), `${holed}// still\n`);
+		const still = await stop({ stop_hook_active: true });
+		expect(still.decision).toBeUndefined();
+		expect(still.systemMessage).toContain("still not clean");
+		expect(still.systemMessage).toContain("a-x.compact: 1 failure(s)");
+		expect(readFileSync(join(project, "privacy-map.html"), "utf8")).toContain('"failures":1');
+		const next = await stop();
+		expect(next.decision).toBe("block");
+		expect(next.reason).toContain("a-x.compact: 1 failure(s)");
+		expect(await stop()).toEqual({});
+	}, 120_000);
+
+	it("keeps the results on the map when the spec is saved again unchanged", async () => {
+		// FAQ 12/12: the map hook drew every value back to 실행 전, and nothing changed in git,
+		// so the Stop hook never put the results back.
+		addContract("member-holed");
+		const spec = JSON.stringify({ hidden: [] });
+		writeFileSync(join(project, "privacy-spec.json"), spec);
+		expect((await stop()).decision).toBe("block");
+		git("add", "-A");
+		git("commit", "-q", "-m", "x");
+		writeFileSync(join(project, "privacy-spec.json"), spec);
+		const said = await saved(join(project, "privacy-spec.json"));
+		expect(said).toContain("already checked for these exact contents (member-holed.compact)");
+		const page = readFileSync(join(project, "privacy-map.html"), "utf8");
+		expect(page).not.toContain('"pending":true');
+		expect(page).toContain('"failures":1');
+		expect(await stop()).toEqual({});
+		// No result kept (a fresh clone): drawn from the spec, and the next stop checks the
+		// contract though git lists nothing as changed.
+		rmSync(join(project, ".proofkit-cache"), { recursive: true });
+		writeFileSync(join(project, "privacy-spec.json"), spec);
+		expect(await saved(join(project, "privacy-spec.json"))).toContain("실행 전");
+		expect(readFileSync(join(project, "privacy-map.html"), "utf8")).toContain('"pending":true');
+		const r = await stop();
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain("member-holed.compact: 1 failure(s)");
+		expect(readFileSync(join(project, "privacy-map.html"), "utf8")).toContain('"failures":1');
+		expect(await stop()).toEqual({});
+	}, 120_000);
+
+	it("judges a contract with the spec in another folder that names it", async () => {
+		// FAQ 12/12: the engine only looked beside the contract, so the hole passed (no spec, every
+		// disclose declared) and the map beside the spec stayed 실행 전.
+		mkdirSync(join(project, "contracts"));
+		mkdirSync(join(project, "plan"));
+		copyFileSync(
+			fileURLToPath(new URL("./fixtures/branch_unread.compact", import.meta.url)),
+			join(project, "contracts", "branch_unread.compact"),
+		);
+		writeFileSync(
+			join(project, "plan", "privacy-spec.json"),
+			JSON.stringify({ contract: "contracts/branch_unread.compact", ...pinSpec }),
+		);
+		const run = await runHook({}, { FAKE_BUILDS: managed });
+		expect(run.status, run.stderr).toBe(0);
+		const r = JSON.parse(run.stdout);
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain("contracts/branch_unread.compact: 1 failure(s)");
+		expect(r.reason).toContain("[fail-exposed] run · witness:pin");
+		expect(r.reason).not.toContain("[no-spec]");
+		expect(r.reason).toContain(
+			"- plan/privacy-map.html (results of contracts/branch_unread.compact)",
+		);
+		expect(readFileSync(join(project, "plan", "privacy-map.html"), "utf8")).toContain(
+			'"failures":1',
+		);
+	}, 120_000);
+
+	it("finds the spec by the file name the plan gave, and a second spec named after the contract", async () => {
+		mkdirSync(join(project, "src"));
+		copyFileSync(
+			fileURLToPath(new URL("./fixtures/branch_unread.compact", import.meta.url)),
+			join(project, "src", "branch_unread.compact"),
+		);
+		// The plan named the file before the code landed in src/.
+		writeFileSync(
+			join(project, "privacy-spec.json"),
+			JSON.stringify({ contract: "branch_unread.compact", ...pinSpec }),
+		);
+		const first = JSON.parse((await runHook({}, { FAKE_BUILDS: managed })).stdout);
+		expect(first.reason).toContain("src/branch_unread.compact: 1 failure(s)");
+		expect(first.reason).not.toContain("[no-spec]");
+		expect(first.reason).toContain("- privacy-map.html (results of src/branch_unread.compact)");
+		// A spec named after the contract, beside it, comes first and gets its own map.
+		rmSync(join(project, "privacy-spec.json"));
+		writeFileSync(join(project, "src", "branch_unread.privacy-spec.json"), JSON.stringify(pinSpec));
+		const second = JSON.parse((await runHook({}, { FAKE_BUILDS: managed })).stdout);
+		expect(second.reason).toContain("src/branch_unread.compact: 1 failure(s)");
+		expect(second.reason).not.toContain("[no-spec]");
+		expect(second.reason).toContain("- src/branch_unread.privacy-map.html");
+		expect(readFileSync(join(project, "src", "branch_unread.privacy-map.html"), "utf8")).toContain(
+			'"failures":1',
+		);
+	}, 120_000);
+
+	it("blocks a contract judged without a spec while a spec in the project judges no contract", async () => {
+		mkdirSync(join(project, "contracts"));
+		mkdirSync(join(project, "plan"));
+		copyFileSync(
+			fileURLToPath(new URL("./fixtures/branch_unread.compact", import.meta.url)),
+			join(project, "contracts", "branch_unread.compact"),
+		);
+		writeFileSync(join(project, "plan", "privacy-spec.json"), JSON.stringify(pinSpec));
+		const run = await runHook({}, { FAKE_BUILDS: managed });
+		const r = JSON.parse(run.stdout);
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain(
+			"contracts/branch_unread.compact: judged without a spec, though the project has one that judges no contract: plan/privacy-spec.json (no contract field)",
+		);
+		expect(r.reason).toContain('set its "contract" field to "contracts/branch_unread.compact"');
+		// Once the spec names the contract, it is judged with it.
+		writeFileSync(
+			join(project, "plan", "privacy-spec.json"),
+			JSON.stringify({ contract: "contracts/branch_unread.compact", ...pinSpec }),
+		);
+		const fixed = JSON.parse((await runHook({}, { FAKE_BUILDS: managed })).stdout);
+		expect(fixed.reason).toContain("[fail-exposed] run · witness:pin");
+		expect(fixed.reason).not.toContain("judged without a spec");
 	}, 120_000);
 
 	it("checks a contract again after a run that was cut short (hook timeout)", async () => {
@@ -276,7 +460,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(r.decision).toBe("block");
 		expect(r.reason).toContain("member-holed.compact: 1 failure(s)");
 		expect(r.reason).toContain(
-			"- privacy-map.html (results of member-holed.compact; one map per folder",
+			"- privacy-map.html (results of member-holed.compact; one map per spec",
 		);
 		expect(r.reason).toContain("among member-holed.compact, owner-fixed.compact");
 		expect(r.reason?.match(/- privacy-map\.html/g)).toHaveLength(1);
@@ -343,7 +527,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(r.decision).toBeUndefined();
 		expect(r.systemMessage).toContain("member-fixed.compact: no failure; check these");
 		expect(r.systemMessage).toContain(
-			"- privacy-map.html (results of member-fixed.compact; one map per folder",
+			"- privacy-map.html (results of member-fixed.compact; one map per spec",
 		);
 	}, 120_000);
 
