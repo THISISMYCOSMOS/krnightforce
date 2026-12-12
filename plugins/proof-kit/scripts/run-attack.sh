@@ -23,7 +23,8 @@
 # 5. when there are failures, writes the replay test next to the contract (export)
 # 6. prints the meaning and next action per item (next-steps.mjs)
 # It adds nothing to the engine: every verdict is the engine's.
-# Exit: 0 no failures, 1 failures, 2 a step could not run (compiler, runtime, engine).
+# Exit (the engine's attack codes): 0 no failures and every input tested, 1 failures,
+# 3 no failures but some inputs untestable (not a pass), 2 a step could not run (compiler, runtime, engine).
 
 set -u
 
@@ -108,7 +109,7 @@ args=(attack "$out" --source "$src" --json --out "$out/report.json")
 [ -n "$spec" ] && args+=(--spec "$spec")
 err="$(node "$ENGINE" "${args[@]}" 2>&1 >/dev/null)"
 code=$?
-if [ "$code" -gt 1 ] || [ ! -s "$out/report.json" ]; then
+if [ "$code" -eq 2 ] || [ "$code" -gt 3 ] || [ ! -s "$out/report.json" ]; then
 	printf '%s\n' "$err" | tail -n 5
 	want="$(printf '%s' "$err" | sed -n 's/.*Version mismatch: compiled code expects \([0-9][0-9.]*\).*/\1/p' | head -n 1)"
 	if [ -n "$want" ]; then
@@ -138,7 +139,9 @@ has_vitest() {
 if [ "$code" -eq 1 ] && ! has_vitest; then
 	echo "replay test: not written, the project has no vitest (npm install -D vitest, then run again to get proof-attack.test.ts)."
 elif [ "$code" -eq 1 ]; then
-	if node "$ENGINE" export "$out" --source "$src" --out "$dir/proof-attack.test.ts" >/dev/null; then
+	exp=(export "$out" --source "$src" --out "$dir/proof-attack.test.ts")
+	[ -n "$spec" ] && exp+=(--spec "$spec")
+	if node "$ENGINE" "${exp[@]}" >/dev/null; then
 		echo "written: $dir/proof-attack.test.ts"
 	else
 		echo "export: some failures could not be written as a test (exit $?); say which."

@@ -36,7 +36,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-attack.sh" <contract.compact> [--spec <p
 
 If the user named no contract, find the top-level ones (`find . -name "*.compact" -not -path "*/node_modules/*" -not -path "*/managed/*"`, files with `export circuit` or a constructor) and confirm the list when there is more than one. Without `--spec` the script finds the spec the way the Stop hook does (`<name>.privacy-spec.json` or `privacy-spec.json` beside the contract, or a spec elsewhere whose `contract` names it); pass `--spec` only to use another one. Run it from the project root.
 
-The script compiles (`--skip-zk`), checks the project's `@midnight-ntwrk/compact-runtime`, runs the bundled engine, prints the spec line first, writes `proof-attack.test.ts` next to the contract when there are failures and the project has `vitest`, and prints each item's meaning and next action. Exit 0: no failures; 1: failures; 2: a line starting `STOP:` says what could not run, so report it and stop.
+The script compiles (`--skip-zk`), checks the project's `@midnight-ntwrk/compact-runtime`, runs the bundled engine, prints the spec line first, writes `proof-attack.test.ts` next to the contract when there are failures and the project has `vitest`, and prints each item's meaning and next action. Exit 0: no failures and every input tested; 1: failures; 3: no failures but some inputs untestable (not a pass: report them); 2: a line starting `STOP:` says what could not run, so report it and stop.
 
 When the user hands you an existing `report.json`, do not rerun: `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-steps.mjs" report.json` gives the meanings and next actions.
 
