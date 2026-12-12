@@ -1,0 +1,12 @@
+{
+  "contract": "library.compact",
+  "hidden": [
+    { "input": "witness:late_count", "range": "0..50", "why": "member's late-return history" },
+    { "input": "witness:member_secret", "why": "member secret" }
+  ],
+  "mayReveal": [
+    { "circuit": "renew", "input": "arg:book", "kind": "value", "why": "public catalogue id" },
+    { "circuit": "renew", "input": "witness:late_count", "kind": "fact", "fact": "late_count < 3", "why": "renewal rule" }
+  ],
+  "acceptedLeakage": ["that a renewal happened, and when"]
+}

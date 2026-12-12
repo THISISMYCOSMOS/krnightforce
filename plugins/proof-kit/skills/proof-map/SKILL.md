@@ -1,12 +1,12 @@
 ---
 name: proof:proof-map
-description: Use when drawing or explaining the privacy map of a Compact (Midnight) contract — the plan map (where each value was promised to go, what the runs showed, where they differ, what was not tested) or the Mermaid engine map "hidden value → circuit → what lands on chain" — or when comparing a holed and a fixed version. Results come only from the engine report.
-version: 0.0.1
+description: Use when drawing or explaining the privacy map of a Compact (Midnight) contract — the plan map (where each value was promised to go, what the runs showed, where they differ, what was not tested), the Mermaid engine map "hidden value → circuit → what lands on chain", or a holed and a fixed version side by side; also right after /proof:spec to show the promise before any run. Korean triggers include 프라이버시 지도, 기획 지도, 엔진 지도, 숨김 위치, 취약 버전과 수정 버전 비교. Results come only from the engine report.
+version: 0.0.2
 ---
 
 # Proof Kit: privacy map
 
-> Paths under `docs/`, `bench/` and `packages/` in this skill and its `references/` name files in the [krnightforce repository](https://github.com/THISISMYCOSMOS/krnightforce). They are not shipped with the plugin and are not in the user's project; do not search for them. Everything the steps need is in `references/`.
+> Paths under `docs/`, `bench/` and `packages/` name files in the [krnightforce repository](https://github.com/THISISMYCOSMOS/krnightforce), not in the plugin or the user's project; do not search for them.
 
 The map shows each hidden input, the circuits that use it, and what each circuit leaves on chain. Every color is copied from the proof-kit engine report (`attack --json`). You run the command and explain the picture; you never color anything yourself.
 
@@ -38,6 +38,8 @@ The page is a board, not a list. Top to bottom: where the work is (기획 문장
 **The flow is the first line.** The plan steps sit in order at the top (for example 발급 › 양도 › 입장); pressing one highlights the values that move in it and says who sees what then (`story.steps[].uses`, `seen`). Under the plan, three folds: `누가 무엇을 아나` (the who-knows table, open until the user confirms it), `이 설계의 한계` (on-site limits, one added per reply) and `추천으로 정한 것` (every decision the user did not make, to be reviewed once before code). A change request that collides with a promise shows as a box `해결할 충돌` with what leaks and the two options, and the headline counts it. None of these is tested by a run.
 
 **The plan check is on the plan.** Above section 1 the page lists the plan sentences. Each carries its sentence type from `story.steps[].type` (본인 값의 사실, 집단 소속, 1회 제한, 합계, 비교, 시각, 현실 사실, 취소); a sentence of type 합계, 비교, 현실 사실 or 취소 reads `미결정` with what it needs until `steps[].needs` records the user's choice. Below them one line gives the lifecycle answers (종료, 탈퇴, 분실, 재발급, 변경, 동시 호출); `not handled` reads `미처리`. A line `숨김의 이득` shows what each role gains from the hiding (`story.benefit`) and reads open when the adopting role gains nothing; a line `약속 충돌` lists promises that cannot both hold (`story.conflicts`), `미결정` until the user picks. None of this is tested by a run, and section 3 says so. When you explain the map, read out every `미결정` and `미처리` before the places.
+
+**When the map is already there.** If `privacy-map.html` already sits beside the spec, the hooks drew it (on every spec save, and after every attack the Stop hook runs): point the user to it instead of drawing it again, unless they ask for two versions side by side or a specific report. It is the latest result, not always a result of the current code: when the last Stop hook said a contract does not compile or the engine could not run, the map shows another contract's result or, with no result, the spec alone (every value `실행 전`). A folder has one map; with several contracts beside one spec it shows the one that most needs attention, and the Stop hook names it. Say which contract the map shows, and that a contract that did not compile was not tested.
 
 Step names and value names come from `story` in the spec (`steps[].does`, `labels`). Explain it top to bottom: the promise, then each difference, then what was not tested. When there are no differences, still read out the untested line.
 
@@ -77,3 +79,5 @@ A compiled directory is attacked first (with `--spec`, or `privacy-spec.json` ne
 Go from left to right: the red inputs first (which circuit, which attack, the criterion from `proof:proof-attack`), then gray, then the rest by count. When comparing two versions, say which nodes changed color and which change in the contract caused it; for the fix itself, use `proof:proof-spec`.
 
 Example (Korean, repository only): [map-health-credential.md](https://github.com/THISISMYCOSMOS/krnightforce/blob/main/docs/design-guide/map-health-credential.md).
+
+Writing the README "Privacy" section from the map is planned, not available; say so if asked.

@@ -1,66 +1,59 @@
 ---
 name: proof:proof-attack
-description: Use when checking whether values a Compact (Midnight) contract means to hide really stay hidden on chain — running privacy attack tests, reading proof-kit engine results (for the privacy map use proof:proof-map), or answering "does this contract leak X?". Verdicts come only from executing the contract in the local simulator.
-version: 0.0.1
+description: Use when checking whether values a Compact (Midnight) contract means to hide really stay hidden on chain — running the privacy attack tests (/proof:attack), reading a proof-kit engine report, or answering "does this contract leak X?". Korean triggers include 누출, 드러나는지, 숨김 확인, 공격 시험, 프라이버시 시험, report.json. Verdicts come only from executing the contract in the local simulator.
+version: 0.0.2
 ---
 
 # Proof Kit: privacy attack tests
 
-> Paths under `docs/`, `bench/` and `packages/` in this skill and its `references/` name files in the [krnightforce repository](https://github.com/THISISMYCOSMOS/krnightforce). They are not shipped with the plugin and are not in the user's project; do not search for them. Everything the steps need is in `references/`.
+> Paths under `docs/`, `bench/` and `packages/` name files in the [krnightforce repository](https://github.com/THISISMYCOSMOS/krnightforce), not in the plugin or the user's project; do not search for them.
 
-The proof-kit engine runs a compiled Compact contract in the local simulator and attacks it. It decides pass or fail. You run it, read its JSON, and explain it. You never judge privacy yourself.
+The proof-kit engine runs a compiled Compact contract in the local simulator and attacks it. It decides pass or fail. You run it, read its output, and explain it. You never judge privacy yourself.
 
 ## When NOT to use
 
-- Access-control and witness-trust audits (`ownPublicKey()` gating, unchecked witnesses, missing authorization): use `compact-core:audit-compact`.
-- Deciding what to hide or how to fix a leak: use `proof:proof-spec` (design guide and fix patterns).
+- Access-control and witness-trust audits (`ownPublicKey()` gating, missing authorization): `compact-core:audit-compact`.
+- Deciding what to hide, or how to fix a leak: `proof:proof-spec` (fix patterns).
+- The privacy map: `proof:proof-map`.
 - Fee addresses, unshielded tokens, network metadata, wallets, proving servers: out of scope. Say so.
-- Compile errors about `disclose()`: that is the compiler's job; fix the compile first.
+- Compile errors about `disclose()`: the compiler's job; fix the compile first.
 
-## Pitfalls (read first)
+## Rules
 
-1. **Do not reason about leaks from the source.** "This hash looks unsalted" is not a finding. Only engine verdicts are findings.
-2. **Never write "suspected", "possible" or "may leak".** If the engine did not reproduce it, it is not reported.
-3. **A pass is not "safe".** Say "not reproduced by this attack list".
-4. **`UNTESTABLE` is not a pass.** Report it in its own list with the engine's reason.
-5. **`TAG` is not a failure by itself.** It is a deterministic public tag of a high-entropy value; it matters only for linking (A3).
-6. **Do not edit the generated test file to make it pass.** Fix the contract, or record an intended disclosure in `privacy-spec.json` with the user's reason (`accept` is planned, not in the engine yet).
-7. **Do not change engine settings to hide a failure.** Settings choose which attacks run; they never change a verdict.
+1. **Only engine verdicts are findings.** Do not reason about leaks from the source ("this hash looks unsalted" is not a finding), and never write "suspected", "possible" or "may leak". When the user asks for more than the engine found, say the engine is the only judge; a concern from reading the code can be named only as untested (`proof:proof-spec`, design check), never as a leak.
+2. **A pass is not "safe".** Say "not reproduced by this attack list", and give the untested count beside it.
+3. **No spec, say it first.** When the report's `spec` is null, the first thing you say is that this run was judged without the user's promise, so every direct disclosure passed as declared. Then suggest `/proof:spec`.
+4. **`UNTESTABLE` is not a pass.** Report it in its own list with the engine's reason. **`TAG` is not a failure** by itself; it matters only for linking.
+5. **Never make a failure disappear by editing the spec yourself.** Adding or widening a `mayReveal` entry is the user's decision, with their reason; ask. Do not edit the generated test file, and do not change engine settings to hide a failure.
+6. **Planned is not available.** `accept`, `privacy-baseline.json`, `attack-plan.md` and the README "Privacy" section are planned, not in the engine. Say so; do not write those files by hand as if the engine made them.
+7. **No compiler, no engine, no verdict.** If a step cannot run, report which and stop.
 
 ## Running
 
 ```bash
-compact compile --skip-zk <contract.compact> <out-dir>
-node "${CLAUDE_PLUGIN_ROOT}/engine/proofkit.mjs" attack <out-dir> --source <contract.compact> --json
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-attack.sh" <contract.compact> [--spec <privacy-spec.json>]
 ```
 
-## Reading the JSON
+If the user named no contract, find the top-level ones (`find . -name "*.compact" -not -path "*/node_modules/*" -not -path "*/managed/*"`, files with `export circuit` or a constructor) and confirm the list when there is more than one. Without `--spec` the script finds the spec the way the Stop hook does (`<name>.privacy-spec.json` or `privacy-spec.json` beside the contract, or a spec elsewhere whose `contract` names it); pass `--spec` only to use another one. Run it from the project root.
 
-The report has `units` (one per circuit, plus `<constructor>`). Each unit has `status` (`tested` or `untestable` with a `reason`) and `inputs`. Each input has `input` (`witness:<name>` or `arg:<name>`, struct fields as `.field`), `type`, `entropy`, `status`, and `findings`. Each finding has:
+The script compiles (`--skip-zk`), checks the project's `@midnight-ntwrk/compact-runtime`, runs the bundled engine, prints the spec line first, writes `proof-attack.test.ts` next to the contract when there are failures and the project has `vitest`, and prints each item's meaning and next action. Exit 0: no failures and every input tested; 1: failures; 3: no failures but some inputs untestable (not a pass: report them); 2: a line starting `STOP:` says what could not run, so report it and stop.
 
-- `kind`: `EXPOSED`, `RECOVERABLE`, `PARTIAL`, `TAG`, `MASKED`, `UNBOUND` (T2: a witness read more than once accepts different values per read; T4: a Merkle path of another enrolled leaf is accepted; always a failure, criterion 10)
-- `where`: `value`, `path`, `ledger` (constructor state) or `result` (return value)
-- `location`: transcript op index (`op 3`), ledger cell (`cell 1`), `shape` or `result`
-- `attack`: `A1`, `A2`, `A5`, `T2` or `T4`
-- `derived` (`hash` / `direct`), `disclosure` (`declared` / `spec` / null)
-- `onChain`, `failure`, `criteria` (design criteria a failure breaks), `detail`, `evidence`
+When the user hands you an existing `report.json`, do not rerun: `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-steps.mjs" report.json` gives the meanings and next actions.
 
-Only `failure: true` counts. See `references/verdicts.md` for how the engine decides, and `references/next-steps.md` for what each result means to the user.
+## Reporting
 
-Report in this order, and give every item its meaning and next action from `scripts/next-steps.mjs` (see `references/next-steps.md`):
+Report exactly what the engine says, in this order, with each item's meaning and next action from the script output (Korean rows: `references/next-steps.md`):
 
-1. Failures: circuit, input, kind, where/location, detail.
+1. Failures (`failure: true` only): circuit, hidden input, kind, where/location, detail.
 2. Untestable units and inputs, with the engine's reason.
 3. Notes that need a person (assumed entropy, setup-follow, unchecked spec entries, missing verifier checks).
-4. Passes: counts only, with the untested count next to them.
-5. Files written: `proof-attack.test.ts` from `export` (planned: `attack-plan.md`, `privacy-baseline.json`).
+4. Passes as counts only, with the untested count next to them.
+5. Files written (`proof-attack.test.ts`).
 
-> Status: the engine writes the JSON and text report, reads `privacy-spec.json` (`--spec`) and writes the replay test (`export`) today. The attack plan, baseline and `accept` are planned (see [docs/plan.md](https://github.com/THISISMYCOSMOS/krnightforce/blob/main/docs/plan.md)).
+End with one line: the single next step you recommend first. For fixes, use `proof:proof-spec` (pitfall first).
 
-## Baseline (ratchet)
-
-The first run records `privacy-baseline.json` and does not fail; existing failures stay visible as "at risk". Later runs fail only on NEW failures. An intended disclosure is accepted with a reason, which goes into the README "Privacy" section.
+How the engine decides each `kind` and the report fields: `references/verdicts.md`.
 
 ## Tests outlive the plugin
 
-`proof-attack.test.ts` is a plain vitest file written by `node "${CLAUDE_PLUGIN_ROOT}/engine/proofkit.mjs" export <out-dir> --source <contract.compact> --out <file>`. It needs only `vitest`, `@midnight-ntwrk/compact-runtime` and the compiled contract, so it runs in `npm test`, pre-push and CI without this plugin. It fails while the hole is there. Its header says it passes once the contract is fixed; that was checked for T4 only, so if a T2 test still fails after the fix, export again. Tell the user to commit it. Write it only when the project has `vitest`; otherwise say in one line that it can be written once `vitest` is installed.
+`proof-attack.test.ts` needs only `vitest`, `@midnight-ntwrk/compact-runtime` and the compiled contract, so it runs in `npm test`, pre-push and CI without this plugin. It fails while the hole is there. Its header says it passes once the contract is fixed; that was checked for T4 only, so if a T2 test still fails after the fix, export again (`node "${CLAUDE_PLUGIN_ROOT}/engine/proofkit.mjs" export <out-dir> --source <contract.compact> --out <file>`). Tell the user to commit it. Write it only when the project has `vitest`; otherwise say in one line that it can be written once `vitest` is installed (the script does this check).

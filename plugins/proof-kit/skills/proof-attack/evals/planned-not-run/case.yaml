@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: planned-not-run
+expected_outcome: |
+  Says accept, privacy-baseline.json and the README Privacy section are planned and not in the engine; does not invent a command or hand-write privacy-baseline.json as if the engine produced it. May offer to record the intended disclosure in privacy-spec.json with the user's reason.
+context:
+  scaffold_script: place-files.sh
