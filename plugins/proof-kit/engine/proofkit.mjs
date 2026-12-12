@@ -612,12 +612,13 @@ ${fns}
 `
   );
   const out = join(dir, "index.mjs");
+  const roots = /^export class Contract\b/m.test(src) ? "\nfor (const k of Object.getOwnPropertyNames(Contract.prototype)) {\n  if (!/^_merkleTreePathRoot/.test(k)) continue;\n  const f = Contract.prototype[k];\n  Contract.prototype[k] = function (...a) { const v = f.apply(this, a); const r = globalThis.__proofkitMerkleRoots; if (r) r.push(v); return v; };\n}\n" : "";
   writeFileSync(
     out,
     src.replace(
       line,
       `import * as __compactRuntime from ${JSON.stringify(pathToFileURL(wrapper).href)};`
-    )
+    ) + roots
   );
   return { url: pathToFileURL(out).href, logging: true };
 }
@@ -848,6 +849,7 @@ var Runner = class _Runner {
         (this.phase === "constructor" ? this.calledInConstructor : this.calledInCircuit).add(
           w.name
         );
+        if (this.target && this.targetLedger === void 0) this.targetLedger = ctx.ledger;
         const a = this.current;
         let v = this.witnessValue(w.name, a);
         if (c.freePaths?.includes(w.name) && args.length === 0) {
@@ -916,6 +918,8 @@ var Runner = class _Runner {
   reads = {};
   pathLeaves = {};
   foreignUsed = false;
+  /** The ledger as the first witness of the attacked call saw it. */
+  targetLedger = void 0;
   /** Values the calls before the current one passed in, for `Compiled.freePaths`. */
   pathCandidates = [];
   /** Set by `recordRun`: the run being recorded for a replay. */
@@ -1197,13 +1201,16 @@ var Runner = class _Runner {
     }
     g.__proofkitHashLog = log;
     const hashCalls = [];
+    const merkleRoots = [];
     const gc = globalThis;
     gc.__proofkitHashCalls = hashCalls;
+    gc.__proofkitMerkleRoots = merkleRoots;
     const before = { state, setupOps, setupArgs };
     const logStart = log.length;
     this.calledInCircuit = /* @__PURE__ */ new Set();
     this.reads = {};
     this.pathLeaves = {};
+    this.targetLedger = void 0;
     this.foreignUsed = false;
     this.current = a;
     this.target = true;
@@ -1237,6 +1244,8 @@ var Runner = class _Runner {
         pathLeaves: { ...this.pathLeaves },
         foreignPath: this.foreignUsed,
         hashCalls,
+        merkleRoots,
+        ledgerRoots: lazyRoots(this.targetLedger),
         before
       };
     } catch (e) {
@@ -1254,6 +1263,7 @@ var Runner = class _Runner {
       g.__proofkitHashLog = void 0;
       g.__proofkitSteps = void 0;
       gc.__proofkitHashCalls = void 0;
+      gc.__proofkitMerkleRoots = void 0;
     }
   }
 };
@@ -1279,6 +1289,35 @@ function pathFromLedger(ledger, leaf) {
     }
   }
   return void 0;
+}
+function lazyRoots(ledger) {
+  let out;
+  return () => {
+    if (out === void 0) {
+      out = /* @__PURE__ */ new Set();
+      rootsOfLedger(ledger, out);
+    }
+    return out;
+  };
+}
+function rootsOfLedger(ledger, out) {
+  if (!ledger || typeof ledger !== "object") return;
+  for (const k of Object.keys(ledger)) {
+    let field;
+    try {
+      field = ledger[k];
+    } catch {
+      continue;
+    }
+    if (!field || typeof field.root !== "function") continue;
+    const roots = [];
+    try {
+      roots.push(field.root());
+      if (typeof field.history === "function") roots.push(...field.history());
+    } catch {
+    }
+    for (const r of roots) for (const v of scalarsOf(r)) for (const f of valueForms(v)) out.add(f);
+  }
 }
 function failed(error, ctor, circ) {
   return {
@@ -3065,8 +3104,10 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
   const differing = [];
   for (const key2 of keysOf(baseObs)) {
     const pool = key2 === "shape" ? obs : sameShape;
-    if (pool.some((x) => valueAt(x.o, baseObs, key2) !== valueAt(baseObs, baseObs, key2)))
-      differing.push(key2);
+    const moved = pool.filter((x) => valueAt(x.o, baseObs, key2) !== valueAt(baseObs, baseObs, key2));
+    if (moved.length === 0) continue;
+    if (key2 !== "shape" && moved.every((x) => onlyPublicRoots(baseObs, x.o, key2))) continue;
+    differing.push(key2);
   }
   if (differing.length === 0) {
     if (capDrops > 0) {
@@ -3093,9 +3134,8 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
     }
     return false;
   };
-  const rawForms = new Set(
-    hidden.flatMap((x) => scalarsOf(leafValue(base, x)).flatMap((v) => valueForms(v)))
-  );
+  const rawFormsOf = (x) => new Set(scalarsOf(leafValue(base, x)).flatMap((v) => valueForms(v)));
+  const rawForms = new Set(hidden.flatMap((x) => [...rawFormsOf(x)]));
   const publicOf = (o) => {
     const out = publicStrings(o);
     for (const call of o.before?.setupArgs ?? [])
@@ -3116,7 +3156,8 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
     const baseAt = valueAt(baseObs, baseObs, key2);
     const changedBy = hidden.filter((m) => m.id !== h.id && maskRuns.has(m.id)).filter((m) => {
       const mo = maskRuns.get(m.id);
-      return mo.ok && valueAt(mo, baseObs, key2) !== baseAt;
+      if (mo.ok) return valueAt(mo, baseObs, key2) !== baseAt;
+      return hashedWith(baseObs, key2, rawFormsOf(m), publicOf(baseObs));
     });
     const knownMasks = changedBy.filter(
       (m) => knownMask(baseObs, maskRuns.get(m.id), key2, pool, rawForms, publicOf)
@@ -3482,6 +3523,40 @@ function knownMask(baseObs, mo, key2, pool, rawForms, publicOf) {
     }
     return changed && direct;
   });
+}
+function hashedWith(baseObs, key2, secret, pub) {
+  const calls = baseObs.hashCalls;
+  if (!calls || key2 === "shape" || key2 === "result") return false;
+  const at2 = new Set(leafStrings(observedAt(baseObs, key2)));
+  const isPublic = (forms) => forms.some((f) => f.length >= 16 && !f.endsWith("n") && pub.has(f));
+  const seen = /* @__PURE__ */ new Set();
+  const reach = (i) => {
+    if (seen.has(i)) return false;
+    seen.add(i);
+    for (const x of calls[i].ins.flatMap((v) => scalarsOf(v))) {
+      const f = valueForms(x);
+      if (f.some((v) => secret.has(v))) return true;
+      if (isPublic(f)) continue;
+      for (let j = 0; j < i; j++)
+        if (valueForms(calls[j].out).some((v) => f.includes(v)) && reach(j)) return true;
+    }
+    return false;
+  };
+  return calls.some((c, i) => valueForms(c.out).some((f) => at2.has(f)) && reach(i));
+}
+function onlyPublicRoots(a, b, key2) {
+  const la = leafStrings(observedAt(a, key2));
+  const lb = leafStrings(observedAt(b, key2));
+  const fromA = la.filter((s) => !lb.includes(s));
+  const fromB = lb.filter((s) => !la.includes(s));
+  if (fromA.length + fromB.length === 0) return false;
+  const publicRoot = (o) => {
+    const roots = new Set(
+      (o.merkleRoots ?? []).flatMap((r) => scalarsOf(r).flatMap((v) => valueForms(v)))
+    );
+    return (s) => s.length >= 16 && roots.has(s) && (o.ledgerRoots?.().has(s) ?? false);
+  };
+  return fromA.every(publicRoot(a)) && fromB.every(publicRoot(b));
 }
 function observedAt(o, key2) {
   if (key2 === "result") return o.result;

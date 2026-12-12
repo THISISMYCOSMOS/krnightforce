@@ -18,7 +18,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { affineFit } from "../src/attack.js";
+import { affineFit, hashedWith } from "../src/attack.js";
+import { valueForms } from "../src/harness.js";
 import { type PrivacySpec, type Report, attack, loadCompiled, loadSpec } from "../src/index.js";
 import { entropyAssumed, entropyOf, masks } from "../src/values.js";
 
@@ -32,6 +33,9 @@ import { entropyAssumed, entropyOf, masks } from "../src/values.js";
  * - C5: an unknown circuit name attacked nothing and exited 0.
  * - R4 (in part): a value assumed high-entropy hid the guessable value hashed with it.
  * - R4: a named secret that enters a hash only through a public value (its roster leaf) hid it.
+ * - Re-measurement: a Merkle root checked against a tree differed between runs only because the
+ *   setup built a different tree, and a secret the call checks against a registered key (so
+ *   none of its other values run) did not count as hiding what it is hashed with.
  *   The leaf counts as public when it is on chain or an earlier call's argument the spec lets it reveal.
  */
 const fixture = (name: string) =>
@@ -240,6 +244,49 @@ describe("review: correct designs do not fail", () => {
 		expect(entropyAssumed(bytes, "dogTag")).toBe(true);
 		expect(entropyAssumed(bytes, "emailHash")).toBe(true);
 		expect(entropyAssumed(bytes, "commitment")).toBe(false);
+	});
+});
+
+describe("re-measurement: public roots and secrets that cannot vary", () => {
+	it("does not recover a listed code from the list's public root", async () => {
+		const r = await attack(await loadCompiled(fixture("gap_registered")), {
+			spec: spec({
+				hidden: [
+					{ input: "witness:code", range: "0..999" },
+					{ input: "witness:memberSecret" },
+					{ input: "witness:amount", range: "0..1000" },
+					{ input: "witness:tier", range: "0..3" },
+				],
+				mayReveal: [
+					{ circuit: "addCode", input: "arg:c", kind: "value" },
+					{ circuit: "enrol", input: "arg:leaf", kind: "value" },
+				],
+			}),
+		});
+		expect(failures(r)).toEqual([]);
+		expect(input(r, "claim", "witness:code")?.findings).toEqual([]);
+		expect(input(r, "spend", "witness:amount")?.findings[0]?.kind).toBe("MASKED");
+	});
+
+	it("traces a secret into a hash through values no observer holds", () => {
+		const b = (n: number) => new Uint8Array(32).fill(n);
+		const [pad, sk, key, leaf, nf] = [b(1), b(2), b(3), b(4), b(5)];
+		const hex = (x: Uint8Array) => valueForms(x)[0];
+		const obs = (pub: Uint8Array[]) => ({
+			hashCalls: [
+				{ out: key, ins: [[pad, sk]] },
+				{ out: leaf, ins: [[key, 7n]] },
+				{ out: nf, ins: [[pad, leaf, 9n]] },
+			],
+			ops: [{ push: { value: hex(nf) } }],
+			pub: new Set(pub.map(hex)),
+		});
+		const secret = new Set([hex(sk)]);
+		const hidden = obs([]);
+		expect(hashedWith(hidden as never, "op 0", secret, hidden.pub)).toBe(true);
+		// The member key made from the secret is on chain: the secret hides nothing behind it.
+		const published = obs([key]);
+		expect(hashedWith(published as never, "op 0", secret, published.pub)).toBe(false);
 	});
 });
 

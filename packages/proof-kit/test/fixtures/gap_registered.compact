@@ -1,0 +1,42 @@
+pragma language_version >= 0.22;
+import CompactStandardLibrary;
+// claim proves its treatment code is in the public list: the root it discloses is the
+// list's root, the same for every listed code. spend hashes the amount with the member's
+// secret, which the call checks against the roster leaf the office published for it (with
+// the member's tier), so no other secret can run.
+struct Spend { key: Bytes<32>; amount: Uint<16>; }
+struct Leaf { key: Bytes<32>; tier: Uint<8>; }
+export ledger codes: HistoricMerkleTree<6, Uint<16>>;
+export ledger roster: HistoricMerkleTree<6, Bytes<32>>;
+export ledger claims: Counter;
+export ledger spent: Set<Bytes<32>>;
+witness code(): Uint<16>;
+witness codePath(c: Uint<16>): MerkleTreePath<6, Uint<16>>;
+witness memberSecret(): Bytes<32>;
+witness memberPath(leaf: Bytes<32>): MerkleTreePath<6, Bytes<32>>;
+witness amount(): Uint<16>;
+witness tier(): Uint<8>;
+circuit keyOf(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "member:"), sk]);
+}
+export circuit addCode(c: Uint<16>): [] {
+  codes.insert(disclose(c));
+}
+export circuit enrol(leaf: Bytes<32>): [] {
+  roster.insert(disclose(leaf));
+}
+export circuit claim(): [] {
+  const c = code();
+  const path = codePath(c);
+  assert(path.leaf == c, "wrong code");
+  assert(codes.checkRoot(disclose(merkleTreePathRoot<6, Uint<16>>(path))), "not covered");
+  claims.increment(1);
+}
+export circuit spend(): [] {
+  const sk = memberSecret();
+  const leaf = persistentHash<Leaf>(Leaf { key: keyOf(sk), tier: tier() });
+  const path = memberPath(leaf);
+  assert(path.leaf == leaf, "wrong leaf");
+  assert(roster.checkRoot(disclose(merkleTreePathRoot<6, Bytes<32>>(path))), "not a member");
+  spent.insert(disclose(persistentHash<Spend>(Spend { key: sk, amount: amount() })));
+}

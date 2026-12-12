@@ -1440,8 +1440,12 @@ async function attackLeaf(
 	const differing: string[] = [];
 	for (const key of keysOf(baseObs)) {
 		const pool = key === "shape" ? obs : sameShape;
-		if (pool.some((x) => valueAt(x.o, baseObs, key) !== valueAt(baseObs, baseObs, key)))
-			differing.push(key);
+		const moved = pool.filter((x) => valueAt(x.o, baseObs, key) !== valueAt(baseObs, baseObs, key));
+		if (moved.length === 0) continue;
+		// A Merkle root the call proves membership against is the tree's root, already on
+		// the ledger: it differs between runs only because the setup built a different tree.
+		if (key !== "shape" && moved.every((x) => onlyPublicRoots(baseObs, x.o, key))) continue;
+		differing.push(key);
 	}
 	if (differing.length === 0) {
 		// Nothing moved in the runs that happened, but runs the cap refused might have.
@@ -1478,9 +1482,9 @@ async function attackLeaf(
 		return false;
 	};
 
-	const rawForms = new Set(
-		hidden.flatMap((x) => scalarsOf(leafValue(base, x)).flatMap((v) => valueForms(v))),
-	);
+	const rawFormsOf = (x: HiddenLeaf): Set<string> =>
+		new Set(scalarsOf(leafValue(base, x)).flatMap((v) => valueForms(v)));
+	const rawForms = new Set(hidden.flatMap((x) => [...rawFormsOf(x)]));
 	// Public at the attacked call: what is on chain, and the arguments of earlier calls the
 	// spec lets those calls reveal (a roster leaf the office enrols, known from its records).
 	const publicOf = (o: Observation): Set<string> => {
@@ -1515,7 +1519,10 @@ async function attackLeaf(
 			.filter((m) => m.id !== h.id && maskRuns.has(m.id))
 			.filter((m) => {
 				const mo = maskRuns.get(m.id) as Observation;
-				return mo.ok && valueAt(mo, baseObs, key) !== baseAt;
+				if (mo.ok) return valueAt(mo, baseObs, key) !== baseAt;
+				// A secret the call rejects other values for (checked against a registered
+				// key): no run shows it moving the value, so follow the hash calls instead.
+				return hashedWith(baseObs, key, rawFormsOf(m), publicOf(baseObs));
 			});
 		const knownMasks = changedBy
 			.filter((m) =>
@@ -2011,6 +2018,57 @@ function knownMask(
 		}
 		return changed && direct;
 	});
+}
+
+/**
+ * Whether the raw value of a secret enters the value at `key` of the base run through its
+ * hash calls, by a route of values no observer holds (a public key made from it blocks the
+ * route, as in `knownMask`). For a secret whose varied runs all fail.
+ */
+export function hashedWith(
+	baseObs: Observation,
+	key: string,
+	secret: Set<string>,
+	pub: Set<string>,
+): boolean {
+	const calls = baseObs.hashCalls;
+	if (!calls || key === "shape" || key === "result") return false;
+	const at = new Set(leafStrings(observedAt(baseObs, key)));
+	const isPublic = (forms: string[]) =>
+		forms.some((f) => f.length >= 16 && !f.endsWith("n") && pub.has(f));
+	const seen = new Set<number>();
+	const reach = (i: number): boolean => {
+		if (seen.has(i)) return false;
+		seen.add(i);
+		for (const x of calls[i].ins.flatMap((v) => scalarsOf(v))) {
+			const f = valueForms(x);
+			if (f.some((v) => secret.has(v))) return true;
+			if (isPublic(f)) continue;
+			for (let j = 0; j < i; j++)
+				if (valueForms(calls[j].out).some((v) => f.includes(v)) && reach(j)) return true;
+		}
+		return false;
+	};
+	return calls.some((c, i) => valueForms(c.out).some((f) => at.has(f)) && reach(i));
+}
+
+/**
+ * Whether the value at `key` differs between two runs only in Merkle roots each run
+ * computed from a path and that are a root of a ledger tree in that run (a public root).
+ */
+function onlyPublicRoots(a: Observation, b: Observation, key: string): boolean {
+	const la = leafStrings(observedAt(a, key));
+	const lb = leafStrings(observedAt(b, key));
+	const fromA = la.filter((s) => !lb.includes(s));
+	const fromB = lb.filter((s) => !la.includes(s));
+	if (fromA.length + fromB.length === 0) return false;
+	const publicRoot = (o: Observation) => {
+		const roots = new Set(
+			(o.merkleRoots ?? []).flatMap((r) => scalarsOf(r).flatMap((v) => valueForms(v))),
+		);
+		return (s: string) => s.length >= 16 && roots.has(s) && (o.ledgerRoots?.().has(s) ?? false);
+	};
+	return fromA.every(publicRoot(a)) && fromB.every(publicRoot(b));
 }
 
 function observedAt(o: Observation, key: string): unknown {

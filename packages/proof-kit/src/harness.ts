@@ -147,6 +147,13 @@ export interface Observation {
 	 * changes a hashed value hides it, or only enters through a value already public.
 	 */
 	hashCalls?: { out: unknown; ins: unknown[] }[];
+	/** The Merkle roots the attacked call computed from a path (`merkleTreePathRoot`). */
+	merkleRoots?: unknown[];
+	/**
+	 * The roots of the ledger's Merkle trees during the call, past roots included (computed
+	 * on first use: a recovery attack makes thousands of runs that never need them).
+	 */
+	ledgerRoots?: () => Set<string>;
 	/**
 	 * What was public before the attacked call: the ledger state and the setup transcripts,
 	 * with the arguments each setup call was given (by parameter name).
@@ -311,12 +318,17 @@ function instrumented(indexJs: string, rtUrl: string): { url: string; logging: b
 		`import * as rt from ${JSON.stringify(rtUrl)};\nexport * from ${JSON.stringify(rtUrl)};\n${fns}\n`,
 	);
 	const out = join(dir, "index.mjs");
+	// The roots `merkleTreePathRoot` computes (the standard library compiles it to a method of
+	// the contract class), so a disclosed root can be told from other hashed values.
+	const roots = /^export class Contract\b/m.test(src)
+		? "\nfor (const k of Object.getOwnPropertyNames(Contract.prototype)) {\n  if (!/^_merkleTreePathRoot/.test(k)) continue;\n  const f = Contract.prototype[k];\n  Contract.prototype[k] = function (...a) { const v = f.apply(this, a); const r = globalThis.__proofkitMerkleRoots; if (r) r.push(v); return v; };\n}\n"
+		: "";
 	writeFileSync(
 		out,
 		src.replace(
 			line,
 			`import * as __compactRuntime from ${JSON.stringify(pathToFileURL(wrapper).href)};`,
-		),
+		) + roots,
 	);
 	return { url: pathToFileURL(out).href, logging: true };
 }
@@ -568,6 +580,8 @@ export class Runner {
 	private reads: Record<string, number> = {};
 	private pathLeaves: Record<string, unknown> = {};
 	private foreignUsed = false;
+	/** The ledger as the first witness of the attacked call saw it. */
+	private targetLedger: Any = undefined;
 	/** Values the calls before the current one passed in, for `Compiled.freePaths`. */
 	private pathCandidates: unknown[] = [];
 	/** Set by `recordRun`: the run being recorded for a replay. */
@@ -621,6 +635,7 @@ export class Runner {
 				(this.phase === "constructor" ? this.calledInConstructor : this.calledInCircuit).add(
 					w.name,
 				);
+				if (this.target && this.targetLedger === undefined) this.targetLedger = ctx.ledger;
 				const a = this.current;
 				let v = this.witnessValue(w.name, a);
 				if (c.freePaths?.includes(w.name) && args.length === 0) {
@@ -986,13 +1001,16 @@ export class Runner {
 		}
 		g.__proofkitHashLog = log;
 		const hashCalls: { out: unknown; ins: unknown[] }[] = [];
-		const gc = globalThis as { __proofkitHashCalls?: unknown[] };
+		const merkleRoots: unknown[] = [];
+		const gc = globalThis as { __proofkitHashCalls?: unknown[]; __proofkitMerkleRoots?: unknown[] };
 		gc.__proofkitHashCalls = hashCalls;
+		gc.__proofkitMerkleRoots = merkleRoots;
 		const before = { state, setupOps, setupArgs };
 		const logStart = log.length;
 		this.calledInCircuit = new Set();
 		this.reads = {};
 		this.pathLeaves = {};
+		this.targetLedger = undefined;
 		this.foreignUsed = false;
 		this.current = a;
 		this.target = true;
@@ -1026,6 +1044,8 @@ export class Runner {
 				pathLeaves: { ...this.pathLeaves },
 				foreignPath: this.foreignUsed,
 				hashCalls,
+				merkleRoots,
+				ledgerRoots: lazyRoots(this.targetLedger),
 				before,
 			};
 		} catch (e) {
@@ -1043,6 +1063,7 @@ export class Runner {
 			g.__proofkitHashLog = undefined;
 			g.__proofkitSteps = undefined;
 			gc.__proofkitHashCalls = undefined;
+			gc.__proofkitMerkleRoots = undefined;
 		}
 	}
 }
@@ -1076,6 +1097,39 @@ function pathFromLedger(ledger: Any, leaf: unknown): Value | undefined {
 		}
 	}
 	return undefined;
+}
+
+function lazyRoots(ledger: Any): () => Set<string> {
+	let out: Set<string> | undefined;
+	return () => {
+		if (out === undefined) {
+			out = new Set();
+			rootsOfLedger(ledger, out);
+		}
+		return out;
+	};
+}
+
+/** Add the forms of the roots of the ledger's Merkle trees, past roots included, to `out`. */
+function rootsOfLedger(ledger: Any, out: Set<string>): void {
+	if (!ledger || typeof ledger !== "object") return;
+	for (const k of Object.keys(ledger)) {
+		let field: Any;
+		try {
+			field = ledger[k];
+		} catch {
+			continue;
+		}
+		if (!field || typeof field.root !== "function") continue;
+		const roots: unknown[] = [];
+		try {
+			roots.push(field.root());
+			if (typeof field.history === "function") roots.push(...field.history());
+		} catch {
+			// an empty tree has no root yet
+		}
+		for (const r of roots) for (const v of scalarsOf(r)) for (const f of valueForms(v)) out.add(f);
+	}
 }
 
 function failed(error: string, ctor: Set<string>, circ: Set<string>): Observation {
