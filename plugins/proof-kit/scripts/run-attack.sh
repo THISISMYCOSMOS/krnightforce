@@ -96,7 +96,14 @@ if ! node -e "require.resolve('@midnight-ntwrk/compact-runtime',{paths:[process.
 	exit 2
 fi
 
-# 3. Attack.
+# 3. Attack. Without --spec, use the spec the Stop hook would use (spec-for.mjs: <name>.privacy-spec.json
+# beside the contract, privacy-spec.json beside it, or a spec elsewhere whose "contract" names it),
+# so /proof:attack and the hook judge a contract against the same promise.
+if [ -z "$spec" ] && [ -e "$ROOT/scripts/hooks/spec-for.mjs" ]; then
+	rel="$(node -e 'console.log(require("path").relative(process.cwd(), require("path").resolve(process.argv[1])).split(require("path").sep).join("/"))' "$src")"
+	found="$(node "$ROOT/scripts/hooks/spec-for.mjs" . 2>/dev/null | awk -F '\t' -v c="$rel" '$1 == "C" && $2 == c { print $3; exit }')"
+	[ -n "$found" ] && spec="$found"
+fi
 args=(attack "$out" --source "$src" --json --out "$out/report.json")
 [ -n "$spec" ] && args+=(--spec "$spec")
 err="$(node "$ENGINE" "${args[@]}" 2>&1 >/dev/null)"

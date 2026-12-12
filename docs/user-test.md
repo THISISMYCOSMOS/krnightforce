@@ -18,7 +18,7 @@
 
 | # | 과제 | README | 끝난 기준 |
 | --- | --- | --- | --- |
-| T1 | 플러그인 설치 | 1, 2 | `claude plugin list`에 `proof@krnightforce`, `Version: 0.0.5`, `√ enabled` |
+| T1 | 플러그인 설치 | 1, 2 | `claude plugin list`에 `proof@krnightforce`, `Version: 0.0.6`, `√ enabled` |
 | T2 | 첫 기획 문장과 지도 열기 | 4-1 ~ 4-4 | 브라우저에 지도가 열려 있음, 명세 폴더(예: `contract`)에 `privacy-map.html` |
 | T3 | 질문에 세 번 답하기 | 4-5 | 답할 때마다 지도가 저절로 바뀜(새로 고침 없이) |
 | T4 | 충돌 만들고 고르기 | 4-6 | 헤드라인 `해결할 충돌 1건.`이 나타났다가, 고른 뒤 카드가 `결정 완료` |

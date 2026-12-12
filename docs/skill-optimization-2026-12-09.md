@@ -58,7 +58,7 @@ main의 proof-spec은 그사이 2,255 → 4,864단어로 커졌습니다(한 번
 - 1·2단계(기획 대화)에 필요한 것만 SKILL.md에 남김(3,635단어). 3–5단계(설계·스켈레톤·공격)는 `references/build-steps.md`(659단어)로, 게이트를 넘은 뒤에만 읽음. 기획 대화가 길어질수록 매 턴 들고 다니는 양이 줄어듦.
 - `design-tips.md`의 새 내용(수명 주기 `reissue`, 누가 이득 보나)은 `plan-check.md` 3·4절로.
 - main의 명령 변경(런타임 0.21.0 고정, `Version mismatch` 안내, `vitest` 없으면 재현 시험 안 씀)은 `run-attack.sh`와 스킬로 옮김. 지도 명령의 "이미 그려진 지도" 문단은 proof-map 스킬로.
-- 플러그인 0.0.5(버전을 올려야 사용자 PC에서 갱신됨). 엔진은 main 그대로.
+- 플러그인 0.0.6(PR 27이 0.0.5를 먼저 씀. 버전을 올려야 사용자 PC에서 갱신됨). 엔진은 main 그대로.
 - 판정 문장 2개를 main의 새 동작에 맞춤: 첫 답에서 `privacy-spec.json` 초안(추천 자리, `assumed`)을 쓰는 것은 허용, `circuit-design.md`·코드는 금지.
 
 | 지표 (사례 9개, 각 1회, Sonnet 실행, Opus 블라인드 채점) | main 0.0.4 | 이 브랜치 0.0.5 |
