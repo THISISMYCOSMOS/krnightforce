@@ -40,6 +40,7 @@ The leakage description of one contract: what it may reveal. The attack engine r
 - `input`: `witness:<name>` or `arg:<name>`; struct fields as `witness:<name>.<field>`.
 - `range`: `lo..hi` for numbers, or `Boolean`. Used by the recovery attack.
 - `mayReveal.kind`: `value` (the value itself), `fact` (only the condition in `fact`), or `path` (which ledger cell or branch the input selects, A5).
+- `mayReveal.fact`: one comparison of the input with a whole number, which the engine checks: `holder_age >= 18`, `tier == 2`, `1 <= tier <= 3` (`<`, `<=`, `>`, `>=`, `==`, `!=`; the name is the input without `witness:`/`arg:`, or its last field). A partial leak passes only when values on the same side of the comparison look the same on chain. A fact written as a sentence ("19 or over") cannot be checked: it allows nothing, so a partial leak of that input still fails, and the entry is listed as unchecked. Put the explanation in `why`.
 - `acceptedLeakage`: unavoidable leakage the user accepts, in words (that an action happened, its time, group size). Not checked by the engine; it is part of the description the user agrees to.
 - `unlinkable`: pairs of actions that must not be linkable (checked by A3, planned).
 - `vouchedBy`: who vouches for each input (guide chapter 3). Not checked by the engine.
