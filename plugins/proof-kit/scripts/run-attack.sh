@@ -115,7 +115,9 @@ if [ -z "$spec" ] && [ -e "$ROOT/scripts/hooks/spec-for.mjs" ]; then
 fi
 args=(attack "$out" --source "$src" --json --out "$out/report.json")
 [ -n "$spec" ] && args+=(--spec "$spec")
-err="$(node "$ENGINE" "${args[@]}" 2>&1 >/dev/null)"
+# One garbage-collector thread: about half the CPU, no slower (the engine would start itself
+# again with this flag; given here, it starts once).
+err="$(node --single-threaded-gc "$ENGINE" "${args[@]}" 2>&1 >/dev/null)"
 code=$?
 if [ "$code" -eq 2 ] || [ "$code" -gt 3 ] || [ ! -s "$out/report.json" ]; then
 	printf '%s\n' "$err" | tail -n 5

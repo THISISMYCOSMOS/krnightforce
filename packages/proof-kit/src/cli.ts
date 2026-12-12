@@ -14,7 +14,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { type ChildProcess, spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { constants } from "node:os";
 import { resolve } from "node:path";
 import { type Report, attack } from "./attack.js";
 import { corpusMarkdown, runCorpus, runScenarios, scenarioMarkdown } from "./bench.js";
@@ -328,10 +330,91 @@ async function compareMain(args: string[]): Promise<number> {
 	return 0;
 }
 
-main(process.argv.slice(2)).then(
-	(code) => process.exit(code),
-	(e) => {
-		process.stderr.write(`${(e as Error).stack ?? e}\n`);
-		process.exit(2);
-	},
-);
+/**
+ * The engine runs with one garbage-collector thread. By default Node collects on helper
+ * threads, and around the thousands of short circuit runs of an attack they used more CPU
+ * than the attack itself: on the repository's 70 test contracts, CPU time fell by about 40%
+ * with one thread, and wall time did not grow. The flag only works when Node starts, so an engine started
+ * without it starts itself again with it, and passes on the exit code and the signals (the
+ * hooks pass the flag, so they start one process). Results do not depend on it.
+ * PROOFKIT_PARALLEL_GC=1 keeps Node's default.
+ */
+const ONE_GC_THREAD = "--single-threaded-gc";
+const RELAUNCHED = "PROOFKIT_ONE_GC_THREAD_CHILD";
+
+/** Exit code of the engine started again with one GC thread, or null to run here. */
+function relaunched(): Promise<number | null> {
+	const v = process.versions as Record<string, string | undefined>;
+	if (
+		process.execArgv.includes(ONE_GC_THREAD) ||
+		process.env.PROOFKIT_PARALLEL_GC === "1" ||
+		// `bench` attacks in child processes, which get the flag themselves (bench.ts).
+		process.argv[2] === "bench" ||
+		// A debugger attached to this process should see the attack, not a launcher.
+		process.execArgv.some((a) => a.startsWith("--inspect")) ||
+		// Another runtime as execPath may not take the V8 flag.
+		process.release?.name !== "node" ||
+		v.bun !== undefined ||
+		v.deno !== undefined
+	)
+		return Promise.resolve(null);
+	return new Promise((done) => {
+		let child: ChildProcess;
+		let started = false;
+		try {
+			child = spawn(
+				process.execPath,
+				[ONE_GC_THREAD, ...process.execArgv, ...process.argv.slice(1)],
+				// The channel tells the child when this process is gone (killed without a signal
+				// it can pass on), so an attack never keeps running on its own.
+				{
+					stdio: ["inherit", "inherit", "inherit", "ipc"],
+					env: { ...process.env, [RELAUNCHED]: "1" },
+				},
+			);
+		} catch {
+			done(null);
+			return;
+		}
+		const signals: NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP"];
+		const pass = (s: NodeJS.Signals) => child.kill(s);
+		for (const s of signals) process.on(s, pass);
+		child.on("spawn", () => {
+			started = true;
+		});
+		child.on("error", () => {
+			// Could not start: run in this process instead.
+			if (!started) {
+				for (const s of signals) process.off(s, pass);
+				done(null);
+			}
+		});
+		child.on("exit", (code, signal) => {
+			for (const s of signals) process.off(s, pass);
+			if (signal) {
+				process.kill(process.pid, signal);
+				// The signal may be ignored here (a background job ignores SIGINT): never exit 0
+				// for an attack that was stopped.
+				done(128 + (constants.signals[signal] ?? 0));
+			} else done(code ?? 2);
+		});
+	});
+}
+
+if (process.env[RELAUNCHED] === "1" && process.channel) {
+	// Started again by the engine: stop when that process is gone, and do not hold it open.
+	process.channel.unref();
+	process.on("disconnect", () => process.exit(2));
+	// Processes this one starts (bench children) carry the flag in execArgv already.
+	delete process.env[RELAUNCHED];
+}
+
+relaunched()
+	.then((code) => code ?? main(process.argv.slice(2)))
+	.then(
+		(code) => process.exit(code),
+		(e) => {
+			process.stderr.write(`${(e as Error).stack ?? e}\n`);
+			process.exit(2);
+		},
+	);

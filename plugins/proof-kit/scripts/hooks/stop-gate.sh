@@ -23,7 +23,9 @@ set -euo pipefail
 # Each file content is attacked once: its hash goes to .proofkit-cache/stop-gate/checked,
 # so the same result never blocks twice. A reattempt (stop_hook_active: Claude is continuing
 # because this hook blocked) is checked too, so the map shows the fix in the same turn, but it
-# is never blocked: what is still wrong goes to the user now and to Claude at the next stop. Exits 0 without blocking on native Windows shells or when the project has no
+# is never blocked: what is still wrong goes to the user now and to Claude at the next stop.
+# Changed contracts are checked one after another, never in parallel, and the compiler and
+# the engine run at a lower CPU priority (see low below). Exits 0 without blocking on native Windows shells or when the project has no
 # @midnight-ntwrk/compact-runtime, which the bundled engine needs; when changed contracts
 # are skipped for that reason, it says so to the user (systemMessage) instead of passing
 # in silence.
@@ -157,15 +159,26 @@ changed_contracts() {
 	fi
 }
 
+# The check runs below the user's own work: the compiler and the engine get a lower CPU
+# priority (nice 10), so the editor, a browser or a screen recording stay responsive while a
+# contract is attacked. On an idle machine this costs no time.
+low() {
+	if command -v nice >/dev/null 2>&1; then
+		nice -n 10 "$@"
+	else
+		"$@"
+	fi
+}
+
 compile() {
 	local src="$1" out="$2"
 	mkdir -p "$out"
 	if [ -n "${COMPACTC:-}" ]; then
-		"$COMPACTC" --skip-zk "$src" "$out"
+		low "$COMPACTC" --skip-zk "$src" "$out"
 	elif command -v compactc >/dev/null 2>&1; then
-		compactc --skip-zk "$src" "$out"
+		low compactc --skip-zk "$src" "$out"
 	elif command -v compact >/dev/null 2>&1; then
-		compact compile --skip-zk "$src" "$out"
+		low compact compile --skip-zk "$src" "$out"
 	else
 		echo "no Compact compiler found (set COMPACTC, or put compactc or compact on PATH)" >&2
 		return 1
@@ -464,7 +477,9 @@ while IFS= read -r f; do
 		continue
 	fi
 	set +e
-	node "$ENGINE" attack "$out" --source "$f" ${spec:+--spec "$spec"} --json --out "$STATE/report.json" 2>"$STATE/attack.err"
+	# One garbage-collector thread: the engine uses about half the CPU and is no slower (it
+	# would start itself again with this flag; given here, it starts once).
+	low node --single-threaded-gc "$ENGINE" attack "$out" --source "$f" ${spec:+--spec "$spec"} --json --out "$STATE/report.json" 2>"$STATE/attack.err"
 	code=$?
 	set -e
 	case "$code" in

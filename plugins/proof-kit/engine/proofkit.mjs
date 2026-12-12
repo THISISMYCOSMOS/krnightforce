@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // src/cli.ts
+import { spawn as spawn2 } from "node:child_process";
 import { readFileSync as readFileSync6, writeFileSync as writeFileSync2 } from "node:fs";
+import { constants } from "node:os";
 import { resolve as resolve5 } from "node:path";
 
 // src/attack.ts
@@ -398,7 +400,7 @@ function baseLeafValue(leaf, name, _rnd) {
       return { bytes: new Uint8Array(32).fill(17) };
   }
 }
-function samples(leaf, name, base, constants, rnd) {
+function samples(leaf, name, base, constants2, rnd) {
   const t = leaf.type;
   const out = [base];
   const push = (v) => {
@@ -417,7 +419,7 @@ function samples(leaf, name, base, constants, rnd) {
         const [lo, hi] = leaf.range;
         cand.unshift(lo, hi, lo + (hi - lo) / 2n, lo + 1n, hi - 1n);
       }
-      for (const c of constants) cand.push(c - 1n, c, c + 1n);
+      for (const c of constants2) cand.push(c - 1n, c, c + 1n);
       for (let i = 0; i < 4; i++)
         cand.push(BigInt(Math.floor(rnd() * Number(t.max < 2n ** 48n ? t.max : 2n ** 48n))));
       for (const c of cand) if (c >= 0n && c <= t.max) push(c);
@@ -429,7 +431,7 @@ function samples(leaf, name, base, constants, rnd) {
         const [lo, hi] = leaf.range;
         cand.unshift(lo, hi, lo + (hi - lo) / 2n, lo + 1n, hi - 1n);
       }
-      for (const c of constants) cand.push(c - 1n, c, c + 1n);
+      for (const c of constants2) cand.push(c - 1n, c, c + 1n);
       for (let i = 0; i < 4; i++) cand.push(BigInt(Math.floor(rnd() * 2 ** 48)) + 2n ** 50n);
       for (const c of cand) if (c >= 0n) push(c);
       break;
@@ -819,7 +821,14 @@ var Runner = class _Runner {
     this.overrides = overrides;
     let cache = shared.get(c);
     if (!cache) {
-      cache = { deployments: /* @__PURE__ */ new Map(), ctorWitnesses: null, steps: /* @__PURE__ */ new Map(), probes: /* @__PURE__ */ new Map() };
+      cache = {
+        deployments: /* @__PURE__ */ new Map(),
+        ctorWitnesses: null,
+        steps: /* @__PURE__ */ new Map(),
+        byReads: /* @__PURE__ */ new Map(),
+        byReadsCount: 0,
+        probes: /* @__PURE__ */ new Map()
+      };
       shared.set(c, cache);
     }
     this.cache = cache;
@@ -836,7 +845,19 @@ var Runner = class _Runner {
     for (const r of relations) this.defaults[r.target] = r.fn(this.defaults[r.source]);
     for (const w of c.witnesses) {
       witnesses[w.name] = (ctx, ...args) => {
-        const r = answer(ctx, args);
+        let r;
+        try {
+          r = answer(ctx, args);
+        } catch (e) {
+          if (this.stepReads && !this.target && !this.probing)
+            this.stepReads.push({
+              name: w.name,
+              key: "",
+              v: null,
+              threw: true
+            });
+          throw e;
+        }
         if (this.rec && !this.probing) {
           const call = this.rec.phase;
           const list = call.witnesses[w.name] ?? [];
@@ -849,6 +870,7 @@ var Runner = class _Runner {
         (this.phase === "constructor" ? this.calledInConstructor : this.calledInCircuit).add(
           w.name
         );
+        if (this.stepCalled && !this.target && !this.probing) this.stepCalled.add(w.name);
         if (this.target && this.targetLedger === void 0) this.targetLedger = ctx.ledger;
         const a = this.current;
         let v = this.witnessValue(w.name, a);
@@ -885,6 +907,8 @@ var Runner = class _Runner {
         } else if (this.phase === "circuit" && a.split?.setup) {
           if (a.split.key === readKey(w.name, args)) v = a.split.value;
         }
+        if (this.stepReads && !this.target && !this.probing)
+          this.stepReads.push({ name: w.name, key: readKey(w.name, args), v });
         return [ctx.privateState, v];
       };
     }
@@ -926,12 +950,24 @@ var Runner = class _Runner {
   rec = null;
   /** True while a probe for a setup-call argument runs (not part of the recorded run). */
   probing = false;
+  /** While a setup call runs: each witness value it read from the assignment (see `Step.reads`). */
+  stepReads = null;
+  /** While a setup call runs: every witness it read, in order (see `Step.called`). */
+  stepCalled = null;
+  /** Ids of executed setup-call steps, for `Shared.byReads`. */
+  static stepIds = 0;
   runs = 0;
   /** Runs across every Runner (calls, constructor observations, probes): search cost. */
   static totalRuns = 0;
   /** Block time (seconds) for the attacked call of a circuit, chosen by the setup search. */
   targetTimes = /* @__PURE__ */ new Map();
   static CACHE_LIMIT = 4e3;
+  /** Steps kept per `Shared.byReads` key: the setup calls run the same way for most candidates. */
+  static READS_PER_KEY = 16;
+  /** Reuse setup-call steps across assignments (`reusableStep`); off only to check it changes nothing. */
+  static reuseSteps = true;
+  /** Setup-call steps actually run, across every Runner: what reuse saves. */
+  static stepsRun = 0;
   /**
    * A witness value under an assignment. A derived witness follows its source
    * (an attack that varies the owner secret also changes the owner key), unless
@@ -942,6 +978,26 @@ var Runner = class _Runner {
     const r = this.relations.find((x) => x.target === name);
     if (!r || !same(own, this.defaults[name])) return own;
     return r.fn(this.witnessValue(r.source, a));
+  }
+  /**
+   * A setup-call step run before under another assignment, from the same state with the
+   * same call, that this assignment would run the same way: every witness value it read
+   * is the value this assignment gives (the circuit is deterministic, so equal reads in
+   * the same order mean the same run). Saves rerunning the setup calls for each candidate
+   * of an input they never read.
+   */
+  reusableStep(key2, a) {
+    for (const step of this.cache.byReads.get(key2) ?? []) {
+      const reads = step.reads ?? [];
+      if (reads.every(
+        (r) => !r.threw && same(
+          a.split?.setup && a.split.key === r.key ? a.split.value : this.witnessValue(r.name, a),
+          r.v
+        )
+      ))
+        return step;
+    }
+    return void 0;
   }
   /**
    * Run `fn` (one observe call) with recording on, bypassing the deployment and setup-step
@@ -1038,10 +1094,19 @@ var Runner = class _Runner {
     if (!this.rec) this.cache.deployments.set(this.deployKey(a), out);
     return out;
   }
+  /**
+   * Every 64 runs, let the event loop run once. An attack is a chain of promises that never
+   * waits for I/O, so without this nothing else (a timer, a signal handler, the engine's
+   * parent going away) is seen until it ends. Only scheduling: no run changes.
+   */
+  static async breathe() {
+    if (_Runner.totalRuns % 64 === 0) await new Promise((r) => setImmediate(r));
+  }
   /** Observe the constructor: the initial public ledger state. */
   async observeConstructor(a) {
     this.runs++;
     _Runner.totalRuns++;
+    await _Runner.breathe();
     const d = await this.deploy(a);
     if (!d.ok) return failed(`constructor: ${d.error}`, d.called, /* @__PURE__ */ new Set());
     const ops = opsOfState(d.state);
@@ -1132,6 +1197,7 @@ var Runner = class _Runner {
   async observeCall(circuit, a, prefix = [], refs) {
     this.runs++;
     _Runner.totalRuns++;
+    await _Runner.breathe();
     const s = a.victim ? { witnesses: a.victim, args: a.args } : a;
     const d = await this.deploy(s);
     if (!d.ok) return failed(`constructor: ${d.error}`, d.called, /* @__PURE__ */ new Set());
@@ -1144,6 +1210,7 @@ var Runner = class _Runner {
     const setupOps = [];
     const setupArgs = [];
     let stateKey = prefix.length > 0 ? `${this.deployKey(s)}#${this.witnessKey(s)}` : "";
+    let from = prefix.length > 0 ? `deploy ${this.deployKey(s)}` : "";
     this.pathCandidates = [];
     for (const p of prefix) {
       let step;
@@ -1154,9 +1221,19 @@ var Runner = class _Runner {
           circuit: p.circuit,
           args: args.map((v, j) => ({ name: params[j]?.name, v }))
         });
-        stateKey = `${stateKey}|${p.circuit}(${show(args)})@${p.time}`;
+        const callKey = `${p.circuit}(${show(args)})@${p.time}`;
+        stateKey = `${stateKey}|${callKey}`;
+        const readsKey = `${from}|${callKey}`;
         pathLeavesOf(args, this.pathCandidates);
-        const hit = this.rec ? void 0 : this.cache.steps.get(stateKey);
+        let hit = this.rec ? void 0 : this.cache.steps.get(stateKey);
+        if (!hit && !this.rec && _Runner.reuseSteps) {
+          hit = this.reusableStep(readsKey, s);
+          if (hit) {
+            for (const n of hit.called ?? []) this.calledInCircuit.add(n);
+            if (this.cache.steps.size >= _Runner.CACHE_LIMIT) this.cache.steps.clear();
+            this.cache.steps.set(stateKey, hit);
+          }
+        }
         if (hit) step = hit;
         else {
           const slog = [];
@@ -1168,6 +1245,12 @@ var Runner = class _Runner {
             this.rec.trace.calls.push(call);
             this.rec.phase = call;
           }
+          const reads = [];
+          const called = /* @__PURE__ */ new Set();
+          this.stepReads = reads;
+          this.stepCalled = called;
+          const id = ++_Runner.stepIds;
+          _Runner.stepsRun++;
           try {
             const r = await this.call(p.circuit, state, args, p.time);
             step = {
@@ -1175,16 +1258,40 @@ var Runner = class _Runner {
               log: slog,
               ops: normalize(
                 r.context.callProofDataTrace.at(-1)?.publicTranscript ?? []
-              )
+              ),
+              id,
+              reads,
+              called
             };
           } catch (e) {
-            step = { log: slog, error: errorText(e), timeBlocked: stoppedByTime(sst) };
+            step = {
+              log: slog,
+              error: errorText(e),
+              timeBlocked: stoppedByTime(sst),
+              id,
+              reads,
+              called
+            };
           } finally {
             g.__proofkitSteps = void 0;
+            this.stepReads = null;
+            this.stepCalled = null;
           }
           if (this.cache.steps.size >= _Runner.CACHE_LIMIT) this.cache.steps.clear();
           this.cache.steps.set(stateKey, step);
+          if (!this.rec) {
+            if (this.cache.byReadsCount >= _Runner.CACHE_LIMIT) {
+              this.cache.byReads.clear();
+              this.cache.byReadsCount = 0;
+            }
+            const list = this.cache.byReads.get(readsKey) ?? [];
+            if (list.length >= _Runner.READS_PER_KEY) list.shift();
+            else this.cache.byReadsCount++;
+            list.push(step);
+            this.cache.byReads.set(readsKey, list);
+          }
         }
+        from = `step ${step.id}`;
       } catch (e) {
         step = { log: [], error: errorText(e) };
       }
@@ -2334,10 +2441,10 @@ async function attack(c, options = {}) {
     ranges: opts.spec?.ranges
   });
   const runner = setup.runner;
-  const constants = sourceConstants(c.sourceFile);
+  const constants2 = sourceConstants(c.sourceFile);
   const units = [];
   const wanted = (name) => opts.circuits.length === 0 || opts.circuits.includes(name);
-  if (wanted(CTOR)) units.push(await attackUnit(c, runner, null, constants, opts, []));
+  if (wanted(CTOR)) units.push(await attackUnit(c, runner, null, constants2, opts, []));
   for (const circuit of c.circuits) {
     if (wanted(circuit.name))
       units.push(
@@ -2345,7 +2452,7 @@ async function attack(c, options = {}) {
           c,
           runner,
           circuit,
-          constants,
+          constants2,
           opts,
           setup.prefixes.get(circuit.name) ?? [],
           setup.args.get(circuit.name)
@@ -2409,7 +2516,7 @@ async function attack(c, options = {}) {
     }
   };
 }
-async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) {
+async function attackUnit(c, runner, circuit, constants2, opts, prefix, argBase) {
   const t0 = performance.now();
   const runs0 = runner.runs;
   const name = circuit?.name ?? CTOR;
@@ -2514,7 +2621,7 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
     const passed = [];
     if (!fixable) {
       const b = leafValue(base, h);
-      const all = samples(h.leaf, h.label, b, constants, prng(unitSeed(opts.seed, h.id))).filter(
+      const all = samples(h.leaf, h.label, b, constants2, prng(unitSeed(opts.seed, h.id))).filter(
         (v) => !same(v, b)
       );
       const n = all.length;
@@ -2529,9 +2636,9 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
           b - 1n,
           b + 1n,
           b + 2n,
-          ...constants.flatMap((k) => [b + k - 1n, b + k, b + k + 1n, b - k])
+          ...constants2.flatMap((k) => [b + k - 1n, b + k, b + k + 1n, b - k])
         ] : [];
-        const raw = [...near, ...constants.flatMap((k) => [k - 1n, k, k + 1n]), ...range ?? []];
+        const raw = [...near, ...constants2.flatMap((k) => [k - 1n, k, k + 1n]), ...range ?? []];
         for (const v of raw) if (v >= 0n && (max === null || v <= max)) edges.push(v);
       }
       const tries = [];
@@ -2590,7 +2697,7 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
       counted,
       maskRuns,
       hidden,
-      constants,
+      constants2,
       opts,
       rnd,
       circuit === null,
@@ -2704,7 +2811,7 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
         (a) => observe(a),
         bMasks,
         bHidden,
-        constants,
+        constants2,
         opts,
         rnd,
         false,
@@ -3065,7 +3172,7 @@ function capped(limit) {
 function skeleton(spec) {
   return spec.type.kind === "vector" ? [] : {};
 }
-async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants, opts, rnd, isConstructor, unit, setupWritten, extraSamples = [], publishedBy = []) {
+async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants2, opts, rnd, isConstructor, unit, setupWritten, extraSamples = [], publishedBy = []) {
   const report = {
     input: h.id,
     type: typeToString(h.leaf.type),
@@ -3081,7 +3188,7 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
   }
   const baseValue = leafValue(base, h);
   const runOf = (v, label2) => same(v, baseValue) ? { label: label2, a: base, mode: "vary" } : { label: label2, a: withLeaf(base, h, v) };
-  const values = samples(h.leaf, h.label, baseValue, constants, rnd);
+  const values = samples(h.leaf, h.label, baseValue, constants2, rnd);
   for (const v of extraSamples) if (!values.some((x) => same(x, v))) values.push(v);
   const obs = [{ v: baseValue, o: baseObs }];
   let capDrops = 0;
@@ -3124,7 +3231,7 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
       const kind = { kind: "EXPOSED", where: "value" };
       if (opts.spec && covers(opts.spec.spec, unit, m.id, kind)) continue;
       const mb = leafValue(base, m);
-      const alts = m.entropy === "secret" ? [altSecret(m.leaf, mb, r2)] : samples(m.leaf, m.label, mb, constants, r2).filter((v) => !same(v, mb)).slice(0, 3);
+      const alts = m.entropy === "secret" ? [altSecret(m.leaf, mb, r2)] : samples(m.leaf, m.label, mb, constants2, r2).filter((v) => !same(v, mb)).slice(0, 3);
       for (const v of alts) {
         if (same(v, mb)) continue;
         const o = await observe(withLeaf(base, m, v));
@@ -3903,6 +4010,7 @@ function cliArgs() {
   const bundled = !fromSrc && !here.endsWith("bench.js");
   const cli = bundled ? here : join3(here, "..", fromSrc ? "cli.ts" : "cli.js");
   const args = [...process.execArgv];
+  if (!args.includes("--single-threaded-gc")) args.unshift("--single-threaded-gc");
   if (fromSrc && !args.some((a) => a.includes("tsx"))) {
     args.push("--import", pathToFileURL2(createRequire2(import.meta.url).resolve("tsx/esm")).href);
   }
@@ -4919,7 +5027,60 @@ ${USAGE}
   else process.stdout.write(text);
   return 0;
 }
-main(process.argv.slice(2)).then(
+var ONE_GC_THREAD = "--single-threaded-gc";
+var RELAUNCHED = "PROOFKIT_ONE_GC_THREAD_CHILD";
+function relaunched() {
+  const v = process.versions;
+  if (process.execArgv.includes(ONE_GC_THREAD) || process.env.PROOFKIT_PARALLEL_GC === "1" || // `bench` attacks in child processes, which get the flag themselves (bench.ts).
+  process.argv[2] === "bench" || // A debugger attached to this process should see the attack, not a launcher.
+  process.execArgv.some((a) => a.startsWith("--inspect")) || // Another runtime as execPath may not take the V8 flag.
+  process.release?.name !== "node" || v.bun !== void 0 || v.deno !== void 0)
+    return Promise.resolve(null);
+  return new Promise((done) => {
+    let child;
+    let started = false;
+    try {
+      child = spawn2(
+        process.execPath,
+        [ONE_GC_THREAD, ...process.execArgv, ...process.argv.slice(1)],
+        // The channel tells the child when this process is gone (killed without a signal
+        // it can pass on), so an attack never keeps running on its own.
+        {
+          stdio: ["inherit", "inherit", "inherit", "ipc"],
+          env: { ...process.env, [RELAUNCHED]: "1" }
+        }
+      );
+    } catch {
+      done(null);
+      return;
+    }
+    const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
+    const pass = (s) => child.kill(s);
+    for (const s of signals) process.on(s, pass);
+    child.on("spawn", () => {
+      started = true;
+    });
+    child.on("error", () => {
+      if (!started) {
+        for (const s of signals) process.off(s, pass);
+        done(null);
+      }
+    });
+    child.on("exit", (code, signal) => {
+      for (const s of signals) process.off(s, pass);
+      if (signal) {
+        process.kill(process.pid, signal);
+        done(128 + (constants.signals[signal] ?? 0));
+      } else done(code ?? 2);
+    });
+  });
+}
+if (process.env[RELAUNCHED] === "1" && process.channel) {
+  process.channel.unref();
+  process.on("disconnect", () => process.exit(2));
+  delete process.env[RELAUNCHED];
+}
+relaunched().then((code) => code ?? main(process.argv.slice(2))).then(
   (code) => process.exit(code),
   (e) => {
     process.stderr.write(`${e.stack ?? e}
