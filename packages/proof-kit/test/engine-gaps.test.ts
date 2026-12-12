@@ -1,0 +1,201 @@
+// This file is part of krnightforce.
+// Copyright (C) krnightforce contributors
+// SPDX-License-Identifier: Apache-2.0
+// Licensed under the Apache License, Version 2.0 (the "License");
+// You may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//	https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, describe, expect, it } from "vitest";
+import { affineFit } from "../src/attack.js";
+import { type PrivacySpec, type Report, attack, loadCompiled, loadSpec } from "../src/index.js";
+import { entropyAssumed, entropyOf, masks } from "../src/values.js";
+
+/**
+ * Engine gaps from the Codex review of 2026-12-11 (C1–C6) and the S2–S10 misses:
+ * - C2: a witness read only on a branch the base run did not take was never attacked.
+ * - C3: a spec range was ignored for a value whose name said "high-entropy".
+ * - C4: a value assumed high-entropy from its name was never tried, yet reported tested.
+ * - C6: plain arithmetic on a secret (`secret + 123`) read as an unrecoverable tag.
+ * - C1: arithmetic after a hash (`hash(pin) + 1`) read as a direct disclosure.
+ * - C5: an unknown circuit name attacked nothing and exited 0.
+ * - R4 (in part): a value assumed high-entropy hid the guessable value hashed with it.
+ */
+const fixture = (name: string) =>
+	fileURLToPath(new URL(`./fixtures/managed/${name}`, import.meta.url));
+
+const dir = mkdtempSync(join(tmpdir(), "engine-gaps-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+let n = 0;
+function spec(s: PrivacySpec) {
+	const p = join(dir, `spec-${n++}.json`);
+	writeFileSync(p, JSON.stringify(s));
+	return loadSpec(p);
+}
+
+function failures(r: Report, circuit?: string) {
+	return r.units
+		.filter((u) => circuit === undefined || u.circuit === circuit)
+		.flatMap((u) =>
+			(u.inputs ?? []).flatMap((i) =>
+				i.findings.filter((f) => f.failure).map((f) => `${u.circuit} ${i.input} ${f.kind}`),
+			),
+		);
+}
+
+function input(r: Report, circuit: string, id: string) {
+	return r.units.find((u) => u.circuit === circuit)?.inputs.find((i) => i.input === id);
+}
+
+describe("C2: a witness read only on another branch", () => {
+	it("is attacked from a run that took that branch", async () => {
+		const c = await loadCompiled(fixture("gap_branch"));
+		expect(c.mayRead?.run).toEqual(["flag", "pin"]);
+		const r = await attack(c, {
+			spec: spec({
+				hidden: [{ input: "witness:pin" }],
+				mayReveal: [
+					{ circuit: "run", input: "witness:flag", kind: "value" },
+					{ circuit: "run", input: "witness:flag", kind: "path" },
+				],
+			}),
+		});
+		expect(failures(r)).toEqual(["run witness:pin EXPOSED"]);
+		const pin = input(r, "run", "witness:pin");
+		expect(pin?.status).toBe("tested");
+		expect(pin?.reason).toMatch(/read only on another branch: attacked from a run with flag = false/);
+	});
+
+	it("is untestable, not skipped, when no run reaches the branch", async () => {
+		const r = await attack(await loadCompiled(fixture("gap_branch_never")), {
+			spec: spec({ hidden: [{ input: "witness:pin" }] }),
+		});
+		const pin = input(r, "run", "witness:pin");
+		expect(pin?.status).toBe("untestable");
+		expect(pin?.reason).toMatch(/not read in any run/);
+		expect(r.summary.untestable).toBe(1);
+	});
+});
+
+describe("C3: the spec range decides the values of a numeric input", () => {
+	it("recovers a hashed Field inside its range whatever its name says", async () => {
+		const r = await attack(await loadCompiled(fixture("gap_range_field")), {
+			spec: spec({ hidden: [{ input: "witness:tier", range: "0..100" }] }),
+		});
+		expect(failures(r)).toEqual(["register witness:tier RECOVERABLE"]);
+		const f = input(r, "register", "witness:tier")?.findings[0];
+		expect(f?.evidence.guessableStandIn).toBeUndefined();
+		expect(input(r, "register", "witness:tier")?.entropy).toBe("enumerable");
+	});
+
+	it("names do not override a range", () => {
+		const leaf = { path: [], type: { kind: "field" as const }, range: [0n, 100n] as [bigint, bigint] };
+		expect(entropyOf(leaf, "secret")).toBe("enumerable");
+		expect(masks(leaf, "secret")).toBe(false);
+	});
+});
+
+describe("C4: a value assumed high-entropy is tried with a guessable stand-in", () => {
+	it("fails an unsalted hash of it, and passes a commitment with a named nonce", async () => {
+		const r = await attack(await loadCompiled(fixture("gap_assumed")), {
+			spec: spec({ hidden: [{ input: "witness:plate" }, { input: "witness:plateNonce" }] }),
+		});
+		expect(failures(r, "register")).toEqual(["register witness:plate RECOVERABLE"]);
+		const f = input(r, "register", "witness:plate")?.findings[0];
+		expect(f?.evidence.guessableStandIn).toBe('"0042"');
+		expect(f?.evidence.tried).toBeGreaterThan(0);
+		expect(failures(r, "registerCommitted")).toEqual([]);
+	});
+
+	it("does not fail a stand-in recovery of a value the spec lets go public", async () => {
+		const r = await attack(await loadCompiled(fixture("gap_assumed")), {
+			spec: spec({
+				hidden: [{ input: "witness:plateNonce" }],
+				mayReveal: [{ circuit: "register", input: "witness:plate", kind: "value" }],
+			}),
+			circuits: ["register"],
+		});
+		expect(failures(r)).toEqual([]);
+	});
+
+	it("tells named secrets, hash outputs and public keys from assumed values", () => {
+		const b = { path: [], type: { kind: "bytes" as const, length: 32 } };
+		expect(entropyAssumed(b, "plate")).toBe(true);
+		expect(entropyAssumed(b, "ownerSecret")).toBe(false);
+		expect(entropyAssumed(b, "leaf")).toBe(false);
+		expect(entropyAssumed(b, "ownerPk")).toBe(false);
+		expect(masks(b, "salt")).toBe(true);
+		expect(masks(b, "plate")).toBe(false);
+		expect(masks(b, "leaf")).toBe(false);
+		expect(masks(b, "publicKey")).toBe(false);
+	});
+});
+
+describe("R4 in part: only a named secret hides what it is hashed with", () => {
+	it("recovers an amount hashed with a holder id, not one salted as well", async () => {
+		const r = await attack(await loadCompiled(fixture("gap_known_mask")), {
+			spec: spec({
+				hidden: [{ input: "arg:amount", range: "0..1000" }, { input: "arg:salt" }],
+				mayReveal: [
+					{ circuit: "issue", input: "arg:holder", kind: "value" },
+					{ circuit: "issueSalted", input: "arg:holder", kind: "value" },
+				],
+			}),
+		});
+		expect(failures(r, "issue")).toEqual(["issue arg:amount RECOVERABLE"]);
+		expect(failures(r, "issueSalted")).toEqual([]);
+	});
+});
+
+describe("C6 and C1: arithmetic", () => {
+	it("fits a line through three points over the field, and only then", () => {
+		const p = 101n;
+		expect(affineFit([[1n, 125n], [2n, 126n], [5n, 129n]], p)).toEqual({ a: 1n, b: 23n });
+		expect(affineFit([[1n, 2n], [2n, 4n]], p)).toBeNull();
+		expect(affineFit([[1n, 1n], [2n, 4n], [3n, 9n]], p)).toBeNull();
+	});
+
+	it("fails secret + 123 and secret * 2, not a commitment with a nonce", async () => {
+		const r = await attack(await loadCompiled(fixture("gap_arith")), {
+			spec: spec({
+				hidden: [
+					{ input: "witness:secret", shareWith: "insurer" },
+					{ input: "witness:secretNonce" },
+					{ input: "witness:pin" },
+				],
+			}),
+		});
+		expect(failures(r, "plus")).toEqual(["plus witness:secret RECOVERABLE"]);
+		expect(failures(r, "times")).toEqual(["times witness:secret RECOVERABLE"]);
+		expect(failures(r, "committedOnly")).toEqual([]);
+		const f = input(r, "plus", "witness:secret")?.findings[0];
+		expect(f?.evidence.arithmetic).toEqual({ a: "1", b: "123" });
+		expect(f?.derived).toBe("direct");
+	});
+
+	it("counts hash(pin) + 1 as through the hash, so it fails without a spec", async () => {
+		const r = await attack(await loadCompiled(fixture("gap_arith")), { circuits: ["hashPlusOne"] });
+		const f = input(r, "hashPlusOne", "witness:pin")?.findings[0];
+		expect(f?.derived).toBe("hash");
+		expect(failures(r)).toEqual(["hashPlusOne witness:pin RECOVERABLE"]);
+	});
+});
+
+describe("C5: an unknown circuit name", () => {
+	it("is an error, not an empty pass", async () => {
+		const c = await loadCompiled(fixture("gap_arith"));
+		await expect(attack(c, { circuits: ["plsu"] })).rejects.toThrow(/unknown circuit plsu/);
+	});
+});

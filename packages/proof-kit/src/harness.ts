@@ -386,7 +386,10 @@ export async function loadCompiled(dir: string, sourceFile?: string): Promise<Co
 		ledgerPaths,
 		freePaths,
 		hashLogging: inst.logging,
-		mayRead: witnessReach(readFileSync(indexJs, "utf8"), witnesses.map((w) => w.name)),
+		mayRead: witnessReach(
+			readFileSync(indexJs, "utf8"),
+			witnesses.map((w) => w.name),
+		),
 		fieldModulus:
 			typeof rt.FIELD_MODULUS === "bigint"
 				? rt.FIELD_MODULUS

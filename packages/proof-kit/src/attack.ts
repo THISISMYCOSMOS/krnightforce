@@ -596,9 +596,7 @@ async function attackUnit(
 	// for attacking them. One the runs never reach is reported, not skipped.
 	const branchOnly =
 		circuit && c.mayRead
-			? (c.mayRead[circuit.name] ?? []).filter(
-					(w) => !used.has(w) && !c.ledgerPaths.includes(w),
-				)
+			? (c.mayRead[circuit.name] ?? []).filter((w) => !used.has(w) && !c.ledgerPaths.includes(w))
 			: [];
 	for (const w of branchOnly) watch.add(w);
 	for (const w of c.witnesses) {
@@ -1148,7 +1146,12 @@ async function foreignPathAttack(
 }
 
 /** The inputs where `a` differs from `base`, for a reader: "flag = false". */
-function assignmentDiff(c: Compiled, circuit: CircuitSpec, base: Assignment, a: Assignment): string {
+function assignmentDiff(
+	c: Compiled,
+	circuit: CircuitSpec,
+	base: Assignment,
+	a: Assignment,
+): string {
 	const short = (v: Value) => {
 		const t = show(v);
 		return t.length > 24 ? `${t.slice(0, 21)}...` : t;
@@ -1181,10 +1184,7 @@ function inverse(a: bigint, p: bigint): bigint {
  * The line y = a·x + b (mod p) through every point, a ≠ 0, or null. Needs three points
  * with distinct x: any two points lie on a line.
  */
-export function affineFit(
-	points: [bigint, bigint][],
-	p: bigint,
-): { a: bigint; b: bigint } | null {
+export function affineFit(points: [bigint, bigint][], p: bigint): { a: bigint; b: bigint } | null {
 	if (p <= 1n) return null;
 	const byX = new Map<bigint, bigint>();
 	for (const [x0, y0] of points) {
@@ -1228,7 +1228,8 @@ function numOf(s: string): bigint | null {
 	if (s === "") return 0n;
 	if (s.length <= 64 && /^(?:[0-9a-f]{2})+$/.test(s)) {
 		let x = 0n;
-		for (let i = s.length - 2; i >= 0; i -= 2) x = (x << 8n) | BigInt(Number.parseInt(s.slice(i, i + 2), 16));
+		for (let i = s.length - 2; i >= 0; i -= 2)
+			x = (x << 8n) | BigInt(Number.parseInt(s.slice(i, i + 2), 16));
 		return x;
 	}
 	return null;
@@ -1700,7 +1701,12 @@ async function attackLeaf(
 					f.kind = "PARTIAL";
 					f.failure = f.onChain;
 					f.detail = `a value assumed high-entropy only from its name and type: with a guessable value (${stand}) in its place, another value (${show(r.value)}) gives the same observation: a property of the input leaks`;
-					f.evidence = { ...f.evidence, collision: show(r.value), tried: r.tried, guessableStandIn: stand };
+					f.evidence = {
+						...f.evidence,
+						collision: show(r.value),
+						tried: r.tried,
+						guessableStandIn: stand,
+					};
 				} else {
 					f.detail = `${f.detail}: with a guessable value (${stand}) in its place, not recovered within ${g.tried} candidates; identical whenever the value is reused (A3)`;
 					f.evidence = { ...f.evidence, tried: g.tried, guessableStandIn: stand };
@@ -1819,8 +1825,10 @@ function decide(
 		if (covers(spec.spec, unit, input, f, partialSamples.get(f))) {
 			f.disclosure = "spec";
 			// A value recovered from a hash or commitment fails even when the spec allows it
-			// (plan section 4); the spec mark stays so the report can say so.
-			f.failure = f.derived === "hash";
+			// (plan section 4); the spec mark stays so the report can say so. A recovery that
+			// rests on a guessable stand-in for a value the spec lets go public breaks no
+			// promise: the real value may not be guessable, and it may be revealed anyway.
+			f.failure = f.derived === "hash" && f.evidence.guessableStandIn === undefined;
 		} else {
 			f.failure = true;
 			const unread = f.kind === "PARTIAL" ? unreadFacts(spec.spec, unit, input) : [];

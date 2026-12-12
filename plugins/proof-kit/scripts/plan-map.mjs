@@ -138,8 +138,12 @@ export function resultFor(report, input, places = new Set(), ranged = false) {
 	// witness:profile.age), so link to that, not to the spec's parent name.
 	const failed = entries.find((e) => (e.i.findings ?? []).some((f) => f.failure));
 	if (failed) return { st: "diff", text: "약속과 다름", id: failed.i.input };
+	if (entries.some((e) => /not read in any run/.test(e.i.reason ?? "")))
+		return { st: "untested", text: "테스트 안 함 (어느 실행에서도 안 읽힘)" };
 	if (entries.some((e) => e.i.status === "untestable")) return { st: "untested", text: "테스트 안 함" };
-	if (findings.some((f) => f.evidence?.entropyAssumed))
+	// Assumed high-entropy and not tried at all. One tried with a guessable value in its
+	// place and not recovered reads like any other tag.
+	if (findings.some((f) => f.evidence?.entropyAssumed && !f.evidence?.guessableStandIn))
 		return { st: "untested", text: "테스트 안 함 (복원 시도 없음)" };
 	const onChain = findings.filter((f) => f.onChain);
 	// One-to-one on chain but not a hash output the engine saw: recovery was not tried, and

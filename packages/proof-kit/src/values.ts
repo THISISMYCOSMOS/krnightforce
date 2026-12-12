@@ -291,9 +291,12 @@ export function baseLeafValue(leaf: Leaf, name: string, _rnd?: () => number): Va
 	const t = leaf.type;
 	const e = entropyOf(leaf, name);
 	if (leaf.range && (t.kind === "uint" || t.kind === "field")) {
-		// A realistic value inside the spec's range: 37 when it lies there, else the middle.
+		// A value inside the spec's range, near its low end so that recovery reaches it
+		// within the candidate budget (the attacker's own search has no such budget).
 		const [lo, hi] = leaf.range;
-		return lo <= 37n && 37n <= hi ? 37n : lo + (hi - lo) / 2n;
+		if (lo <= 37n && 37n <= hi) return 37n;
+		const step = (hi - lo) / 2n;
+		return lo + (step < 37n ? step : 37n);
 	}
 	switch (t.kind) {
 		case "boolean":

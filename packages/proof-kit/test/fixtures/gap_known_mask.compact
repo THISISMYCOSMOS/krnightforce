@@ -1,0 +1,13 @@
+pragma language_version >= 0.22;
+import CompactStandardLibrary;
+// R4 in part: an amount hashed with a holder id (a neutral name, often known) is not hidden
+// by it; hashed with a named salt as well, it is.
+export struct Record { holder: Bytes<32>; amount: Uint<16>; }
+export struct SaltedRecord { holder: Bytes<32>; amount: Uint<16>; salt: Bytes<32>; }
+export ledger records: Set<Bytes<32>>;
+export circuit issue(holder: Bytes<32>, amount: Uint<16>): [] {
+  records.insert(disclose(persistentHash<Record>(Record { holder: holder, amount: amount })));
+}
+export circuit issueSalted(holder: Bytes<32>, amount: Uint<16>, salt: Bytes<32>): [] {
+  records.insert(disclose(persistentHash<SaltedRecord>(SaltedRecord { holder: holder, amount: amount, salt: salt })));
+}
