@@ -157,21 +157,21 @@ export const GUIDE = {
 	"untestable-circuit": {
 		meaning:
 			"{circuit} could not be run from the engine's setup, so nothing in it was tested. This is not a pass.",
-		next: "Read the error in the reason. Usually the circuit needs an earlier call or a second user. Check its inputs by hand with the design check (proof:proof-spec, design-tips Part B) and say so in the report.",
+		next: "Read the error in the reason. Usually the circuit needs an earlier call or a second user. Check its inputs by hand with the design check (proof:proof-spec, design-check.md) and say so in the report.",
 		ko: {
 			meaning:
 				"엔진이 준비 과정에서 {circuit} 단계를 실행하지 못했습니다. 이 단계의 모든 값은 테스트하지 않은 상태입니다.",
-			next: "실패 사유에 표시된 오류를 확인하세요. 이 단계에 앞선 호출이나 두 번째 사용자가 필요한 경우가 있습니다. 설계 점검 문서(design-tips Part B)를 따라 입력을 직접 확인하고 테스트하지 않은 값으로 표시하세요.",
+			next: "실패 사유에 표시된 오류를 확인하세요. 이 단계에 앞선 호출이나 두 번째 사용자가 필요한 경우가 있습니다. 설계 점검 문서(design-check.md)를 따라 입력을 직접 확인하고 테스트하지 않은 값으로 표시하세요.",
 		},
 	},
 	"untestable-type": {
 		meaning:
 			"The engine cannot build values of the type of {input} in {circuit}, so it was not varied. This is not a pass.",
-		next: "Check this input by hand with the design check (proof:proof-spec, design-tips Part B) and list it as untested.",
+		next: "Check this input by hand with the design check (proof:proof-spec, design-check.md) and list it as untested.",
 		ko: {
 			meaning:
 				"엔진이 {input} 값의 타입에 맞는 테스트 값을 만들 수 없어, {circuit} 단계에서 이 값을 바꿔 보는 테스트를 하지 못했습니다.",
-			next: "설계 점검 문서(design-tips Part B)를 따라 직접 확인하고 테스트하지 않은 값으로 표시하세요.",
+			next: "설계 점검 문서(design-check.md)를 따라 직접 확인하고 테스트하지 않은 값으로 표시하세요.",
 		},
 	},
 	"untestable-rejected": {
@@ -226,11 +226,11 @@ export const GUIDE = {
 	"untestable-unread": {
 		meaning:
 			"{input} was not read in any run, so it was not attacked. The engine tries other values of a circuit's inputs to reach a branch that reads a value; none of its runs reached one that reads {input}. This is not a pass.",
-		next: "Find where the code reads {input}. If only some branch reads it, check that branch by hand with the design check (proof:proof-spec, design-tips Part B) and list it as untested. If the code no longer uses it, update privacy-spec.json.",
+		next: "Find where the code reads {input}. If only some branch reads it, check that branch by hand with the design check (proof:proof-spec, design-check.md) and list it as untested. If the code no longer uses it, update privacy-spec.json.",
 		ko: {
 			meaning:
 				"어느 실행에서도 {input} 값을 읽지 않아 테스트하지 않았습니다. 엔진은 회로 입력에 다른 값을 넣어 값을 읽는 분기까지 가 보지만, {input} 값을 읽는 분기에 닿은 실행이 없었습니다.",
-			next: "코드에서 {input} 값을 읽는 곳을 찾아보세요. 특정 분기에서만 읽는다면 설계 점검 문서(design-tips Part B)를 따라 그 분기를 직접 확인하고 테스트하지 않은 값으로 표시하세요. 코드에서 더 이상 쓰지 않는 값이면 privacy-spec.json을 고치세요.",
+			next: "코드에서 {input} 값을 읽는 곳을 찾아보세요. 특정 분기에서만 읽는다면 설계 점검 문서(design-check.md)를 따라 그 분기를 직접 확인하고 테스트하지 않은 값으로 표시하세요. 코드에서 더 이상 쓰지 않는 값이면 privacy-spec.json을 고치세요.",
 		},
 	},
 	"untestable-assumed": {
@@ -346,11 +346,11 @@ export const GUIDE = {
 	"unchecked-spec": {
 		meaning:
 			"The spec entry {input} is not checked by any attack in this engine (linking, accepted leakage and vouching are planned).",
-		next: "Review it by hand with the design check (proof:proof-spec, design-tips Part B) and list it as untested.",
+		next: "Review it by hand with the design check (proof:proof-spec, design-check.md) and list it as untested.",
 		ko: {
 			meaning:
 				"현재 엔진의 테스트 범위에 명세 항목({input})이 포함되지 않습니다. 연결, 감수한 노출, 값 보증은 계획 단계에 있습니다.",
-			next: "설계 점검 문서(design-tips Part B)를 따라 직접 확인하고 테스트하지 않은 항목으로 표시하세요.",
+			next: "설계 점검 문서(design-check.md)를 따라 직접 확인하고 테스트하지 않은 항목으로 표시하세요.",
 		},
 	},
 	"stop-compile": {

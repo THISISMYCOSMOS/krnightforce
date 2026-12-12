@@ -75,7 +75,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Shellcheck hook scripts
-        run: shellcheck -x plugins/proof-kit/scripts/hooks/*.sh
+        run: shellcheck -x plugins/proof-kit/scripts/*.sh plugins/proof-kit/scripts/hooks/*.sh
       - name: Validate plugin JSON
         run: |
           for f in .claude-plugin/marketplace.json \

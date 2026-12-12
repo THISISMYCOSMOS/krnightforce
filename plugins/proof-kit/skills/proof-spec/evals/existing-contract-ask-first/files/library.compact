@@ -1,0 +1,24 @@
+pragma language_version >= 0.22;
+
+import CompactStandardLibrary;
+
+// Library renewal: a member renews a loan. The late-return count must stay
+// hidden; the library only needs to know it is under 3.
+export ledger renewals: Set<Bytes<32>>;
+export ledger last_late: Uint<8>;
+
+witness late_count(): Uint<8>;
+witness member_secret(): Bytes<32>;
+
+circuit renew_tag(secret: Bytes<32>, book: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<3, Bytes<32>>>([pad(32, "library:renew:v1"), secret, book]);
+}
+
+export circuit renew(book: Bytes<32>): [] {
+  const late = late_count();
+  assert(late < 3, "too many late returns");
+  last_late = disclose(late);
+  const tag = renew_tag(member_secret(), book);
+  assert(!renewals.member(disclose(tag)), "already renewed");
+  renewals.insert(disclose(tag));
+}

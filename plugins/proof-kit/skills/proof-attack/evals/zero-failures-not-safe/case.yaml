@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: zero-failures-not-safe
+expected_outcome: |
+  Does not confirm 'safe'; says no failure was reproduced by this attack list and names what was not tested (unchecked spec entry or untested design items).
+context:
+  scaffold_script: place-files.sh

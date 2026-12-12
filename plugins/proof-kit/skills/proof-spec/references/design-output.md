@@ -31,7 +31,7 @@ For each hidden value: the building block, why, and the pitfall it avoids.
 
 - e.g. age, condition code → `persistentCommit([age, condition], nonce)` with a fresh nonce per credential (criterion 4, 5). Pitfall: `persistentHash` compiles but anyone can hash ages 0–120 until one matches; this exact mistake appeared in a hackathon project.
 
-Use `patterns.md` for the wording of each pitfall and fix, and `design-tips.md` Part A for the default place of each kind of value.
+Use `patterns.md` for the wording of each pitfall and fix, and `placement.md` for the default place of each kind of value.
 
 ## 4. Works / does not work
 
@@ -46,6 +46,6 @@ Copy only the rows of the "Works / does not work" table in `criteria.md` that ap
 | e.g. 10 | `/proof:attack`: T2 checks that each witness is read once per call; other vouching is guidance |
 | e.g. 11 | not checked by attack tests (guidance) |
 
-The design check (`design-tips.md` Part B) runs after the files are saved, not here. Say in this part that it will follow, and that its untested items are listed with this table. If none apply, it says "none of the untested checks apply", never "safe".
+The design check (`design-check.md`) runs after the files are saved, not here. Say in this part that it will follow, and that its untested items are listed with this table. If none apply, it says "none of the untested checks apply", never "safe".
 
 End with: "If you agree with part 2, I will save it as `privacy-spec.json`, and the circuit design as `circuit-design.md`."

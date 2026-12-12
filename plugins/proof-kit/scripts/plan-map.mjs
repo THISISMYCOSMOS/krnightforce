@@ -356,7 +356,7 @@ function runView(spec, report, title) {
 	};
 }
 
-// The plan check of /proof:spec step 1 (design-tips.md, Part D): a type per plan sentence
+// The plan check of /proof:spec step 1 (plan-check.md): a type per plan sentence
 // with what that type needs, and the five lifecycle answers. None of it is tested by a run.
 const TYPES = {
 	"own-fact": {

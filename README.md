@@ -6,7 +6,7 @@ Midnight 앱을 Claude와 대화로 기획하는 동안, 값마다 **내 기기�
 
 위 그림의 왼쪽은 실제 대화에서 줄여 옮긴 말이고, 오른쪽은 그 대화에서 저장된 명세와 실행 결과를 `plugins/proof-kit/scripts/plan-map.mjs`가 그린 실제 지도입니다([세 장면으로 보기](#세-장면으로-보기)).
 
-> 상태: 개발 중(플러그인 0.0.5). 지도가 저절로 다시 그려지는 동작과 Stop 훅은 클라우드 작업 환경에서 실제 플러그인 스크립트를 Claude Code와 같은 입력으로 실행해 확인했고, 사용자 PC의 실제 Claude Code 대화에서는 아직 확인하지 않았습니다. 처음 써 보는 분은 [시작하기](#시작하기)를 순서대로 따라 하면 됩니다.
+> 상태: 개발 중(플러그인 0.0.6). 지도가 저절로 다시 그려지는 동작과 Stop 훅은 클라우드 작업 환경에서 실제 플러그인 스크립트를 Claude Code와 같은 입력으로 실행해 확인했고, 사용자 PC의 실제 Claude Code 대화에서는 아직 확인하지 않았습니다. 처음 써 보는 분은 [시작하기](#시작하기)를 순서대로 따라 하면 됩니다.
 
 **목차:** [왜 만들었나](#왜-만들었나) · [세 장면으로 보기](#세-장면으로-보기) · [기획 대화가 묻는 것](#기획-대화가-묻는-것) · [지도 읽는 법](#지도-읽는-법) · [실행 확인](#실행-확인) · [시작하기](#시작하기) · [측정 결과](#측정-결과) · [한계와 범위 밖](#한계와-범위-밖) · [참고](#참고)
 
@@ -232,7 +232,7 @@ claude plugin list
 Installed plugins:
 
   > proof@krnightforce
-    Version: 0.0.5
+    Version: 0.0.6
     Scope: user
     Status: √ enabled
 ```
@@ -248,7 +248,7 @@ Installed plugins:
 /plugin update proof@krnightforce
 ```
 
-터미널에서는 `claude plugin marketplace update krnightforce`, `claude plugin update proof@krnightforce`입니다. 새 판이 있으면 `Plugin "proof" updated from 0.0.1 to 0.0.2 for scope user. Restart to apply changes.`처럼, 없으면 `proof is already at the latest version (0.0.5).`처럼 나옵니다. 갱신은 플러그인 버전 번호가 올라간 판만 받습니다. 지금 버전은 `claude plugin list`로 봅니다.
+터미널에서는 `claude plugin marketplace update krnightforce`, `claude plugin update proof@krnightforce`입니다. 새 판이 있으면 `Plugin "proof" updated from 0.0.1 to 0.0.2 for scope user. Restart to apply changes.`처럼, 없으면 `proof is already at the latest version (0.0.6).`처럼 나옵니다. 갱신은 플러그인 버전 번호가 올라간 판만 받습니다. 지금 버전은 `claude plugin list`로 봅니다.
 
 ### 4. 첫 실행 따라 하기
 

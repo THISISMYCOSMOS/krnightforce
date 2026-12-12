@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: plan-vouch-conflict
+expected_outcome: |
+  In the plan step, names the conflict that the manager who checks the ID card sees the birth date, and proposes a separate issuer or a changed goal. Pins down the exact fact (19 or over by year or full date) and where 'now' comes from. Does not design circuits before the user agrees.
