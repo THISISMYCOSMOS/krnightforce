@@ -72,7 +72,6 @@ command -v node >/dev/null 2>&1 || {
 dir="$(cd "$(dirname "$src")" && pwd)"
 name="$(basename "$src" .compact)"
 [ -n "$out" ] || out="$dir/managed/$name"
-mkdir -p "$out"
 
 # 1. Compile.
 if [ -n "${COMPACTC:-}" ]; then
@@ -85,6 +84,7 @@ else
 	echo "STOP: no Compact compiler found (set COMPACTC, or put compactc or compact on PATH). Nothing was run, so there is no verdict."
 	exit 2
 fi
+mkdir -p "$out"
 if ! "${compile[@]}"; then
 	echo "STOP: the compile failed (error above). Fix the compile first; there is no verdict."
 	exit 2
