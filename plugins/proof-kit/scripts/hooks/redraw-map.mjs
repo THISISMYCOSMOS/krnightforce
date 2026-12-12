@@ -24,14 +24,19 @@
  *
  * A spec that changed has not been run yet, so the page is drawn from the spec alone and
  * every value reads 실행 전; results come back when the contract is attacked again (the
- * Stop hook redraws the same page with its report). Never blocks and never decides anything:
- * on any problem it says so in one line and exits 0.
+ * Stop hook redraws the same page with its report). A spec saved with contents the Stop hook
+ * already checked (saved again unchanged, or put back) keeps the results it kept for them,
+ * instead of turning every value back to 실행 전. When the spec judges contracts with no kept
+ * result for the current contents, the spec is listed in maps.want, so the next stop checks
+ * them even if git lists nothing as changed. Never blocks and never decides anything: on any
+ * problem it says so in one line and exits 0.
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { keptResult } from "./spec-for.mjs";
 
 const PLAN_MAP = fileURLToPath(new URL("../plan-map.mjs", import.meta.url));
 
@@ -43,8 +48,32 @@ export function mapPathFor(specPath) {
 	return join(dirname(specPath), `${prefix}privacy-map.html`);
 }
 
-/** Redraw the plan map of one spec file. Returns what to tell Claude, or null to stay silent. */
-export function redraw(specPath) {
+/**
+ * The kept result to draw a spec's map from (null for none), as the Stop hook would pick it.
+ * A spec outside the project root, or any error, means none: the map is drawn from the spec.
+ */
+function kept(specPath, root) {
+	if (!root) return null;
+	const rel = relative(root, specPath).replace(/\\/g, "/");
+	if (rel.startsWith("../") || isAbsolute(rel)) return null;
+	try {
+		const k = keptResult(root, rel);
+		if (k.missing.length) {
+			const state = join(root, ".proofkit-cache", "stop-gate");
+			mkdirSync(state, { recursive: true });
+			appendFileSync(join(state, "maps.want"), `${rel}\n`);
+		}
+		return k.pick ? k : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Redraw the plan map of one spec file. `root` is the project root the Stop hook keeps its
+ * results under. Returns what to tell Claude, or null to stay silent.
+ */
+export function redraw(specPath, root) {
 	if (!basename(specPath).endsWith("privacy-spec.json") || !existsSync(specPath)) return null;
 	let spec;
 	try {
@@ -54,11 +83,17 @@ export function redraw(specPath) {
 	}
 	const out = mapPathFor(specPath);
 	const first = !existsSync(out);
-	const run = spawnSync(process.execPath, [PLAN_MAP, "--spec", specPath, "--out", out, "--live"], {
-		encoding: "utf8",
-	});
+	const k = kept(specPath, root);
+	const report = k?.report ? [k.report] : [];
+	const run = spawnSync(
+		process.execPath,
+		[PLAN_MAP, "--spec", specPath, ...report, "--out", out, "--live"],
+		{ encoding: "utf8" },
+	);
 	if (run.status !== 0)
 		return `proof-kit: the plan map could not be redrawn (${(run.stderr ?? "").split("\n")[0]}).`;
+	if (report.length)
+		return `proof-kit: the plan map at ${out} was redrawn with the results already checked for these exact contents (${k.pick}); the spec and contracts are as they were when checked. The open page reloads by itself.`;
 	const steps = (spec?.story?.steps ?? []).length;
 	const placed = new Set([
 		...(spec?.hidden ?? []).map((h) => h.input),
@@ -83,7 +118,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 		const file = input?.tool_input?.file_path;
 		if (typeof file !== "string") return;
 		const path = isAbsolute(file) ? file : resolve(input.cwd ?? process.cwd(), file);
-		const said = redraw(path);
+		const said = redraw(path, process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd());
 		if (said)
 			process.stdout.write(
 				JSON.stringify({

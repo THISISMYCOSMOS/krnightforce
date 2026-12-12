@@ -21,24 +21,26 @@ set -euo pipefail
 #
 # Changed means: modified or untracked in git (outside git, newer than the last run).
 # Each file content is attacked once: its hash goes to .proofkit-cache/stop-gate/checked,
-# so the same result never blocks twice and a reattempt (stop_hook_active) is never
-# blocked. Changed contracts are checked one after another, never in parallel, and the
-# compiler and the engine run at a lower CPU priority (see low below). Exits 0 without blocking on native Windows shells or when the project has no
+# so the same result never blocks twice. A reattempt (stop_hook_active: Claude is continuing
+# because this hook blocked) is checked too, so the map shows the fix in the same turn, but it
+# is never blocked: what is still wrong goes to the user now and to Claude at the next stop.
+# Changed contracts are checked one after another, never in parallel, and the compiler and
+# the engine run at a lower CPU priority (see low below). Exits 0 without blocking on native Windows shells or when the project has no
 # @midnight-ntwrk/compact-runtime, which the bundled engine needs; when changed contracts
 # are skipped for that reason, it says so to the user (systemMessage) instead of passing
 # in silence.
 #
-# The spec next to a contract is part of what was checked: a changed privacy-spec.json
-# re-checks the contracts beside it and shows the user the allowed lines it added, since
+# The spec of a contract is part of what was checked (spec-for.mjs finds it: beside the
+# contract, or elsewhere with a "contract" field naming it, and the engine is given it with
+# --spec): a changed spec re-checks the contracts it judges and shows the user the allowed lines it added, since
 # loosening the spec is the easiest way to make a failure disappear. Each result also
 # shows when no spec was used and, for every disclosure the spec allows, the spec's words
 # next to what the engine saw (the engine does not read the fact sentence). These notices
 # never block; they go to the user.
 #
-# When a contract has a spec beside it, its plan map (privacy-map.html in the same folder)
-# is redrawn with the report of this run, so the map made during planning fills in with
-# results as soon as the code exists and again after every change. A folder has one map, so
-# when several contracts beside one spec are checked, the map shows the one that most needs
+# When a contract has a spec, its plan map (privacy-map.html beside the spec) is redrawn with the report of this run, so the map made during planning fills in with
+# results as soon as the code exists and again after every change. A spec has one map, so
+# when several contracts of one spec are checked, the map shows the one that most needs
 # attention (a failure, then one that was not tested, then untestable inputs, then no failure
 # but notices to check, then clean), never a clean one over a failure. A contract that does not compile, or that the engine
 # cannot run, leaves no result: its map is redrawn from the spec alone (every value 실행 전),
@@ -73,14 +75,64 @@ STOP_HOOK_ACTIVE=$(input_field stop_hook_active)
 CWD=$(input_field cwd)
 PROJECT_ROOT="${CLAUDE_PROJECT_DIR:-$CWD}"
 
-# Never block a reattempt.
+# A reattempt is checked like any stop (the fix Claude just made must reach the map now, not
+# at the end of the next turn), but never blocked: see the end of this file.
+REATTEMPT=""
 if [ "$STOP_HOOK_ACTIVE" = "true" ]; then
-	exit 0
+	REATTEMPT=1
 fi
 ENGINE=$(pk_engine_cmd "$PROJECT_ROOT") || ENGINE=""
 cd "$PROJECT_ROOT" || exit 0
 
 STATE=.proofkit-cache/stop-gate
+mkdir -p "$STATE"
+
+# Which spec judges each contract (spec-for.mjs): one line "C<TAB>contract<TAB>spec" per
+# contract, "O<TAB>spec<TAB>contract field" per spec that judges none. The last run's table is
+# kept, so the contracts a changed or deleted spec judged before are checked again too.
+if [ -f "$STATE/specs.tsv" ]; then mv "$STATE/specs.tsv" "$STATE/specs.prev"; fi
+node "$PK_PLUGIN_ROOT/scripts/hooks/spec-for.mjs" . >"$STATE/specs.tsv" 2>/dev/null || : >"$STATE/specs.tsv"
+
+in_dir() {
+	if [ "$1" = . ]; then printf '%s\n' "$2"; else printf '%s/%s\n' "$1" "$2"; fi
+}
+# The spec that judges a contract (empty when none).
+spec_of() {
+	local d n
+	if awk -F'\t' -v c="$1" '$1 == "C" && $2 == c { print $3; found = 1; exit } END { exit !found }' "$STATE/specs.tsv"; then
+		return 0
+	fi
+	# Not in the table (a folder it skips): the spec beside it, as the engine finds it.
+	d=$(dirname "$1")
+	n=$(basename "$1" .compact)
+	if [ -f "$(in_dir "$d" "$n.privacy-spec.json")" ]; then
+		in_dir "$d" "$n.privacy-spec.json"
+	elif [ -f "$(in_dir "$d" privacy-spec.json)" ]; then
+		in_dir "$d" privacy-spec.json
+	fi
+	return 0
+}
+# The contracts a spec judges; with a second argument, also those it judged at the last run.
+contracts_of() {
+	local files=("$STATE/specs.tsv")
+	if [ -n "${2:-}" ] && [ -f "$STATE/specs.prev" ]; then files+=("$STATE/specs.prev"); fi
+	awk -F'\t' -v s="$1" '$1 == "C" && $3 == s && !seen[$2]++ { print $2 }' "${files[@]}"
+}
+# The contracts to check again when a spec changed or was deleted: those it judges or judged,
+# and those beside it (judged now without it).
+related() {
+	local c
+	contracts_of "$1" prev
+	for c in "$(dirname "$1")"/*.compact; do
+		if [ -f "$c" ]; then printf '%s\n' "${c#./}"; fi
+	done
+}
+# The map of a spec: privacy-map.html beside it (pass.privacy-spec.json: pass.privacy-map.html).
+map_of() {
+	local b
+	b=$(basename "$1")
+	in_dir "$(dirname "$1")" "${b%privacy-spec.json}privacy-map.html"
+}
 
 # Changed .compact files, one per line, relative to the project root.
 changed_contracts() {
@@ -149,18 +201,16 @@ changed_specs() {
 	elif [ -e "$STATE/last-run" ]; then
 		# Without git, a spec edited since the last finished run (a deletion is not seen).
 		find . \( -path ./node_modules -o -path ./.proofkit-cache \) -prune -o \
-			-name privacy-spec.json -type f -newer "$STATE/last-run" -print | sed 's|^\./||'
+			-name '*privacy-spec.json' -type f -newer "$STATE/last-run" -print | sed 's|^\./||'
 	fi
 }
 
-# Contracts beside a changed spec: they are judged again under the new (or no) spec.
+# Contracts of a changed spec: they are judged again under the new (or no) spec.
 spec_neighbors() {
-	local s c
+	local s
 	while IFS= read -r s; do
 		[ -n "$s" ] || continue
-		for c in "$(dirname "$s")"/*.compact; do
-			if [ -f "$c" ]; then printf '%s\n' "${c#./}"; fi
-		done
+		related "$s"
 	done <<<"$(changed_specs)"
 }
 
@@ -172,13 +222,13 @@ for (const f of process.argv.slice(1)) if (fs.existsSync(f)) h.update(fs.readFil
 process.stdout.write(h.digest("hex"));' "$@"
 }
 
-# What a folder's map is drawn from: every contract beside its spec, each with the spec, by
+# What a spec's map is drawn from: every contract the spec judges, each with the spec, by
 # content. Kept in maps.shown when the map is drawn, compared at the next stop.
 shown_key() {
-	local dir="$1" c
-	for c in "$dir"/*.compact; do
-		if [ -f "$c" ]; then printf '%s %s\n' "$(sha "$c" "$dir/privacy-spec.json")" "${c#./}"; fi
-	done | sha /dev/stdin
+	local spec="$1" c
+	while IFS= read -r c; do
+		if [ -f "$c" ]; then printf '%s %s\n' "$(sha "$c" "$spec")" "$c"; fi
+	done < <(contracts_of "$spec") | sha /dev/stdin
 }
 
 # Say why changed contracts were not checked, once per set of contents, without blocking.
@@ -188,7 +238,7 @@ skip_notice() {
 	[ -n "$contracts" ] || exit 0
 	mkdir -p "$STATE"
 	touch "$STATE/checked"
-	key="skip $(printf '%s\n' "$contracts" | while IFS= read -r f; do sha "$f" "$(dirname "$f")/privacy-spec.json"; echo " $f"; done | sha /dev/stdin)"
+	key="skip $(printf '%s\n' "$contracts" | while IFS= read -r f; do sha "$f" "$(spec_of "$f")"; echo " $f"; done | sha /dev/stdin)"
 	grep -qxF "$key" "$STATE/checked" && exit 0
 	printf '%s\n' "$key" >>"$STATE/checked"
 	local n
@@ -248,8 +298,8 @@ touch "$STATE/checked"
 # checked): reports/<key>/<hash>.rank (5 failure, 4 not tested, 3 untestable inputs, 2 no
 # failure but notices to check, 1 clean) and <hash>.json (none when it was not tested), the
 # last 8 contents of each. The map reads the one for the current content, so a contract put
-# back to contents checked before shows that result, not the last run's. The folders to redraw are listed in maps.dirs; the maps are
-# drawn after the loop, one per folder. The list is cleared only once they are drawn, so a run
+# back to contents checked before shows that result, not the last run's. The specs whose map
+# to redraw are listed in maps.specs; the maps are drawn after the loop, one per spec. The list is cleared only once they are drawn, so a run
 # cut short still has the next stop draw the folders it had already checked.
 # One name per contract path and never the same for two (a/b and a_b differ): each "_" "/"
 # and space becomes "_" and a letter, so the build and the kept result are its own.
@@ -272,10 +322,12 @@ map_entry() {
 	done
 	queue_map "$f"
 }
-# The folder's map is redrawn after the loop (an unchanged page does not reload).
+# The spec's map is redrawn after the loop (an unchanged page does not reload).
 queue_map() {
-	if [ -f "$(dirname "$1")/privacy-spec.json" ]; then
-		printf '%s\n' "$(dirname "$1")" >>"$STATE/maps.dirs"
+	local spec
+	spec=$(spec_of "$1")
+	if [ -n "$spec" ] && [ -f "$spec" ]; then
+		printf '%s\n' "$spec" >>"$STATE/maps.specs"
 	fi
 }
 
@@ -301,12 +353,9 @@ keep_pending() {
 SPECS=$(changed_specs)
 while IFS= read -r s; do
 	[ -n "$s" ] || continue
-	# The contracts beside it are queued every time (their own key below includes the spec,
+	# The contracts it judges are queued every time (their own key below includes the spec,
 	# so a finished check is not repeated); only the notice is said once per spec content.
-	dir=$(dirname "$s")
-	for c in "$dir"/*.compact; do
-		if [ -f "$c" ]; then CONTRACTS+=$'\n'"${c#./}"; fi
-	done
+	CONTRACTS+=$'\n'"$(related "$s")"
 	key="spec $(sha "$s") $s"
 	grep -qxF "$key" "$STATE/checked" && continue
 	n0=${#NOTICES}
@@ -340,13 +389,22 @@ done <<<"$SPECS"
 # those it was drawn from, its contracts go through the loop again: a content checked before
 # only redraws the map from its kept result, one never checked is checked.
 if [ -s "$STATE/maps.shown" ]; then
-	while IFS=$'\t' read -r dir key; do
-		[ -n "$dir" ] && [ -f "$dir/privacy-spec.json" ] || continue
-		[ "$(shown_key "$dir")" = "$key" ] && continue
-		for c in "$dir"/*.compact; do
-			if [ -f "$c" ]; then CONTRACTS+=$'\n'"${c#./}"; fi
-		done
+	while IFS=$'\t' read -r spec key; do
+		[ -n "$spec" ] || continue
+		# Written by 0.0.4 and before: one line per folder, for the privacy-spec.json in it.
+		if [ -d "$spec" ]; then spec=$(in_dir "$spec" privacy-spec.json); fi
+		[ -f "$spec" ] || continue
+		[ "$(shown_key "$spec")" = "$key" ] && continue
+		CONTRACTS+=$'\n'"$(related "$spec")"
 	done <"$STATE/maps.shown"
+fi
+# A map the map hook drew from the spec alone while the spec judges contracts with no result
+# kept for these contents (maps.want): they are checked, so the map gets their results though
+# git lists nothing as changed (a spec saved again unchanged, a fresh clone).
+if [ -s "$STATE/maps.want" ]; then
+	while IFS= read -r spec; do
+		if [ -n "$spec" ] && [ -f "$spec" ]; then CONTRACTS+=$'\n'"$(contracts_of "$spec")"; fi
+	done <"$STATE/maps.want"
 fi
 # A contract that was not tested (it did not compile, or the engine could not run it) is
 # checked again once the runtime or the compiler changed, though its contents did not.
@@ -376,21 +434,25 @@ finish_item() {
 	fi
 	keep_pending "$PEND/$ckey.problems" "${PROBLEMS:p0}"
 	keep_pending "$PEND/$ckey.notices" "${NOTICES:n0}"
+	# The contents they are about: a contract changed since (put back to contents checked
+	# before, which are not checked again) drops them before they are shown.
+	printf '%s\t%s\n' "$hash" "$f" >"$PEND/$ckey.hash"
 	drop_unrun "$f"
 	if [ -n "$unrun_now" ]; then note_unrun "$hash $f"; fi
 	printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
 }
 while IFS= read -r f; do
-	[ -n "$f" ] || continue
-	# The contract and the spec beside it: a changed spec makes the contract new again.
-	hash=$(sha "$f" "$(dirname "$f")/privacy-spec.json")
+	[ -n "$f" ] && [ -f "$f" ] || continue
+	# The contract and its spec: a changed spec makes the contract new again.
+	spec=$(spec_of "$f")
+	hash=$(sha "$f" "$spec")
 	ckey=$(contract_key "$f")
 	# Checked before: its result is not said again. When the map needs its kept result and
 	# that is gone (only the last 8 contents are kept), it is run again quietly to rebuild it.
 	quiet=""
 	unrun_now=""
 	if grep -qxF "$hash $f" "$STATE/checked"; then
-		if [ ! -f "$(dirname "$f")/privacy-spec.json" ] || [ -f "$STATE/reports/$ckey/$hash.rank" ]; then
+		if [ -z "$spec" ] || [ -f "$STATE/reports/$ckey/$hash.rank" ]; then
 			# Its map still follows it: put back after a compile failure, the map shows its
 			# kept result again instead of the spec alone.
 			queue_map "$f"
@@ -417,7 +479,7 @@ while IFS= read -r f; do
 	set +e
 	# One garbage-collector thread: the engine uses about half the CPU and is no slower (it
 	# would start itself again with this flag; given here, it starts once).
-	low node --single-threaded-gc "$ENGINE" attack "$out" --source "$f" --json --out "$STATE/report.json" 2>"$STATE/attack.err"
+	low node --single-threaded-gc "$ENGINE" attack "$out" --source "$f" ${spec:+--spec "$spec"} --json --out "$STATE/report.json" 2>"$STATE/attack.err"
 	code=$?
 	set -e
 	case "$code" in
@@ -486,18 +548,18 @@ process.stdout.write(`${s.failures} failure(s), ${s.untestable} untestable input
 done <<<"$CONTRACTS"
 mv "$STATE/run-start" "$STATE/last-run"
 
-# One map per folder: of the contracts beside the spec, the latest result of the one that most
-# needs attention (highest rank, first on a tie), so a clean contract never covers a failure.
-if [ -s "$STATE/maps.dirs" ]; then
-	while IFS= read -r dir; do
+# One map per spec: of the contracts it judges, the latest result of the one that most needs
+# attention (highest rank, first on a tie), so a clean contract never covers a failure.
+if [ -s "$STATE/maps.specs" ]; then
+	while IFS= read -r spec_file; do
+		[ -f "$spec_file" ] || continue
 		best=0
 		pick=""
 		pick_kept=""
 		names=""
-		for c in "$dir"/*.compact; do
-			[ -f "$c" ] || continue
-			c=${c#./}
-			kept="$STATE/reports/$(contract_key "$c")/$(sha "$c" "$dir/privacy-spec.json")"
+		while IFS= read -r c; do
+			[ -n "$c" ] && [ -f "$c" ] || continue
+			kept="$STATE/reports/$(contract_key "$c")/$(sha "$c" "$spec_file")"
 			[ -f "$kept.rank" ] || continue
 			rank=$(head -n 1 "$kept.rank")
 			names+="${names:+, }$c"
@@ -506,10 +568,9 @@ if [ -s "$STATE/maps.dirs" ]; then
 				pick=$c
 				pick_kept=$kept
 			fi
-		done
+		done < <(contracts_of "$spec_file")
 		[ -n "$pick" ] || continue
-		spec_file="$dir/privacy-spec.json"
-		map_file="$dir/privacy-map.html"
+		map_file=$(map_of "$spec_file")
 		rep="$pick_kept.json"
 		drawn=""
 		# The stamp beside the map is a hash of what it shows: a map that came out the same is
@@ -525,22 +586,31 @@ if [ -s "$STATE/maps.dirs" ]; then
 			drawn="results of $pick"
 		fi
 		if [ -n "$drawn" ]; then
-			key=$(shown_key "$dir")
-			{ awk -F'\t' -v d="$dir" '$1 != d' "$STATE/maps.shown" 2>/dev/null || true; printf '%s\t%s\n' "$dir" "$key"; } >"$STATE/maps.shown.new"
+			key=$(shown_key "$spec_file")
+			{ awk -F'\t' -v d="$spec_file" '$1 != d' "$STATE/maps.shown" 2>/dev/null || true; printf '%s\t%s\n' "$spec_file" "$key"; } >"$STATE/maps.shown.new"
 			mv "$STATE/maps.shown.new" "$STATE/maps.shown"
 		fi
 		if [ -n "$drawn" ] && [ "$(cat "$map_file.live.js" 2>/dev/null || true)" != "$before" ]; then
 			case "$names" in
-			*", "*) drawn+="; one map per folder, showing the contract that most needs attention among $names" ;;
+			*", "*) drawn+="; one map per spec, showing the contract that most needs attention among $names" ;;
 			esac
 			MAPS+="- ${map_file#./} ($drawn)"$'\n'
 		fi
-	done < <(awk '!seen[$0]++' "$STATE/maps.dirs")
-	rm -f "$STATE/maps.dirs"
+	done < <(awk '!seen[$0]++' "$STATE/maps.specs")
+	rm -f "$STATE/maps.specs"
 fi
+rm -f "$STATE/maps.want"
 
-# The messages: this run's and those a run cut short left unshown (a spec or contract checked
-# again in this run has replaced its own).
+# The messages: this run's and those a run cut short or a reattempt left unshown (a spec or
+# contract checked again in this run has replaced its own). Those of a contract whose contents
+# changed since are dropped: they are about contents that are no longer there.
+for m in "$PEND"/*.hash; do
+	[ -f "$m" ] || continue
+	IFS=$'\t' read -r was path <"$m" || true
+	if [ "$(sha "$path" "$(spec_of "$path")")" != "$was" ]; then
+		rm -f "${m%.hash}.problems" "${m%.hash}.notices"
+	fi
+done
 PROBLEMS=""
 NOTICES=""
 for m in "$PEND"/*.spec "$PEND"/*.notices "$PEND"/*.problems; do
@@ -550,7 +620,44 @@ for m in "$PEND"/*.spec "$PEND"/*.notices "$PEND"/*.problems; do
 	*) NOTICES+="$(cat "$m")"$'\n' ;;
 	esac
 done
+# A spec that judges no contract while contracts are judged without one: the user's promise was
+# not applied to them, and without it every direct disclose() passes. Worked out from the table
+# of this run (not kept pending), so it goes once the spec judges a contract or the contracts get
+# a spec; said once per set of those files and their contents (a reattempt does not record it).
+ORPHAN_KEY=""
+bare=$(awk -F'\t' '$1 == "C" && $3 == "" { print $2 }' "$STATE/specs.tsv")
+if [ -n "$bare" ] && grep -q '^O' "$STATE/specs.tsv"; then
+	ORPHAN_KEY="orphans $({ awk -F'\t' '$1 == "O" { print $2 }' "$STATE/specs.tsv"; printf '%s\n' "$bare"; } | while IFS= read -r p; do printf '%s %s\n' "$(sha "$p")" "$p"; done | sha /dev/stdin)"
+	if grep -qxF "$ORPHAN_KEY" "$STATE/checked"; then
+		ORPHAN_KEY=""
+	else
+		list=$(printf '%s\n' "$bare" | awk '{ if (NR <= 5) printf "%s%s", (NR > 1 ? ", " : ""), $0 } END { if (NR > 5) printf " and %d more", NR - 5 }')
+		while IFS=$'\t' read -r kind s field; do
+			[ "$kind" = O ] || continue
+			if [ -n "$field" ]; then why="its contract field: \"$field\""; else why="no contract field"; fi
+			PROBLEMS+="- $s judges no contract ($why), so these contracts are judged without a spec: $list. Without the user's spec every direct disclose() passes, so their runs are not a pass."$'\n'
+			PROBLEMS+="  Next: move the spec beside the contract it is for, or set its \"contract\" field to that contract's path; the check runs again at the next stop."$'\n'
+		done <"$STATE/specs.tsv"
+	fi
+fi
 [ -z "$MAPS" ] || MAPS="The plan map was redrawn with these results (an open page reloads by itself):"$'\n'"$MAPS"
+# A reattempt is never blocked: Claude is already continuing because this hook blocked, and a
+# second block could loop. The map already shows this check; the user is told now, and the
+# problems stay pending, so the next stop blocks with them unless they were fixed by then.
+if [ -n "$REATTEMPT" ]; then
+	rm -f "$PEND"/*.spec "$PEND"/*.notices
+	if [ -n "$PROBLEMS" ]; then
+		[ -z "$NOTICES" ] || PROBLEMS+="Also:"$'\n'"$NOTICES"
+		node -e 'process.stdout.write(JSON.stringify({ systemMessage: process.argv[1] }))' \
+			"proof-kit: checked again after the fix and still not clean (Claude is told at the next stop):
+${PROBLEMS}${MAPS}"
+	elif [ -n "$NOTICES" ]; then
+		node -e 'process.stdout.write(JSON.stringify({ systemMessage: process.argv[1] }))' \
+			"proof-kit: checked again after the fix: no failure. Read these before relying on that:
+${NOTICES}${MAPS}"
+	fi
+	exit 0
+fi
 if [ -n "$PROBLEMS" ]; then
 	[ -z "$NOTICES" ] || PROBLEMS+="Also:"$'\n'"$NOTICES"
 	PROBLEMS+="$MAPS"
@@ -562,5 +669,6 @@ elif [ -n "$NOTICES" ]; then
 		"proof-kit: changed contracts have no failure. Read these before relying on that:
 ${NOTICES}${MAPS}"
 fi
+if [ -n "$ORPHAN_KEY" ]; then printf '%s\n' "$ORPHAN_KEY" >>"$STATE/checked"; fi
 rm -f "$PEND"/*
 exit 0
