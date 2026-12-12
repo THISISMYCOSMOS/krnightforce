@@ -31,6 +31,7 @@ import { entropyAssumed, entropyOf, masks } from "../src/values.js";
  * - C1: arithmetic after a hash (`hash(pin) + 1`) read as a direct disclosure.
  * - C5: an unknown circuit name attacked nothing and exited 0.
  * - R4 (in part): a value assumed high-entropy hid the guessable value hashed with it.
+ * - R4: a named secret that enters a hash only through a public value (its roster leaf) hid it.
  */
 const fixture = (name: string) =>
 	fileURLToPath(new URL(`./fixtures/managed/${name}`, import.meta.url));
@@ -156,6 +157,22 @@ describe("R4 in part: only a named secret hides what it is hashed with", () => {
 		});
 		expect(failures(r, "issue")).toEqual(["issue arg:amount RECOVERABLE"]);
 		expect(failures(r, "issueSalted")).toEqual([]);
+	});
+});
+
+describe("R4: a secret that enters only through a public value hides nothing", () => {
+	it("recovers a month hashed with the public roster leaf, not one hashed with the secret", async () => {
+		const r = await attack(await loadCompiled(fixture("gap_public_mask")), {
+			spec: spec({
+				hidden: [{ input: "witness:claimMonth", range: "1..12" }, { input: "witness:memberSecret" }],
+			}),
+		});
+		expect(failures(r, "claim")).toEqual(["claim witness:claimMonth RECOVERABLE"]);
+		const f = input(r, "claim", "witness:claimMonth")?.findings[0];
+		expect(f?.evidence.knownMasks).toEqual(["witness:memberSecret"]);
+		expect(f?.detail).toMatch(/only through values already on chain/);
+		expect(failures(r, "claimKeyed")).toEqual([]);
+		expect(input(r, "claimKeyed", "witness:claimMonth")?.findings[0]?.kind).toBe("MASKED");
 	});
 });
 

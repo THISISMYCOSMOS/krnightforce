@@ -595,7 +595,7 @@ function instrumented(indexJs, rtUrl) {
   const wrapper = join(dir, "runtime.mjs");
   const fns = [
     ...HASH_FUNCTIONS.map(
-      (f) => `export function ${f}(...a) { const v = rt.${f}(...a); const l = globalThis.__proofkitHashLog; if (l) l.push(v); return v; }`
+      (f) => `export function ${f}(...a) { const v = rt.${f}(...a); const l = globalThis.__proofkitHashLog; if (l) l.push(v); const c = globalThis.__proofkitHashCalls; if (c) c.push({ out: v, ins: a.slice(1) }); return v; }`
     ),
     ...STEP_FUNCTIONS.map(
       (f) => `export function ${f}(...a) { const s = globalThis.__proofkitSteps; if (s) s.n++; return rt.${f}(...a); }`
@@ -1134,6 +1134,7 @@ var Runner = class _Runner {
     const g = globalThis;
     g.__proofkitHashLog = log;
     let state = d.state;
+    const setupOps = [];
     let stateKey = prefix.length > 0 ? `${this.deployKey(s)}#${this.witnessKey(s)}` : "";
     this.pathCandidates = [];
     for (const p of prefix) {
@@ -1156,7 +1157,11 @@ var Runner = class _Runner {
           }
           try {
             const r = await this.call(p.circuit, state, args, p.time);
-            step = { state: r.context.callContext.currentQueryContext.state, log: slog };
+            step = {
+              state: r.context.callContext.currentQueryContext.state,
+              log: slog,
+              ops: normalize(r.context.callProofDataTrace.at(-1)?.publicTranscript ?? [])
+            };
           } catch (e) {
             step = { log: slog, error: errorText(e), timeBlocked: stoppedByTime(sst) };
           } finally {
@@ -1176,9 +1181,14 @@ var Runner = class _Runner {
         };
       }
       log.push(...step.log);
+      if (step.ops) setupOps.push(...step.ops);
       state = step.state;
     }
     g.__proofkitHashLog = log;
+    const hashCalls = [];
+    const gc = globalThis;
+    gc.__proofkitHashCalls = hashCalls;
+    const before = { state, setupOps };
     const logStart = log.length;
     this.calledInCircuit = /* @__PURE__ */ new Set();
     this.reads = {};
@@ -1214,7 +1224,9 @@ var Runner = class _Runner {
         targetLog: log.slice(logStart),
         reached: steps.n,
         pathLeaves: { ...this.pathLeaves },
-        foreignPath: this.foreignUsed
+        foreignPath: this.foreignUsed,
+        hashCalls,
+        before
       };
     } catch (e) {
       return {
@@ -1230,6 +1242,7 @@ var Runner = class _Runner {
       this.target = false;
       g.__proofkitHashLog = void 0;
       g.__proofkitSteps = void 0;
+      gc.__proofkitHashCalls = void 0;
     }
   }
 };
@@ -1269,6 +1282,35 @@ function failed(error, ctor, circ) {
     witnessReads: {},
     hashes: /* @__PURE__ */ new Set()
   };
+}
+function publicStrings(o) {
+  const out = /* @__PURE__ */ new Set();
+  const add = (x) => {
+    if (typeof x === "string") out.add(x);
+    else if (Array.isArray(x)) for (const v of x) add(v);
+    else if (x && typeof x === "object") for (const v of Object.values(x)) add(v);
+  };
+  if (o.before) {
+    try {
+      add(opsOfState(o.before.state));
+    } catch {
+    }
+    add(o.before.setupOps);
+  }
+  add(o.ops);
+  return out;
+}
+function valueForms(v) {
+  if (v instanceof Uint8Array) return [Buffer.from(v).toString("hex")];
+  if (typeof v === "bigint") return hashForms(v);
+  if (typeof v === "boolean") return [v ? "01" : ""];
+  return [];
+}
+function scalarsOf(v, out = []) {
+  if (v instanceof Uint8Array || typeof v === "bigint" || typeof v === "boolean") out.push(v);
+  else if (Array.isArray(v)) for (const x of v) scalarsOf(x, out);
+  else if (v && typeof v === "object") for (const x of Object.values(v)) scalarsOf(x, out);
+  return out;
 }
 function opsOfState(state) {
   const enc = normalize(state.state.encode());
@@ -3008,10 +3050,12 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
     const location = isConstructor && key2.startsWith("op ") ? `cell ${key2.slice(3)}` : key2;
     const pool = key2 === "shape" ? obs : sameShape;
     const baseAt = valueAt(baseObs, baseObs, key2);
-    const maskedBy = hidden.filter((m) => m.id !== h.id && maskRuns.has(m.id)).filter((m) => {
+    const changedBy = hidden.filter((m) => m.id !== h.id && maskRuns.has(m.id)).filter((m) => {
       const mo = maskRuns.get(m.id);
       return mo.ok && valueAt(mo, baseObs, key2) !== baseAt;
-    }).map((m) => m.id);
+    });
+    const knownMasks = changedBy.filter((m) => knownMask(baseObs, maskRuns.get(m.id), key2)).map((m) => m.id);
+    const maskedBy = changedBy.map((m) => m.id).filter((id) => !knownMasks.includes(id));
     const derived = derivedVia(baseObs, pool, key2, opts.modulus);
     const wrote = setupWritten !== void 0 && writtenBySetup(baseObs, base, h, pool, key2, setupWritten);
     const mk = (kind, detail, evidence) => ({
@@ -3021,8 +3065,12 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
       attack: where === "path" ? "A5" : kind === "RECOVERABLE" ? "A2" : "A1",
       onChain,
       failure: onChain && FAILURE_KINDS.includes(kind),
-      detail,
-      evidence: wrote ? { ...evidence, setupWrote: true } : evidence,
+      detail: knownMasks.length > 0 ? `${detail} (${knownMasks.join(", ")} also changes it, but only through values already on chain)` : detail,
+      evidence: {
+        ...evidence,
+        ...wrote ? { setupWrote: true } : {},
+        ...knownMasks.length > 0 ? { knownMasks } : {}
+      },
       derived,
       disclosure: null,
       criteria: []
@@ -3152,7 +3200,8 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
         f.kind = "RECOVERABLE";
         f.attack = f.where === "path" ? "A5" : "A2";
         f.failure = f.onChain;
-        f.detail = `recovered the hidden value ${show(r.value)} after ${r.tried} candidates`;
+        const known = f.evidence.knownMasks;
+        f.detail = `recovered the hidden value ${show(r.value)} after ${r.tried} candidates${known ? ` (${known.join(", ")} also changes it, but only through values already on chain)` : ""}`;
         f.evidence = { ...f.evidence, recovered: show(r.value), tried: r.tried };
         plans.set(f, {
           check: { kind: "differs", key: key2 },
@@ -3327,6 +3376,35 @@ function decide(f, input, unit, spec, publishedBy = []) {
   }
   f.failure = false;
   f.disclosure = "declared";
+}
+function knownMask(baseObs, mo, key2) {
+  if (key2 === "shape" || key2 === "result" || mo.shape !== baseObs.shape) return false;
+  const bc = baseObs.hashCalls;
+  const mc = mo.hashCalls;
+  if (!bc || !mc || bc.length !== mc.length) return false;
+  const at2 = new Set(leafStrings(observedAt(baseObs, key2)));
+  const atM = new Set(leafStrings(observedAt(mo, key2)));
+  const outputs = bc.map((_, i) => i).filter(
+    (i) => valueForms(bc[i].out).some((f) => at2.has(f)) && valueForms(mc[i].out).some((f) => atM.has(f))
+  );
+  if (outputs.length === 0) return false;
+  const pubB = publicStrings(baseObs);
+  const pubM = publicStrings(mo);
+  return outputs.every((i) => {
+    const xb = bc[i].ins.flatMap((x) => scalarsOf(x));
+    const xm = mc[i].ins.flatMap((x) => scalarsOf(x));
+    if (xb.length !== xm.length) return false;
+    let changed = false;
+    for (let j = 0; j < xb.length; j++) {
+      const fb = valueForms(xb[j]);
+      const fm = valueForms(xm[j]);
+      if (fb.join() === fm.join()) continue;
+      changed = true;
+      if (!fb.some((f) => f.length >= 2 && pubB.has(f))) return false;
+      if (!fm.some((f) => f.length >= 2 && pubM.has(f))) return false;
+    }
+    return changed;
+  });
 }
 function observedAt(o, key2) {
   if (key2 === "result") return o.result;

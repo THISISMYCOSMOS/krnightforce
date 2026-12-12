@@ -141,6 +141,14 @@ export interface Observation {
 	 * neither a rejection by the contract nor a missing collision.
 	 */
 	capped?: boolean;
+	/**
+	 * The hash and commitment calls of the attacked call, in order, with the values they
+	 * hashed (the runtime type argument left out). Used to tell whether a secret that
+	 * changes a hashed value hides it, or only enters through a value already public.
+	 */
+	hashCalls?: { out: unknown; ins: unknown[] }[];
+	/** What was public before the attacked call: the ledger state and the setup transcripts. */
+	before?: { state: Any; setupOps: unknown[] };
 }
 
 /**
@@ -284,7 +292,7 @@ function instrumented(indexJs: string, rtUrl: string): { url: string; logging: b
 	const fns = [
 		...HASH_FUNCTIONS.map(
 			(f) =>
-				`export function ${f}(...a) { const v = rt.${f}(...a); const l = globalThis.__proofkitHashLog; if (l) l.push(v); return v; }`,
+				`export function ${f}(...a) { const v = rt.${f}(...a); const l = globalThis.__proofkitHashLog; if (l) l.push(v); const c = globalThis.__proofkitHashCalls; if (c) c.push({ out: v, ins: a.slice(1) }); return v; }`,
 		),
 		...STEP_FUNCTIONS.map(
 			(f) =>
@@ -911,6 +919,7 @@ export class Runner {
 		const g = globalThis as { __proofkitHashLog?: unknown[]; __proofkitSteps?: Steps };
 		g.__proofkitHashLog = log;
 		let state = d.state;
+		const setupOps: unknown[] = [];
 		let stateKey = prefix.length > 0 ? `${this.deployKey(s)}#${this.witnessKey(s)}` : "";
 		this.pathCandidates = [];
 		for (const p of prefix) {
@@ -933,7 +942,11 @@ export class Runner {
 					}
 					try {
 						const r = await this.call(p.circuit, state, args, p.time);
-						step = { state: r.context.callContext.currentQueryContext.state, log: slog };
+						step = {
+							state: r.context.callContext.currentQueryContext.state,
+							log: slog,
+							ops: normalize(r.context.callProofDataTrace.at(-1)?.publicTranscript ?? []) as unknown[],
+						};
 					} catch (e) {
 						step = { log: slog, error: errorText(e), timeBlocked: stoppedByTime(sst) };
 					} finally {
@@ -953,9 +966,14 @@ export class Runner {
 				};
 			}
 			log.push(...step.log);
+			if (step.ops) setupOps.push(...step.ops);
 			state = step.state;
 		}
 		g.__proofkitHashLog = log;
+		const hashCalls: { out: unknown; ins: unknown[] }[] = [];
+		const gc = globalThis as { __proofkitHashCalls?: unknown[] };
+		gc.__proofkitHashCalls = hashCalls;
+		const before = { state, setupOps };
 		const logStart = log.length;
 		this.calledInCircuit = new Set();
 		this.reads = {};
@@ -992,6 +1010,8 @@ export class Runner {
 				reached: steps.n,
 				pathLeaves: { ...this.pathLeaves },
 				foreignPath: this.foreignUsed,
+				hashCalls,
+				before,
 			};
 		} catch (e) {
 			return {
@@ -1007,6 +1027,7 @@ export class Runner {
 			this.target = false;
 			g.__proofkitHashLog = undefined;
 			g.__proofkitSteps = undefined;
+			gc.__proofkitHashCalls = undefined;
 		}
 	}
 }
@@ -1057,6 +1078,46 @@ function failed(error: string, ctor: Set<string>, circ: Set<string>): Observatio
 	};
 }
 
+/**
+ * Every value an observer of the chain holds at the attacked call: the ledger state
+ * before it, what the setup calls put on chain, and the call's own transcript. Bytes as
+ * hex; numbers as `<n>n` and as little-endian hex (their two transcript forms).
+ */
+export function publicStrings(o: Observation): Set<string> {
+	const out = new Set<string>();
+	const add = (x: unknown): void => {
+		if (typeof x === "string") out.add(x);
+		else if (Array.isArray(x)) for (const v of x) add(v);
+		else if (x && typeof x === "object") for (const v of Object.values(x)) add(v);
+	};
+	if (o.before) {
+		try {
+			add(opsOfState(o.before.state));
+		} catch {
+			// a state that does not encode adds nothing
+		}
+		add(o.before.setupOps);
+	}
+	add(o.ops);
+	return out;
+}
+
+/** The forms a hashed value can take in a transcript (see `publicStrings`). */
+export function valueForms(v: unknown): string[] {
+	if (v instanceof Uint8Array) return [Buffer.from(v).toString("hex")];
+	if (typeof v === "bigint") return hashForms(v);
+	if (typeof v === "boolean") return [v ? "01" : ""];
+	return [];
+}
+
+/** The scalar values inside a hashed value, in order (struct fields, vector elements). */
+export function scalarsOf(v: unknown, out: unknown[] = []): unknown[] {
+	if (v instanceof Uint8Array || typeof v === "bigint" || typeof v === "boolean") out.push(v);
+	else if (Array.isArray(v)) for (const x of v) scalarsOf(x, out);
+	else if (v && typeof v === "object") for (const x of Object.values(v)) scalarsOf(x, out);
+	return out;
+}
+
 function opsOfState(state: Any): unknown[] {
 	const enc = normalize(state.state.encode()) as { content?: unknown[] };
 	return Array.isArray(enc.content) ? enc.content : [enc];
@@ -1077,6 +1138,8 @@ function stoppedByTime(s: Steps): boolean {
 interface Step {
 	state?: Any;
 	log: unknown[];
+	/** The setup call's public transcript: what it put on chain. */
+	ops?: unknown[];
 	error?: string;
 	timeBlocked?: boolean;
 }

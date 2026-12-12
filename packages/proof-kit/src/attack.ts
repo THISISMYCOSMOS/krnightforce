@@ -25,6 +25,9 @@ import {
 	type SetupCall,
 	type Trace,
 	normalize,
+	publicStrings,
+	scalarsOf,
+	valueForms,
 } from "./harness.js";
 import { chooseSetup, unitSeed } from "./setup.js";
 import { type LoadedSpec, covers, parseFact, unreadFacts } from "./spec.js";
@@ -1434,14 +1437,18 @@ async function attackLeaf(
 		const pool = key === "shape" ? obs : sameShape;
 		const baseAt = valueAt(baseObs, baseObs, key);
 
-		// Masked by another secret?
-		const maskedBy = hidden
+		// Masked by another secret? Not by one that enters only through values already
+		// public (a roster leaf made from a member's secret): an observer holds those.
+		const changedBy = hidden
 			.filter((m) => m.id !== h.id && maskRuns.has(m.id))
 			.filter((m) => {
 				const mo = maskRuns.get(m.id) as Observation;
 				return mo.ok && valueAt(mo, baseObs, key) !== baseAt;
-			})
+			});
+		const knownMasks = changedBy
+			.filter((m) => knownMask(baseObs, maskRuns.get(m.id) as Observation, key))
 			.map((m) => m.id);
+		const maskedBy = changedBy.map((m) => m.id).filter((id) => !knownMasks.includes(id));
 		const derived = derivedVia(baseObs, pool, key, opts.modulus);
 		const wrote =
 			setupWritten !== undefined && writtenBySetup(baseObs, base, h, pool, key, setupWritten);
@@ -1452,8 +1459,15 @@ async function attackLeaf(
 			attack: where === "path" ? "A5" : kind === "RECOVERABLE" ? "A2" : "A1",
 			onChain,
 			failure: onChain && FAILURE_KINDS.includes(kind),
-			detail,
-			evidence: wrote ? { ...evidence, setupWrote: true } : evidence,
+			detail:
+				knownMasks.length > 0
+					? `${detail} (${knownMasks.join(", ")} also changes it, but only through values already on chain)`
+					: detail,
+			evidence: {
+				...evidence,
+				...(wrote ? { setupWrote: true } : {}),
+				...(knownMasks.length > 0 ? { knownMasks } : {}),
+			},
 			derived,
 			disclosure: null,
 			criteria: [],
@@ -1600,7 +1614,10 @@ async function attackLeaf(
 				f.kind = "RECOVERABLE";
 				f.attack = f.where === "path" ? "A5" : "A2";
 				f.failure = f.onChain;
-				f.detail = `recovered the hidden value ${show(r.value)} after ${r.tried} candidates`;
+				const known = f.evidence.knownMasks as string[] | undefined;
+				f.detail = `recovered the hidden value ${show(r.value)} after ${r.tried} candidates${
+					known ? ` (${known.join(", ")} also changes it, but only through values already on chain)` : ""
+				}`;
 				f.evidence = { ...f.evidence, recovered: show(r.value), tried: r.tried };
 				// The attacker's run is added by the caller, which knows the other secrets.
 				plans.set(f, {
@@ -1843,6 +1860,48 @@ function decide(
 	}
 	f.failure = false;
 	f.disclosure = "declared";
+}
+
+/**
+ * R4: whether a secret that changes the value at `key` enters it only through values an
+ * observer already holds. The value there is the output of hash calls of the attacked
+ * call, and every hashed value that differs between the base run and the secret's run is
+ * public in its run (on the ledger before the call, written by a setup call, or in the
+ * call's transcript). Then the secret hides nothing there: an observer can hash the public
+ * values with candidates of the attacked input, as the recovery attack does.
+ */
+function knownMask(baseObs: Observation, mo: Observation, key: string): boolean {
+	if (key === "shape" || key === "result" || mo.shape !== baseObs.shape) return false;
+	const bc = baseObs.hashCalls;
+	const mc = mo.hashCalls;
+	if (!bc || !mc || bc.length !== mc.length) return false;
+	const at = new Set(leafStrings(observedAt(baseObs, key)));
+	const atM = new Set(leafStrings(observedAt(mo, key)));
+	const outputs = bc
+		.map((_, i) => i)
+		.filter(
+			(i) =>
+				valueForms(bc[i].out).some((f) => at.has(f)) &&
+				valueForms(mc[i].out).some((f) => atM.has(f)),
+		);
+	if (outputs.length === 0) return false;
+	const pubB = publicStrings(baseObs);
+	const pubM = publicStrings(mo);
+	return outputs.every((i) => {
+		const xb = bc[i].ins.flatMap((x) => scalarsOf(x));
+		const xm = mc[i].ins.flatMap((x) => scalarsOf(x));
+		if (xb.length !== xm.length) return false;
+		let changed = false;
+		for (let j = 0; j < xb.length; j++) {
+			const fb = valueForms(xb[j]);
+			const fm = valueForms(xm[j]);
+			if (fb.join() === fm.join()) continue;
+			changed = true;
+			if (!fb.some((f) => f.length >= 2 && pubB.has(f))) return false;
+			if (!fm.some((f) => f.length >= 2 && pubM.has(f))) return false;
+		}
+		return changed;
+	});
 }
 
 function observedAt(o: Observation, key: string): unknown {
