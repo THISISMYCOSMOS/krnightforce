@@ -25,6 +25,11 @@ export interface Leaf {
 	/** Path inside the value, e.g. ["age"] or ["2"] for a vector element. Empty for scalars. */
 	path: string[];
 	type: LeafType;
+	/**
+	 * Inclusive range from the leakage description (`hidden[].range`) for a numeric leaf.
+	 * The spec wins over names: the value is drawn, varied and recovered within it.
+	 */
+	range?: [bigint, bigint];
 }
 
 /**
@@ -93,6 +98,29 @@ const SECRET_TERMS = [
  */
 const NAMED_SECRET_TERMS = [...SECRET_TERMS, "secret", "secrets", "private", "priv"];
 
+/**
+ * Name tokens of values that are hash or commitment outputs by construction (`leaf`,
+ * `commitment`, `nullifier`, `tag`): high-entropy, so not tried as guessable, but usually
+ * public (a Merkle leaf, a stored commitment), so they hide nothing they are combined with.
+ */
+const HASH_OUTPUT_TERMS = [
+	"leaf",
+	"leaves",
+	"commitment",
+	"commitments",
+	"commit",
+	"cm",
+	"hash",
+	"hashed",
+	"digest",
+	"root",
+	"nullifier",
+	"tag",
+];
+
+/** Name tokens of values the author marks as public (`publicKey`, `ownerPk`): they hide nothing. */
+const PUBLIC_TERMS = ["public", "pub", "pk", "pubkey"];
+
 /** Split `localSecretKey`, `pin_salt`, `w.age` into lower-case tokens. */
 export function nameTokens(label: string): string[] {
 	return label
@@ -121,6 +149,11 @@ export function leaves(t: CType, path: string[] = []): Leaf[] {
 export function entropyOf(leaf: Leaf, name: string): Entropy {
 	const t = leaf.type;
 	const label = [name, ...leaf.path].join(".");
+	// A range in the spec says how many values there are; it wins over the name.
+	if (leaf.range && (t.kind === "uint" || t.kind === "field")) {
+		const size = leaf.range[1] - leaf.range[0] + 1n;
+		return size <= ENUM_LIMIT ? "enumerable" : "guessable";
+	}
 	switch (t.kind) {
 		case "boolean":
 		case "enum":
@@ -147,7 +180,37 @@ export function entropyOf(leaf: Leaf, name: string): Entropy {
  */
 export function entropyAssumed(leaf: Leaf, name: string): boolean {
 	if (entropyOf(leaf, name) !== "secret") return false;
-	return !hasTerm([name, ...leaf.path].join("."), NAMED_SECRET_TERMS);
+	const label = [name, ...leaf.path].join(".");
+	return (
+		!hasTerm(label, NAMED_SECRET_TERMS) &&
+		!hasTerm(label, HASH_OUTPUT_TERMS) &&
+		!hasTerm(label, PUBLIC_TERMS)
+	);
+}
+
+/**
+ * Whether a leaf can hide another input it is combined with (a hash or commitment of
+ * both): only a high-entropy value the author named as a secret (salt, nonce, key,
+ * secret...). A value assumed high-entropy from its type alone may be an id or a name the
+ * observer knows or can guess; a hash output (a Merkle leaf, a tag) and a public key are
+ * on chain or known. None of them hides anything.
+ */
+export function masks(leaf: Leaf, name: string): boolean {
+	if (entropyOf(leaf, name) !== "secret") return false;
+	const label = [name, ...leaf.path].join(".");
+	if (hasTerm(label, PUBLIC_TERMS) || hasTerm(label, HASH_OUTPUT_TERMS)) return false;
+	return hasTerm(label, NAMED_SECRET_TERMS);
+}
+
+/**
+ * A guessable stand-in for a leaf whose high entropy is only assumed (`entropyAssumed`):
+ * early in `candidates(..., "guessable")`, so a recovery that works shows up quickly.
+ */
+export function guessableValue(leaf: Leaf): Value {
+	const t = leaf.type;
+	if (t.kind === "bytes") return asciiBytes("0042", t.length);
+	if (t.kind === "field") return 42n;
+	return null;
 }
 
 /** Small deterministic PRNG (mulberry32) so three runs give identical results. */
@@ -186,19 +249,38 @@ function leBytes(v: bigint, n: number): Uint8Array {
 }
 
 /** Default value for a full type (used for inputs not under attack). */
-export function defaultValue(t: CType, name: string, rnd: () => number): Value {
+export function defaultValue(
+	t: CType,
+	name: string,
+	rnd: () => number,
+	/** The spec's range for a leaf, by its label (`age`, `info.age`). */
+	rangeOf?: (label: string) => [bigint, bigint] | undefined,
+): Value {
 	switch (t.kind) {
 		case "struct":
 			return Object.fromEntries(
-				t.fields.map((f) => [f.name, defaultValue(f.type, `${name}.${f.name}`, rnd)]),
+				t.fields.map((f) => [f.name, defaultValue(f.type, `${name}.${f.name}`, rnd, rangeOf)]),
 			);
 		case "vector":
 			return Array.from({ length: t.length }, (_, i) =>
-				defaultValue(t.element, `${name}.${i}`, rnd),
+				defaultValue(t.element, `${name}.${i}`, rnd, rangeOf),
 			);
 		default:
-			return baseLeafValue({ path: [], type: t }, name, rnd);
+			return baseLeafValue({ path: [], type: t, range: rangeOf?.(name) }, name, rnd);
 	}
+}
+
+/** Leaves of a type with the spec's ranges attached, by input id (`witness:age`, `arg:info.age`). */
+export function rangedLeaves(
+	t: CType,
+	id: (label: string) => string,
+	name: string,
+	ranges?: Map<string, [bigint, bigint]>,
+): Leaf[] {
+	return leaves(t).map((l) => {
+		const range = ranges?.get(id([name, ...l.path].join(".")));
+		return range ? { ...l, range } : l;
+	});
 }
 
 /**
@@ -208,6 +290,11 @@ export function defaultValue(t: CType, name: string, rnd: () => number): Value {
 export function baseLeafValue(leaf: Leaf, name: string, _rnd?: () => number): Value {
 	const t = leaf.type;
 	const e = entropyOf(leaf, name);
+	if (leaf.range && (t.kind === "uint" || t.kind === "field")) {
+		// A realistic value inside the spec's range: 37 when it lies there, else the middle.
+		const [lo, hi] = leaf.range;
+		return lo <= 37n && 37n <= hi ? 37n : lo + (hi - lo) / 2n;
+	}
 	switch (t.kind) {
 		case "boolean":
 			return true;
@@ -253,6 +340,10 @@ export function samples(
 			break;
 		case "uint": {
 			const cand = [0n, 1n, 2n, 3n, t.max, t.max - 1n, t.max / 2n];
+			if (leaf.range) {
+				const [lo, hi] = leaf.range;
+				cand.unshift(lo, hi, lo + (hi - lo) / 2n, lo + 1n, hi - 1n);
+			}
 			for (const c of constants) cand.push(c - 1n, c, c + 1n);
 			for (let i = 0; i < 4; i++)
 				cand.push(BigInt(Math.floor(rnd() * Number(t.max < 2n ** 48n ? t.max : 2n ** 48n))));
@@ -261,6 +352,10 @@ export function samples(
 		}
 		case "field": {
 			const cand = [0n, 1n, 2n, 3n, 1000n];
+			if (leaf.range) {
+				const [lo, hi] = leaf.range;
+				cand.unshift(lo, hi, lo + (hi - lo) / 2n, lo + 1n, hi - 1n);
+			}
 			for (const c of constants) cand.push(c - 1n, c, c + 1n);
 			for (let i = 0; i < 4; i++) cand.push(BigInt(Math.floor(rnd() * 2 ** 48)) + 2n ** 50n);
 			for (const c of cand) if (c >= 0n) push(c);
@@ -298,10 +393,21 @@ export function altSecret(leaf: Leaf, base: Value, rnd: () => number): Value {
  * Candidates for the recovery (A2) attack, most likely first. Enumerable leaves
  * give their whole domain; guessable ones a dictionary bounded by `budget`.
  */
-export function* candidates(leaf: Leaf, name: string, budget: number): Generator<Value> {
+export function* candidates(
+	leaf: Leaf,
+	name: string,
+	budget: number,
+	/** Try the leaf as this entropy instead of its own (a guessable stand-in for an assumed one). */
+	as?: Entropy,
+): Generator<Value> {
 	const t = leaf.type;
-	const e = entropyOf(leaf, name);
+	const e = as ?? entropyOf(leaf, name);
 	if (e === "secret" || e === "untestable") return;
+	if (leaf.range && (t.kind === "uint" || t.kind === "field")) {
+		let n = 0;
+		for (let v = leaf.range[0]; v <= leaf.range[1] && n < budget; v++, n++) yield v;
+		return;
+	}
 	switch (t.kind) {
 		case "boolean":
 			yield false;

@@ -105,12 +105,19 @@ async function main(argv: string[]): Promise<number> {
 		process.stderr.write(`cannot read spec: ${(e as Error).message}\n`);
 		return 2;
 	}
-	const report = await attack(compiled, {
-		spec,
-		budget,
-		seed,
-		circuits: circuits.length ? circuits : undefined,
-	});
+	let report: Report;
+	try {
+		report = await attack(compiled, {
+			spec,
+			budget,
+			seed,
+			circuits: circuits.length ? circuits : undefined,
+		});
+	} catch (e) {
+		// An unknown --circuit name: nothing would be attacked, so it must not read as a pass.
+		process.stderr.write(`cannot attack ${dir}: ${(e as Error).message}\n`);
+		return 2;
+	}
 	const text = json ? JSON.stringify(report, null, 2) : formatText(report);
 	if (out) writeFileSync(out, `${text}\n`);
 	else process.stdout.write(`${text}\n`);

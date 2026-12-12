@@ -64,6 +64,19 @@ export interface Compiled {
 	usesBlockTime: boolean;
 	/** False when the compiled runtime import was not recognized: hash outputs are not logged, so verdicts that need that log are unavailable. */
 	hashLogging: boolean;
+	/**
+	 * Witnesses each circuit can read on some branch, from the compiled code (the calls
+	 * reachable from the circuit's body). Null when the code could not be read that way.
+	 * A run reads only the witnesses on the branch it takes; the rest need another run.
+	 */
+	mayRead: Record<string, string[]> | null;
+	/**
+	 * The leakage description's ranges by input id, set by the attack before the setup
+	 * search: base values of witnesses lie inside them.
+	 */
+	ranges?: Map<string, [bigint, bigint]>;
+	/** The field modulus of the runtime (values wrap around it). */
+	fieldModulus: bigint;
 	rt: Any;
 	Contract: Any;
 }
@@ -373,12 +386,88 @@ export async function loadCompiled(dir: string, sourceFile?: string): Promise<Co
 		ledgerPaths,
 		freePaths,
 		hashLogging: inst.logging,
+		mayRead: witnessReach(readFileSync(indexJs, "utf8"), witnesses.map((w) => w.name)),
+		fieldModulus:
+			typeof rt.FIELD_MODULUS === "bigint"
+				? rt.FIELD_MODULUS
+				: typeof rt.MAX_FIELD === "bigint"
+					? rt.MAX_FIELD + 1n
+					: 0n,
 		usesBlockTime: /blockTime(?:Lt|Gt|Lte|Gte)/.test(readFileSync(indexJs, "utf8")),
 		rt,
 		Contract: mod.Contract,
 	};
 	compiled.constructorArgs = await discoverConstructorArgs(compiled);
 	return compiled;
+}
+
+/**
+ * Witnesses each exported circuit can read, from the compiled JavaScript: the circuit's
+ * entry in `this.circuits` calls its body `this._name_N(...)`, bodies call each other and
+ * the per-witness helpers, and a helper calls `this.witnesses.<name>(...)`. Every helper
+ * reachable from the entry counts, on any branch. Null when the layout is not recognized.
+ */
+export function witnessReach(src: string, witnessNames: string[]): Record<string, string[]> | null {
+	const lines = src.split("\n");
+	// Methods of the contract class, two spaces in: `  _name_0(` or `  async _name_0(`.
+	const bodies = new Map<string, string[]>();
+	let current: string | null = null;
+	for (const line of lines) {
+		const m = /^ {2}(?:async )?(_[A-Za-z0-9_]+)\(/.exec(line);
+		if (m) {
+			current = m[1];
+			bodies.set(current, []);
+			continue;
+		}
+		if (/^ {2}\S/.test(line) || /^\S/.test(line)) current = null;
+		if (current) bodies.get(current)?.push(line);
+	}
+	// Exported circuits: `      name: async (...args_1) => {` inside `this.circuits = {`.
+	const entries = new Map<string, string[]>();
+	const start = lines.findIndex((l) => /^ {4}this\.circuits = \{/.test(l));
+	if (start < 0 || bodies.size === 0) return null;
+	let entry: string | null = null;
+	for (let i = start + 1; i < lines.length; i++) {
+		const line = lines[i];
+		if (/^ {4}\};/.test(line)) break;
+		const m = /^ {6}([A-Za-z0-9_$]+): async \(/.exec(line);
+		if (m) {
+			entry = m[1];
+			entries.set(entry, []);
+			continue;
+		}
+		if (entry) entries.get(entry)?.push(line);
+	}
+	if (entries.size === 0) return null;
+	const calls = (body: string[]) => {
+		const out = new Set<string>();
+		for (const l of body) for (const m of l.matchAll(/this\.(_[A-Za-z0-9_]+)\(/g)) out.add(m[1]);
+		return out;
+	};
+	const direct = (body: string[]) => {
+		const out = new Set<string>();
+		for (const l of body)
+			for (const m of l.matchAll(/this\.witnesses\.([A-Za-z0-9_$]+)\(/g))
+				if (witnessNames.includes(m[1])) out.add(m[1]);
+		return out;
+	};
+	const out: Record<string, string[]> = {};
+	for (const [name, body] of entries) {
+		const seen = new Set<string>();
+		const read = new Set<string>(direct(body));
+		const todo = [...calls(body)];
+		while (todo.length > 0) {
+			const f = todo.pop() as string;
+			if (seen.has(f)) continue;
+			seen.add(f);
+			const b = bodies.get(f);
+			if (!b) continue;
+			for (const w of direct(b)) read.add(w);
+			for (const g of calls(b)) if (!seen.has(g)) todo.push(g);
+		}
+		out[name] = [...read].sort();
+	}
+	return out;
 }
 
 /**
@@ -492,7 +581,10 @@ export class Runner {
 		this.cache = cache;
 		const rnd = prng(11);
 		const witnesses: Record<string, Any> = {};
-		for (const w of c.witnesses) this.defaults[w.name] = defaultValue(w.type, w.name, rnd);
+		for (const w of c.witnesses)
+			this.defaults[w.name] = defaultValue(w.type, w.name, rnd, (label) =>
+				c.ranges?.get(`witness:${label}`),
+			);
 		for (const [k, v] of Object.entries(overrides)) if (k in this.defaults) this.defaults[k] = v;
 		for (const r of relations) this.defaults[r.target] = r.fn(this.defaults[r.source]);
 		for (const w of c.witnesses) {
