@@ -36,7 +36,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-attack.sh" <contract.compact> [--spec <p
 
 If the user named no contract, find the top-level ones (`find . -name "*.compact" -not -path "*/node_modules/*" -not -path "*/managed/*"`, files with `export circuit` or a constructor) and confirm the list when there is more than one. Pass `--spec` only when `privacy-spec.json` is not next to the contract.
 
-The script compiles (`--skip-zk`), checks the project's `@midnight-ntwrk/compact-runtime`, runs the bundled engine, prints the spec line first, writes `proof-attack.test.ts` next to the contract when there are failures, and prints each item's meaning and next action. Exit 0: no failures; 1: failures; 2: a line starting `STOP:` says what could not run, so report it and stop.
+The script compiles (`--skip-zk`), checks the project's `@midnight-ntwrk/compact-runtime`, runs the bundled engine, prints the spec line first, writes `proof-attack.test.ts` next to the contract when there are failures and the project has `vitest`, and prints each item's meaning and next action. Exit 0: no failures; 1: failures; 2: a line starting `STOP:` says what could not run, so report it and stop.
 
 When the user hands you an existing `report.json`, do not rerun: `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-steps.mjs" report.json` gives the meanings and next actions.
 
@@ -56,4 +56,4 @@ How the engine decides each `kind` and the report fields: `references/verdicts.m
 
 ## Tests outlive the plugin
 
-`proof-attack.test.ts` needs only `vitest`, `@midnight-ntwrk/compact-runtime` and the compiled contract, so it runs in `npm test`, pre-push and CI without this plugin. It fails while the hole is there. Its header says it passes once the contract is fixed; that was checked for T4 only, so if a T2 test still fails after the fix, export again (`node "${CLAUDE_PLUGIN_ROOT}/engine/proofkit.mjs" export <out-dir> --source <contract.compact> --out <file>`). Tell the user to commit it.
+`proof-attack.test.ts` needs only `vitest`, `@midnight-ntwrk/compact-runtime` and the compiled contract, so it runs in `npm test`, pre-push and CI without this plugin. It fails while the hole is there. Its header says it passes once the contract is fixed; that was checked for T4 only, so if a T2 test still fails after the fix, export again (`node "${CLAUDE_PLUGIN_ROOT}/engine/proofkit.mjs" export <out-dir> --source <contract.compact> --out <file>`). Tell the user to commit it. Write it only when the project has `vitest`; otherwise say in one line that it can be written once `vitest` is installed (the script does this check).

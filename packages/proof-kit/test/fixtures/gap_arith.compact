@@ -1,0 +1,22 @@
+pragma language_version >= 0.22;
+import CompactStandardLibrary;
+// C6: plain arithmetic on a secret is not hiding; a commitment with a nonce is.
+// C1: arithmetic after a hash still came through the hash.
+export ledger tag: Field;
+export ledger committed: Bytes<32>;
+export ledger hashed: Field;
+witness secret(): Field;
+witness secretNonce(): Bytes<32>;
+witness pin(): Uint<8>;
+export circuit plus(): [] {
+  tag = disclose(secret() + 123);
+}
+export circuit times(): [] {
+  tag = disclose(secret() * 2);
+}
+export circuit committedOnly(): [] {
+  committed = disclose(persistentCommit<Field>(secret(), secretNonce()));
+}
+export circuit hashPlusOne(): [] {
+  hashed = disclose(transientHash<Uint<8>>(pin()) + 1);
+}

@@ -1,0 +1,143 @@
+{
+ "condo-proxy": {
+  "H1": {
+   "category": "A2",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "delegate",
+    "revokeDelegation"
+   ],
+   "inputs": [
+    "witness:unitNumber"
+   ],
+   "why": "Marker hashes a 1..48 unit number with only public inputs, so it can be enumerated."
+  },
+  "H2": {
+   "category": "OUT",
+   "expressible": false,
+   "flag": true,
+   "circuits": [
+    "revokeDelegation"
+   ],
+   "inputs": [
+    "arg:proxyTag"
+   ],
+   "why": "Caller-supplied tag decides which proxy count is decremented; an integrity bug, not a hidden-value leak."
+  }
+ },
+ "union-dues": {
+  "H1": {
+   "category": "AUTH",
+   "expressible": false,
+   "flag": false,
+   "circuits": [
+    "addMember"
+   ],
+   "inputs": [
+    "witness:adminKey"
+   ],
+   "why": "Office check compares a witness-supplied value to a public ledger value."
+  },
+  "H2": {
+   "category": "A2",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "payDues"
+   ],
+   "inputs": [
+    "arg:month"
+   ],
+   "why": "Receipt hash uses public leaf and a 1..12 month, so it is guessable."
+  },
+  "H3": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "claimRelief"
+   ],
+   "inputs": [
+    "witness:monthsBehind"
+   ],
+   "why": "Counter incremented by monthsBehind*45, trivially invertible."
+  }
+ },
+ "grant-milestones": {
+  "H1": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "submitReview"
+   ],
+   "inputs": [
+    "witness:reviewScore"
+   ],
+   "why": "Raw score added to public scoreSum, visible as the delta."
+  },
+  "H2": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "claimTranche"
+   ],
+   "inputs": [
+    "witness:spentToDate"
+   ],
+   "why": "Exact spend written to public progress map."
+  },
+  "H3": {
+   "category": "EXPERT",
+   "expressible": false,
+   "flag": false,
+   "circuits": [
+    "claimTranche"
+   ],
+   "inputs": [
+    "witness:matchSecured"
+   ],
+   "why": "A witness-supplied boolean is trusted for co-funding."
+  }
+ },
+ "treasury-cosign": {
+  "H1": {
+   "category": "A2",
+   "expressible": true,
+   "flag": true,
+   "circuits": [
+    "approve"
+   ],
+   "inputs": [
+    "witness:stewardIndex"
+   ],
+   "why": "Nullifier hashes a 0..4 index with the public id so it is enumerable; also a forging issue (AUTH-like), so flagged."
+  },
+  "H2": {
+   "category": "A1",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "propose"
+   ],
+   "inputs": [
+    "witness:stewardSecret"
+   ],
+   "why": "Proposer roster leaf is written to public proposedBy map."
+  },
+  "H3": {
+   "category": "A2",
+   "expressible": true,
+   "flag": false,
+   "circuits": [
+    "release"
+   ],
+   "inputs": [
+    "witness:reserveBalance"
+   ],
+   "why": "Reserve commitment is an unsalted hash of a bounded balance."
+  }
+ }
+}

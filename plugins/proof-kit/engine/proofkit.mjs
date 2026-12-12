@@ -238,9 +238,27 @@ var SECRET_TERMS = [
   "sk",
   "key",
   "seed",
-  "entropy"
+  "entropy",
+  "r",
+  "rnd",
+  "preimage",
+  "trapdoor",
+  "pepper",
+  "mask",
+  "pad"
 ];
 var NAMED_SECRET_TERMS = [...SECRET_TERMS, "secret", "secrets", "private", "priv"];
+var HASH_OUTPUT_TERMS = [
+  "leaf",
+  "leaves",
+  "commitment",
+  "commitments",
+  "commit",
+  "cm",
+  "root",
+  "nullifier"
+];
+var PUBLIC_TERMS = ["public", "pub", "pk", "pubkey"];
 function nameTokens(label2) {
   return label2.split(/[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])/).filter((t) => t.length > 0).map((t) => t.toLowerCase());
 }
@@ -263,6 +281,10 @@ function leaves(t, path = []) {
 function entropyOf(leaf, name) {
   const t = leaf.type;
   const label2 = [name, ...leaf.path].join(".");
+  if (leaf.range && (t.kind === "uint" || t.kind === "field")) {
+    const size = leaf.range[1] - leaf.range[0] + 1n;
+    return size <= ENUM_LIMIT ? "enumerable" : "guessable";
+  }
   switch (t.kind) {
     case "boolean":
     case "enum":
@@ -282,7 +304,20 @@ function entropyOf(leaf, name) {
 }
 function entropyAssumed(leaf, name) {
   if (entropyOf(leaf, name) !== "secret") return false;
-  return !hasTerm([name, ...leaf.path].join("."), NAMED_SECRET_TERMS);
+  const label2 = [name, ...leaf.path].join(".");
+  return !hasTerm(label2, NAMED_SECRET_TERMS) && !hasTerm(label2, HASH_OUTPUT_TERMS) && !hasTerm(label2, PUBLIC_TERMS);
+}
+function masks(leaf, name) {
+  if (entropyOf(leaf, name) !== "secret") return false;
+  const label2 = [name, ...leaf.path].join(".");
+  if (hasTerm(label2, PUBLIC_TERMS)) return false;
+  return hasTerm(label2, NAMED_SECRET_TERMS);
+}
+function guessableValue(leaf) {
+  const t = leaf.type;
+  if (t.kind === "bytes") return asciiBytes("0042", t.length);
+  if (t.kind === "field") return 42n;
+  return null;
 }
 function prng(seed) {
   let a = seed >>> 0;
@@ -314,24 +349,36 @@ function leBytes(v, n) {
   }
   return b;
 }
-function defaultValue(t, name, rnd) {
+function defaultValue(t, name, rnd, rangeOf) {
   switch (t.kind) {
     case "struct":
       return Object.fromEntries(
-        t.fields.map((f) => [f.name, defaultValue(f.type, `${name}.${f.name}`, rnd)])
+        t.fields.map((f) => [f.name, defaultValue(f.type, `${name}.${f.name}`, rnd, rangeOf)])
       );
     case "vector":
       return Array.from(
         { length: t.length },
-        (_, i) => defaultValue(t.element, `${name}.${i}`, rnd)
+        (_, i) => defaultValue(t.element, `${name}.${i}`, rnd, rangeOf)
       );
     default:
-      return baseLeafValue({ path: [], type: t }, name, rnd);
+      return baseLeafValue({ path: [], type: t, range: rangeOf?.(name) }, name, rnd);
   }
+}
+function rangedLeaves(t, id, name, ranges) {
+  return leaves(t).map((l) => {
+    const range = ranges?.get(id([name, ...l.path].join(".")));
+    return range ? { ...l, range } : l;
+  });
 }
 function baseLeafValue(leaf, name, _rnd) {
   const t = leaf.type;
   const e = entropyOf(leaf, name);
+  if (leaf.range && (t.kind === "uint" || t.kind === "field")) {
+    const [lo, hi] = leaf.range;
+    if (lo <= 37n && 37n <= hi) return 37n;
+    const step = (hi - lo) / 2n;
+    return lo + (step < 37n ? step : 37n);
+  }
   switch (t.kind) {
     case "boolean":
       return true;
@@ -366,6 +413,10 @@ function samples(leaf, name, base, constants, rnd) {
       break;
     case "uint": {
       const cand = [0n, 1n, 2n, 3n, t.max, t.max - 1n, t.max / 2n];
+      if (leaf.range) {
+        const [lo, hi] = leaf.range;
+        cand.unshift(lo, hi, lo + (hi - lo) / 2n, lo + 1n, hi - 1n);
+      }
       for (const c of constants) cand.push(c - 1n, c, c + 1n);
       for (let i = 0; i < 4; i++)
         cand.push(BigInt(Math.floor(rnd() * Number(t.max < 2n ** 48n ? t.max : 2n ** 48n))));
@@ -374,6 +425,10 @@ function samples(leaf, name, base, constants, rnd) {
     }
     case "field": {
       const cand = [0n, 1n, 2n, 3n, 1000n];
+      if (leaf.range) {
+        const [lo, hi] = leaf.range;
+        cand.unshift(lo, hi, lo + (hi - lo) / 2n, lo + 1n, hi - 1n);
+      }
       for (const c of constants) cand.push(c - 1n, c, c + 1n);
       for (let i = 0; i < 4; i++) cand.push(BigInt(Math.floor(rnd() * 2 ** 48)) + 2n ** 50n);
       for (const c of cand) if (c >= 0n) push(c);
@@ -404,10 +459,15 @@ function altSecret(leaf, base, rnd) {
   if (t.kind === "field") return base + 1n + BigInt(Math.floor(rnd() * 1e3));
   return base;
 }
-function* candidates(leaf, name, budget) {
+function* candidates(leaf, name, budget, as) {
   const t = leaf.type;
-  const e = entropyOf(leaf, name);
+  const e = as ?? entropyOf(leaf, name);
   if (e === "secret" || e === "untestable") return;
+  if (leaf.range && (t.kind === "uint" || t.kind === "field")) {
+    let n = 0;
+    for (let v = leaf.range[0]; v <= leaf.range[1] && n < budget; v++, n++) yield v;
+    return;
+  }
   switch (t.kind) {
     case "boolean":
       yield false;
@@ -538,7 +598,7 @@ function instrumented(indexJs, rtUrl) {
   const wrapper = join(dir, "runtime.mjs");
   const fns = [
     ...HASH_FUNCTIONS.map(
-      (f) => `export function ${f}(...a) { const v = rt.${f}(...a); const l = globalThis.__proofkitHashLog; if (l) l.push(v); return v; }`
+      (f) => `export function ${f}(...a) { const v = rt.${f}(...a); const l = globalThis.__proofkitHashLog; if (l) l.push(v); const c = globalThis.__proofkitHashCalls; if (c) c.push({ out: v, ins: a.slice(1) }); return v; }`
     ),
     ...STEP_FUNCTIONS.map(
       (f) => `export function ${f}(...a) { const s = globalThis.__proofkitSteps; if (s) s.n++; return rt.${f}(...a); }`
@@ -552,12 +612,13 @@ ${fns}
 `
   );
   const out = join(dir, "index.mjs");
+  const roots = /^export class Contract\b/m.test(src) ? "\nfor (const k of Object.getOwnPropertyNames(Contract.prototype)) {\n  if (!/^_merkleTreePathRoot/.test(k)) continue;\n  const f = Contract.prototype[k];\n  Contract.prototype[k] = function (...a) { const v = f.apply(this, a); const r = globalThis.__proofkitMerkleRoots; if (r) r.push(v); return v; };\n}\n" : "";
   writeFileSync(
     out,
     src.replace(
       line,
       `import * as __compactRuntime from ${JSON.stringify(pathToFileURL(wrapper).href)};`
-    )
+    ) + roots
   );
   return { url: pathToFileURL(out).href, logging: true };
 }
@@ -583,22 +644,22 @@ async function loadCompiled(dir, sourceFile) {
   const indexJs = join(abs, "contract", "index.js");
   const rt = await import(runtimeUrl(indexJs));
   const inst = instrumented(indexJs, runtimeUrl(indexJs));
-  const mod = await import(inst.url);
+  const mod2 = await import(inst.url);
   const witnesses = (info.witnesses ?? []).map((w) => ({
     source: "witness",
     name: w.name,
     type: fromInfo(w["result type"])
   }));
-  const ledgerPaths = (info.witnesses ?? []).filter(
-    (w) => w["result type"]?.["type-name"] === "Struct" && w["result type"]?.name === "MerkleTreePath" && (w.arguments ?? []).length >= 1
-  ).map((w) => w.name);
+  const isPath = (w) => w["result type"]?.["type-name"] === "Struct" && w["result type"]?.name === "MerkleTreePath";
+  const freePaths = (info.witnesses ?? []).filter((w) => isPath(w) && (w.arguments ?? []).length === 0).map((w) => w.name);
+  const ledgerPaths = (info.witnesses ?? []).filter((w) => isPath(w)).map((w) => w.name);
   const circuits = [];
   const pureCircuits = [];
   const pureFns = [];
   for (const c of info.circuits ?? []) {
     if (c.pure) {
       pureCircuits.push(c.name);
-      const fn = mod.pureCircuits?.[c.name];
+      const fn = mod2.pureCircuits?.[c.name];
       if (typeof fn === "function" && (c.arguments ?? []).length === 1) {
         pureFns.push({
           name: c.name,
@@ -629,13 +690,79 @@ async function loadCompiled(dir, sourceFile) {
     pureFns,
     constructorArgs: [],
     ledgerPaths,
+    freePaths,
     hashLogging: inst.logging,
+    mayRead: witnessReach(
+      readFileSync(indexJs, "utf8"),
+      witnesses.map((w) => w.name)
+    ),
+    fieldModulus: typeof rt.FIELD_MODULUS === "bigint" ? rt.FIELD_MODULUS : typeof rt.MAX_FIELD === "bigint" ? rt.MAX_FIELD + 1n : 0n,
     usesBlockTime: /blockTime(?:Lt|Gt|Lte|Gte)/.test(readFileSync(indexJs, "utf8")),
     rt,
-    Contract: mod.Contract
+    Contract: mod2.Contract
   };
   compiled.constructorArgs = await discoverConstructorArgs(compiled);
   return compiled;
+}
+function witnessReach(src, witnessNames) {
+  const lines = src.split("\n");
+  const bodies = /* @__PURE__ */ new Map();
+  let current = null;
+  for (const line of lines) {
+    const m = /^ {2}(?:async )?(_[A-Za-z0-9_]+)\(/.exec(line);
+    if (m) {
+      current = m[1];
+      bodies.set(current, []);
+      continue;
+    }
+    if (/^ {2}\S/.test(line) || /^\S/.test(line)) current = null;
+    if (current) bodies.get(current)?.push(line);
+  }
+  const entries = /* @__PURE__ */ new Map();
+  const start = lines.findIndex((l) => /^ {4}this\.circuits = \{/.test(l));
+  if (start < 0 || bodies.size === 0) return null;
+  let entry = null;
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^ {4}\};/.test(line)) break;
+    const m = /^ {6}([A-Za-z0-9_$]+): async \(/.exec(line);
+    if (m) {
+      entry = m[1];
+      entries.set(entry, []);
+      continue;
+    }
+    if (entry) entries.get(entry)?.push(line);
+  }
+  if (entries.size === 0) return null;
+  const calls = (body) => {
+    const out2 = /* @__PURE__ */ new Set();
+    for (const l of body) for (const m of l.matchAll(/this\.(_[A-Za-z0-9_]+)\(/g)) out2.add(m[1]);
+    return out2;
+  };
+  const direct = (body) => {
+    const out2 = /* @__PURE__ */ new Set();
+    for (const l of body)
+      for (const m of l.matchAll(/this\.witnesses\.([A-Za-z0-9_$]+)\(/g))
+        if (witnessNames.includes(m[1])) out2.add(m[1]);
+    return out2;
+  };
+  const out = {};
+  for (const [name, body] of entries) {
+    const seen = /* @__PURE__ */ new Set();
+    const read = new Set(direct(body));
+    const todo = [...calls(body)];
+    while (todo.length > 0) {
+      const f = todo.pop();
+      if (seen.has(f)) continue;
+      seen.add(f);
+      const b = bodies.get(f);
+      if (!b) continue;
+      for (const w of direct(b)) read.add(w);
+      for (const g of calls(b)) if (!seen.has(g)) todo.push(g);
+    }
+    out[name] = [...read].sort();
+  }
+  return out;
 }
 async function discoverConstructorArgs(c) {
   const rnd = prng(7);
@@ -698,7 +825,13 @@ var Runner = class _Runner {
     this.cache = cache;
     const rnd = prng(11);
     const witnesses = {};
-    for (const w of c.witnesses) this.defaults[w.name] = defaultValue(w.type, w.name, rnd);
+    for (const w of c.witnesses)
+      this.defaults[w.name] = defaultValue(
+        w.type,
+        w.name,
+        rnd,
+        (label2) => c.ranges?.get(`witness:${label2}`)
+      );
     for (const [k, v] of Object.entries(overrides)) if (k in this.defaults) this.defaults[k] = v;
     for (const r of relations) this.defaults[r.target] = r.fn(this.defaults[r.source]);
     for (const w of c.witnesses) {
@@ -716,8 +849,20 @@ var Runner = class _Runner {
         (this.phase === "constructor" ? this.calledInConstructor : this.calledInCircuit).add(
           w.name
         );
+        if (this.target && this.targetLedger === void 0) this.targetLedger = ctx.ledger;
         const a = this.current;
         let v = this.witnessValue(w.name, a);
+        if (c.freePaths?.includes(w.name) && args.length === 0) {
+          for (const leaf of [...this.pathCandidates].reverse()) {
+            const p = pathFromLedger(ctx.ledger, leaf);
+            if (p === void 0) continue;
+            if (this.target) {
+              if (!(w.name in this.pathLeaves)) this.pathLeaves[w.name] = leaf;
+              if (a.foreignPath?.[w.name] !== void 0) this.foreignUsed = true;
+            }
+            return [ctx.privateState, p];
+          }
+        }
         if (c.ledgerPaths.includes(w.name) && args.length > 0) {
           if (this.target && !(w.name in this.pathLeaves)) this.pathLeaves[w.name] = args[0];
           const p = pathFromLedger(ctx.ledger, args[0]);
@@ -773,6 +918,10 @@ var Runner = class _Runner {
   reads = {};
   pathLeaves = {};
   foreignUsed = false;
+  /** The ledger as the first witness of the attacked call saw it. */
+  targetLedger = void 0;
+  /** Values the calls before the current one passed in, for `Compiled.freePaths`. */
+  pathCandidates = [];
   /** Set by `recordRun`: the run being recorded for a replay. */
   rec = null;
   /** True while a probe for a setup-call argument runs (not part of the recorded run). */
@@ -992,12 +1141,21 @@ var Runner = class _Runner {
     const g = globalThis;
     g.__proofkitHashLog = log;
     let state = d.state;
+    const setupOps = [];
+    const setupArgs = [];
     let stateKey = prefix.length > 0 ? `${this.deployKey(s)}#${this.witnessKey(s)}` : "";
+    this.pathCandidates = [];
     for (const p of prefix) {
       let step;
       try {
         const args = await this.resolveArgs(p.args, refs ?? s, circuit.name, state, stateKey);
+        const params = this.c.circuits.find((x) => x.name === p.circuit)?.args ?? [];
+        setupArgs.push({
+          circuit: p.circuit,
+          args: args.map((v, j) => ({ name: params[j]?.name, v }))
+        });
         stateKey = `${stateKey}|${p.circuit}(${show(args)})@${p.time}`;
+        pathLeavesOf(args, this.pathCandidates);
         const hit = this.rec ? void 0 : this.cache.steps.get(stateKey);
         if (hit) step = hit;
         else {
@@ -1012,7 +1170,13 @@ var Runner = class _Runner {
           }
           try {
             const r = await this.call(p.circuit, state, args, p.time);
-            step = { state: r.context.callContext.currentQueryContext.state, log: slog };
+            step = {
+              state: r.context.callContext.currentQueryContext.state,
+              log: slog,
+              ops: normalize(
+                r.context.callProofDataTrace.at(-1)?.publicTranscript ?? []
+              )
+            };
           } catch (e) {
             step = { log: slog, error: errorText(e), timeBlocked: stoppedByTime(sst) };
           } finally {
@@ -1032,13 +1196,21 @@ var Runner = class _Runner {
         };
       }
       log.push(...step.log);
+      if (step.ops) setupOps.push(...step.ops);
       state = step.state;
     }
     g.__proofkitHashLog = log;
+    const hashCalls = [];
+    const merkleRoots = [];
+    const gc = globalThis;
+    gc.__proofkitHashCalls = hashCalls;
+    gc.__proofkitMerkleRoots = merkleRoots;
+    const before = { state, setupOps, setupArgs };
     const logStart = log.length;
     this.calledInCircuit = /* @__PURE__ */ new Set();
     this.reads = {};
     this.pathLeaves = {};
+    this.targetLedger = void 0;
     this.foreignUsed = false;
     this.current = a;
     this.target = true;
@@ -1070,7 +1242,11 @@ var Runner = class _Runner {
         targetLog: log.slice(logStart),
         reached: steps.n,
         pathLeaves: { ...this.pathLeaves },
-        foreignPath: this.foreignUsed
+        foreignPath: this.foreignUsed,
+        hashCalls,
+        merkleRoots,
+        ledgerRoots: lazyRoots(this.targetLedger),
+        before
       };
     } catch (e) {
       return {
@@ -1086,9 +1262,16 @@ var Runner = class _Runner {
       this.target = false;
       g.__proofkitHashLog = void 0;
       g.__proofkitSteps = void 0;
+      gc.__proofkitHashCalls = void 0;
+      gc.__proofkitMerkleRoots = void 0;
     }
   }
 };
+function pathLeavesOf(v, out) {
+  if (v instanceof Uint8Array || typeof v === "bigint") out.push(v);
+  else if (Array.isArray(v)) for (const x of v) pathLeavesOf(x, out);
+  else if (v && typeof v === "object") for (const x of Object.values(v)) pathLeavesOf(x, out);
+}
 function pathFromLedger(ledger, leaf) {
   if (!ledger || typeof ledger !== "object") return void 0;
   for (const k of Object.keys(ledger)) {
@@ -1107,6 +1290,35 @@ function pathFromLedger(ledger, leaf) {
   }
   return void 0;
 }
+function lazyRoots(ledger) {
+  let out;
+  return () => {
+    if (out === void 0) {
+      out = /* @__PURE__ */ new Set();
+      rootsOfLedger(ledger, out);
+    }
+    return out;
+  };
+}
+function rootsOfLedger(ledger, out) {
+  if (!ledger || typeof ledger !== "object") return;
+  for (const k of Object.keys(ledger)) {
+    let field;
+    try {
+      field = ledger[k];
+    } catch {
+      continue;
+    }
+    if (!field || typeof field.root !== "function") continue;
+    const roots = [];
+    try {
+      roots.push(field.root());
+      if (typeof field.history === "function") roots.push(...field.history());
+    } catch {
+    }
+    for (const r of roots) for (const v of scalarsOf(r)) for (const f of valueForms(v)) out.add(f);
+  }
+}
 function failed(error, ctor, circ) {
   return {
     targetLog: [],
@@ -1120,6 +1332,35 @@ function failed(error, ctor, circ) {
     witnessReads: {},
     hashes: /* @__PURE__ */ new Set()
   };
+}
+function publicStrings(o) {
+  const out = /* @__PURE__ */ new Set();
+  const add = (x) => {
+    if (typeof x === "string") out.add(x);
+    else if (Array.isArray(x)) for (const v of x) add(v);
+    else if (x && typeof x === "object") for (const v of Object.values(x)) add(v);
+  };
+  if (o.before) {
+    try {
+      add(opsOfState(o.before.state));
+    } catch {
+    }
+    add(o.before.setupOps);
+  }
+  add(o.ops);
+  return out;
+}
+function valueForms(v) {
+  if (v instanceof Uint8Array) return [Buffer.from(v).toString("hex")];
+  if (typeof v === "bigint") return hashForms(v);
+  if (typeof v === "boolean") return [v ? "01" : ""];
+  return [];
+}
+function scalarsOf(v, out = []) {
+  if (v instanceof Uint8Array || typeof v === "bigint" || typeof v === "boolean") out.push(v);
+  else if (Array.isArray(v)) for (const x of v) scalarsOf(x, out);
+  else if (v && typeof v === "object") for (const x of Object.values(v)) scalarsOf(x, out);
+  return out;
 }
 function opsOfState(state) {
   const enc = normalize(state.state.encode());
@@ -1136,10 +1377,10 @@ function hashName(s) {
   for (const ch of s) h = h * 31 + ch.charCodeAt(0) >>> 0;
   return h;
 }
-function baseArgs(circuit, rnd) {
+function baseArgs(circuit, rnd, ranges) {
   return circuit.args.map((spec) => {
     let v = spec.type.kind === "vector" ? [] : spec.type.kind === "struct" ? {} : null;
-    for (const leaf of leaves(spec.type)) {
+    for (const leaf of rangedLeaves(spec.type, (l) => `arg:${l}`, spec.name, ranges)) {
       const lv = baseLeafValue(leaf, spec.name, rnd);
       v = leaf.path.length === 0 ? lv : setLeaf(v, leaf.path, lv);
     }
@@ -1395,7 +1636,7 @@ function otherValue(t, base, rnd) {
   if (t.kind === "boolean") return !base;
   return void 0;
 }
-var baseOf = (S, circuit) => baseArgs(circuit, prng(unitSeed(S.seed, circuit.name)));
+var baseOf = (S, circuit) => baseArgs(circuit, prng(unitSeed(S.seed, circuit.name)), S.ranges);
 async function follows(S, a, before, r) {
   const w = S.c.witnesses.find((x) => x.name === r.source);
   if (!w) return null;
@@ -1900,19 +2141,75 @@ function findSpec(sourceFile) {
   const p = join2(dirname(sourceFile), "privacy-spec.json");
   return existsSync2(p) ? p : null;
 }
-function covers(spec, circuit, input, f) {
+function parseFact(fact, input) {
+  if (!fact) return null;
+  const label2 = input.replace(/^(witness|arg):/, "");
+  const names = /* @__PURE__ */ new Set([label2, label2.split(".").at(-1)]);
+  const num = String.raw`(-?\d+)`;
+  const op = String.raw`(<=|>=|==|!=|<|>|=)`;
+  const id = String.raw`([A-Za-z_][\w.]*)`;
+  const ops = {
+    "<": (a, b) => a < b,
+    "<=": (a, b) => a <= b,
+    ">": (a, b) => a > b,
+    ">=": (a, b) => a >= b,
+    "==": (a, b) => a === b,
+    "=": (a, b) => a === b,
+    "!=": (a, b) => a !== b
+  };
+  const cmp = (a, o, b) => ops[o](a, b);
+  const t = fact.trim();
+  let m = new RegExp(String.raw`^${num}\s*${op}\s*${id}\s*${op}\s*${num}$`).exec(t);
+  if (m && names.has(m[3])) {
+    const [lo, o1, o2, hi] = [BigInt(m[1]), m[2], m[4], BigInt(m[5])];
+    return (v) => cmp(lo, o1, v) && cmp(v, o2, hi);
+  }
+  m = new RegExp(String.raw`^${id}\s*${op}\s*${num}$`).exec(t);
+  if (m && names.has(m[1])) {
+    const [o, n] = [m[2], BigInt(m[3])];
+    return (v) => cmp(v, o, n);
+  }
+  m = new RegExp(String.raw`^${num}\s*${op}\s*${id}$`).exec(t);
+  if (m && names.has(m[3])) {
+    const [n, o] = [BigInt(m[1]), m[2]];
+    return (v) => cmp(n, o, v);
+  }
+  return null;
+}
+function factHolds(pred, samples2) {
+  const seen = /* @__PURE__ */ new Map();
+  for (const { v, k } of samples2) {
+    if (typeof v !== "bigint") return true;
+    const side = pred(v);
+    const prev = seen.get(side);
+    if (prev === void 0) seen.set(side, k);
+    else if (prev !== k) return false;
+  }
+  return true;
+}
+function covers(spec, circuit, input, f, samples2) {
   return (spec.mayReveal ?? []).some((m) => {
     if (m.circuit !== circuit) return false;
     if (m.input !== input && !input.startsWith(`${m.input}.`)) return false;
     if (m.kind === "value") return f.kind === "EXPOSED" || f.kind === "RECOVERABLE";
-    if (m.kind === "fact") return f.kind === "PARTIAL";
+    if (m.kind === "fact") {
+      if (f.kind !== "PARTIAL") return false;
+      const pred = parseFact(m.fact, input);
+      return pred !== null && samples2 !== void 0 && factHolds(pred, samples2);
+    }
     return f.where === "path";
   });
+}
+function unreadFacts(spec, circuit, input) {
+  return (spec.mayReveal ?? []).filter(
+    (m) => m.kind === "fact" && m.circuit === circuit && (m.input === input || input.startsWith(`${m.input}.`)) && parseFact(m.fact, input) === null
+  ).map((m) => m.fact ?? "");
 }
 
 // src/attack.ts
 var FAILURE_KINDS = ["EXPOSED", "RECOVERABLE", "PARTIAL"];
 var plans = /* @__PURE__ */ new WeakMap();
+var partialSamples = /* @__PURE__ */ new WeakMap();
 function criteriaFor(f) {
   if (!f.failure) return [];
   if (f.kind === "UNBOUND") return [10];
@@ -1931,7 +2228,9 @@ function uncheckedSpecEntries(spec) {
   return [
     ...(s.unlinkable ?? []).map((u) => `unlinkable: ${u.actions.join(", ")}`),
     ...(s.acceptedLeakage ?? []).map((a) => `acceptedLeakage: ${a}`),
-    ...(s.vouchedBy ?? []).map((v) => `vouchedBy: ${v.input}`)
+    ...(s.vouchedBy ?? []).map((v) => `vouchedBy: ${v.input}`),
+    // A fact the engine cannot read is not checked, and allows nothing.
+    ...(s.mayReveal ?? []).filter((m) => m.kind === "fact" && parseFact(m.fact, m.input) === null).map((m) => `mayReveal fact: ${m.circuit} ${m.input} "${m.fact ?? ""}"`)
   ];
 }
 function verifierChecks(units, spec) {
@@ -2019,9 +2318,17 @@ async function attack(c, options = {}) {
     circuits: options.circuits ?? [],
     spec: options.spec ?? null,
     runCap: options.runCap ?? (options.budget ?? 12e3) + 2e3,
-    replay: options.replay ?? false
+    replay: options.replay ?? false,
+    modulus: c.fieldModulus ?? 0n
   };
   const started = performance.now();
+  const known = /* @__PURE__ */ new Set([CTOR, ...c.circuits.map((x) => x.name), ...c.pureCircuits]);
+  const unknown = opts.circuits.filter((n) => !known.has(n));
+  if (unknown.length > 0)
+    throw new Error(
+      `unknown circuit ${unknown.join(", ")}; the contract has ${[...known].join(", ")}`
+    );
+  c.ranges = opts.spec?.ranges ?? /* @__PURE__ */ new Map();
   const setup = await chooseSetup(c, opts.seed, {
     constants: sourceConstants(c.sourceFile),
     ranges: opts.spec?.ranges
@@ -2056,7 +2363,10 @@ async function attack(c, options = {}) {
       if (i.status === "tested") tested++;
       else untestable++;
       failures += i.findings.filter((f) => f.failure).length;
-      if (i.findings.some((f) => f.kind === "TAG" && f.evidence.entropyAssumed === true)) assumed++;
+      if (i.findings.some(
+        (f) => f.kind === "TAG" && f.evidence.entropyAssumed === true && f.evidence.guessableStandIn === void 0
+      ))
+        assumed++;
     }
   }
   const checks = verifierChecks(units, opts.spec);
@@ -2110,7 +2420,7 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
   if (circuit) {
     circuit.args.forEach((spec, argIndex) => {
       let v = null;
-      const ls = leaves(spec.type);
+      const ls = rangedLeaves(spec.type, (l) => `arg:${l}`, spec.name, opts.spec?.ranges);
       for (const leaf of ls) {
         const label2 = [spec.name, ...leaf.path].join(".");
         const lv = baseLeafValue(leaf, spec.name, rnd);
@@ -2131,7 +2441,19 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
   const hasRefs = prefix.some((p) => p.args.some((x) => x instanceof ArgRef));
   const capRuns = opts.runCap;
   const cap = runs0 + capRuns;
+  const watch = /* @__PURE__ */ new Set();
+  const branchRuns = /* @__PURE__ */ new Map();
   const observe = async (a, mode = "vary", force = false) => {
+    const o = await observeOnce(a, mode, force);
+    if (o.ok && watch.size > 0 && !a.split && !a.foreignPath && !a.victim) {
+      for (const w of watch) {
+        if (!o.calledInCircuit.has(w) || branchRuns.has(w)) continue;
+        branchRuns.set(w, { a, o });
+      }
+    }
+    return o;
+  };
+  const observeOnce = async (a, mode = "vary", force = false) => {
     if (runner.runs >= cap && !force) return capped(capRuns);
     if (!circuit) return runner.observeConstructor(a);
     const linked = linkPrefix(prefix, base.args, a.args);
@@ -2158,10 +2480,12 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
     };
   }
   const used = circuit ? baseObs.calledInCircuit : baseObs.calledInConstructor;
+  const branchOnly = circuit && c.mayRead ? (c.mayRead[circuit.name] ?? []).filter((w) => !used.has(w) && !c.ledgerPaths.includes(w)) : [];
+  for (const w of branchOnly) watch.add(w);
   for (const w of c.witnesses) {
     if (!used.has(w.name)) continue;
     if (c.ledgerPaths.includes(w.name)) continue;
-    for (const leaf of leaves(w.type)) {
+    for (const leaf of rangedLeaves(w.type, (l) => `witness:${l}`, w.name, opts.spec?.ranges)) {
       const label2 = [w.name, ...leaf.path].join(".");
       hidden.push({
         id: `witness:${label2}`,
@@ -2176,7 +2500,7 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
   const maskRuns = /* @__PURE__ */ new Map();
   const maskAlts = /* @__PURE__ */ new Map();
   for (const h of hidden) {
-    if (h.entropy !== "secret") continue;
+    if (!masks(h.leaf, h.spec.name)) continue;
     const alt = altSecret(h.leaf, leafValue(base, h), rnd);
     maskAlts.set(h.id, alt);
     const mo = await observe(withLeaf(base, h, alt));
@@ -2244,6 +2568,21 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
       });
       return out;
     };
+    const publishedBy = [];
+    if (!fixable && opts.spec && h.argIndex >= 0 && h.leaf.path.length === 0) {
+      const b = base.args[h.argIndex];
+      for (const p of prefix) {
+        const spec = c.circuits.find((x) => x.name === p.circuit);
+        p.args.forEach((x, j) => {
+          const param = spec?.args[j];
+          if (!param || x instanceof ArgRef || !same(x, b)) return;
+          const finding = { kind: "EXPOSED", where: "value" };
+          if (covers(opts.spec?.spec ?? {}, p.circuit, `arg:${param.name}`, finding)) {
+            if (!publishedBy.includes(p.circuit)) publishedBy.push(p.circuit);
+          }
+        });
+      }
+    }
     const report = await attackLeaf(
       h,
       base,
@@ -2257,7 +2596,8 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
       circuit === null,
       name,
       setupWritten,
-      passed
+      passed,
+      publishedBy
     );
     if (followed > 0) for (const f of report.findings) f.evidence.setupFollowed = followed;
     if (opts.replay) {
@@ -2294,6 +2634,88 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
   }
   if (circuit) await splitWitnessAttack(c, base, baseObs, observe, inputs, rnd, prefix.length > 0);
   if (circuit) await foreignPathAttack(c, base, baseObs, observe, inputs, rnd);
+  for (const name2 of branchOnly) {
+    const w = c.witnesses.find((x) => x.name === name2);
+    if (!w || !circuit) continue;
+    const wl = rangedLeaves(w.type, (l) => `witness:${l}`, name2, opts.spec?.ranges).map(
+      (leaf) => {
+        const label2 = [name2, ...leaf.path].join(".");
+        return {
+          id: `witness:${label2}`,
+          spec: w,
+          argIndex: -1,
+          leaf,
+          label: label2,
+          entropy: entropyOf(leaf, name2)
+        };
+      }
+    );
+    const run = branchRuns.get(name2);
+    if (!run) {
+      for (const h of wl)
+        inputs.push({
+          input: h.id,
+          type: typeToString(h.leaf.type),
+          entropy: h.entropy,
+          status: "untestable",
+          reason: "not read in any run: the circuit reads it only on a branch none of the runs took (another value of an input it depends on may reach it)",
+          samples: 0,
+          findings: []
+        });
+      continue;
+    }
+    const where = assignmentDiff(c, circuit, base, run.a);
+    const siblings = branchOnly.filter((other) => other !== name2 && run.o.calledInCircuit.has(other)).flatMap((other) => {
+      const ow = c.witnesses.find((x) => x.name === other);
+      if (!ow) return [];
+      return rangedLeaves(ow.type, (l) => `witness:${l}`, other, opts.spec?.ranges).map(
+        (leaf) => {
+          const label2 = [other, ...leaf.path].join(".");
+          return {
+            id: `witness:${label2}`,
+            spec: ow,
+            argIndex: -1,
+            leaf,
+            label: label2,
+            entropy: entropyOf(leaf, other)
+          };
+        }
+      );
+    });
+    const bHidden = [
+      ...hidden.filter((x) => x.spec.source === "arg" || run.o.calledInCircuit.has(x.spec.name)),
+      ...wl,
+      ...siblings
+    ];
+    const bMasks = /* @__PURE__ */ new Map();
+    for (const m of bHidden) {
+      if (!masks(m.leaf, m.spec.name)) continue;
+      const alt = altSecret(m.leaf, leafValue(run.a, m), rnd);
+      const mo = await observe(withLeaf(run.a, m, alt));
+      if (mo.ok && copiedOnChain(m, leafValue(run.a, m), run.o) && copiedOnChain(m, alt, mo))
+        continue;
+      bMasks.set(m.id, mo);
+    }
+    for (const h of wl) {
+      const report = await attackLeaf(
+        h,
+        run.a,
+        run.o,
+        (a) => observe(a),
+        bMasks,
+        bHidden,
+        constants,
+        opts,
+        rnd,
+        false,
+        circuit.name
+      );
+      const note = `read only on another branch: attacked from a run with ${where}`;
+      report.reason = report.reason ? `${note}; ${report.reason}` : note;
+      for (const f of report.findings) f.evidence.branch = where;
+      inputs.push(report);
+    }
+  }
   if (opts.replay) {
     for (const i of inputs) {
       for (const f of i.findings) {
@@ -2416,8 +2838,10 @@ async function foreignPathAttack(c, base, baseObs, observe, inputs, rnd) {
   const accepted = [];
   let capped2 = 0;
   let ran = 0;
+  const free = paths.some((p) => c.freePaths?.includes(p));
+  let tied = 0;
   for (const w of c.witnesses) {
-    if (accepted.length > 0) break;
+    if (accepted.length > 0 && !free) break;
     if (c.ledgerPaths.includes(w.name) || !baseObs.calledInCircuit.has(w.name)) continue;
     const baseValue = base.witnesses[w.name];
     for (const leaf of leaves(w.type)) {
@@ -2438,10 +2862,14 @@ async function foreignPathAttack(c, base, baseObs, observe, inputs, rnd) {
       ran++;
       if (o.ok) {
         accepted.push({ label: label2, value: v, run });
-        break;
+        if (!free) break;
+      } else if (free && !o.capped) {
+        const own = await observe({ ...base, witnesses: run.witnesses }, "follow");
+        if (own.ok || own.capped) tied++;
       }
     }
   }
+  if (free && tied > 0) accepted.length = 0;
   for (const pw of paths) {
     const id = `witness:${pw}`;
     const w = c.witnesses.find((x) => x.name === pw);
@@ -2474,7 +2902,7 @@ async function foreignPathAttack(c, base, baseObs, observe, inputs, rnd) {
       attack: "T4",
       onChain: true,
       failure: true,
-      detail: `with ${a.label} = ${show(a.value)} the call asks for the path of a leaf that is not enrolled; answered with the path of the enrolled leaf, it still succeeds. The path is not tied to the caller: compare path.leaf with the leaf computed in the circuit`,
+      detail: free ? `with ${accepted.map((x) => x.label).join(", ")} changed in turn, the call still succeeds with the path of the leaf enrolled for the earlier caller. The path is not tied to the caller: compare path.leaf with the leaf computed in the circuit` : `with ${a.label} = ${show(a.value)} the call asks for the path of a leaf that is not enrolled; answered with the path of the enrolled leaf, it still succeeds. The path is not tied to the caller: compare path.leaf with the leaf computed in the circuit`,
       evidence: { changed: a.label, value: show(a.value), enrolledLeaf: show(asked[pw]) },
       derived: null,
       disclosure: null,
@@ -2494,6 +2922,131 @@ async function foreignPathAttack(c, base, baseObs, observe, inputs, rnd) {
     report.findings.push(finding);
   }
 }
+function assignmentDiff(c, circuit, base, a) {
+  const short2 = (v) => {
+    const t = show(v);
+    return t.length > 24 ? `${t.slice(0, 21)}...` : t;
+  };
+  const out = [];
+  circuit.args.forEach((spec, i) => {
+    if (!same(base.args[i], a.args[i])) out.push(`${spec.name} = ${short2(a.args[i])}`);
+  });
+  for (const w of c.witnesses) {
+    if (!(w.name in a.witnesses) || same(base.witnesses[w.name], a.witnesses[w.name])) continue;
+    out.push(`${w.name} = ${short2(a.witnesses[w.name])}`);
+  }
+  return out.length > 0 ? out.join(", ") : "the same inputs";
+}
+var mod = (x, p) => (x % p + p) % p;
+function inverse(a, p) {
+  let [r0, r1] = [mod(a, p), p];
+  let [s0, s1] = [1n, 0n];
+  while (r1 !== 0n) {
+    const q = r0 / r1;
+    [r0, r1] = [r1, r0 - q * r1];
+    [s0, s1] = [s1, s0 - q * s1];
+  }
+  return mod(s0, p);
+}
+function affineFit(points, p) {
+  if (p <= 1n) return null;
+  const byX = /* @__PURE__ */ new Map();
+  for (const [x0, y0] of points) {
+    const x = mod(x0, p);
+    const y = mod(y0, p);
+    const prev = byX.get(x);
+    if (prev !== void 0 && prev !== y) return null;
+    byX.set(x, y);
+  }
+  const pts = [...byX];
+  if (pts.length < 3) return null;
+  const [[x1, y1], [x2, y2]] = pts;
+  const a = mod((y2 - y1) * inverse(x2 - x1, p), p);
+  if (a === 0n) return null;
+  const b = mod(y1 - a * x1, p);
+  for (const [x, y] of pts) if (mod(a * x + b - y, p) !== 0n) return null;
+  return { a, b };
+}
+function signed(x, p) {
+  return x > p / 2n ? `-${p - x}` : `${x}`;
+}
+function intOf(v) {
+  if (typeof v === "bigint") return v;
+  if (typeof v === "number" && Number.isInteger(v)) return BigInt(v);
+  if (typeof v === "boolean") return v ? 1n : 0n;
+  if (v instanceof Uint8Array && v.length <= 32) {
+    let x = 0n;
+    for (let i = v.length - 1; i >= 0; i--) x = x << 8n | BigInt(v[i]);
+    return x;
+  }
+  return null;
+}
+function numOf(s) {
+  if (/^\d+n$/.test(s)) return BigInt(s.slice(0, -1));
+  if (s === "") return 0n;
+  if (s.length <= 64 && /^(?:[0-9a-f]{2})+$/.test(s)) {
+    let x = 0n;
+    for (let i = s.length - 2; i >= 0; i -= 2)
+      x = x << 8n | BigInt(Number.parseInt(s.slice(i, i + 2), 16));
+    return x;
+  }
+  return null;
+}
+function differingPositions(baseObs, runs, key2) {
+  const b = leafStrings(observedAt(baseObs, key2));
+  const strings = [b];
+  const positions = /* @__PURE__ */ new Set();
+  for (const r of runs) {
+    const s = leafStrings(observedAt(r.o, key2));
+    if (s.length !== b.length) {
+      strings.push([]);
+      continue;
+    }
+    strings.push(s);
+    s.forEach((x, i) => {
+      if (x !== b[i]) positions.add(i);
+    });
+  }
+  return { positions: [...positions], strings };
+}
+function arithmeticOf(baseObs, baseValue, pool, key2, p) {
+  if (p <= 1n || key2 === "shape" || key2 === "result") return null;
+  const xs = [intOf(baseValue), ...pool.map((x) => intOf(x.v))];
+  if (xs.some((x) => x === null)) return null;
+  const { positions, strings } = differingPositions(baseObs, pool, key2);
+  for (const i of positions) {
+    const pts = [];
+    strings.forEach((s, k) => {
+      if (s.length === 0) return;
+      const y = numOf(s[i]);
+      if (y !== null) pts.push([xs[k], y]);
+    });
+    const fit = affineFit(pts, p);
+    if (fit) return { ...fit, position: i };
+  }
+  return null;
+}
+function viaHashArithmetic(baseObs, pool, key2, p) {
+  if (p <= 1n || key2 === "shape" || key2 === "result") return false;
+  const runs = [baseObs, ...pool.map((x) => x.o)];
+  const { positions, strings } = differingPositions(baseObs, pool, key2);
+  if (positions.length === 0) return false;
+  const logs = runs.map((o) => o.targetLog.map(intOf));
+  const n = Math.min(...logs.map((l) => l.length));
+  return positions.every((i) => {
+    for (let j = 0; j < n; j++) {
+      const pts = [];
+      strings.forEach((s, k) => {
+        if (s.length === 0) return;
+        const x = logs[k][j];
+        const y = numOf(s[i]);
+        if (x !== null && y !== null) pts.push([x, y]);
+      });
+      if (affineFit(pts, p)) return true;
+    }
+    return false;
+  });
+}
 function capped(limit) {
   return {
     ok: false,
@@ -2512,7 +3065,7 @@ function capped(limit) {
 function skeleton(spec) {
   return spec.type.kind === "vector" ? [] : {};
 }
-async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants, opts, rnd, isConstructor, unit, setupWritten, extraSamples = []) {
+async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants, opts, rnd, isConstructor, unit, setupWritten, extraSamples = [], publishedBy = []) {
   const report = {
     input: h.id,
     type: typeToString(h.leaf.type),
@@ -2551,8 +3104,10 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
   const differing = [];
   for (const key2 of keysOf(baseObs)) {
     const pool = key2 === "shape" ? obs : sameShape;
-    if (pool.some((x) => valueAt(x.o, baseObs, key2) !== valueAt(baseObs, baseObs, key2)))
-      differing.push(key2);
+    const moved = pool.filter((x) => valueAt(x.o, baseObs, key2) !== valueAt(baseObs, baseObs, key2));
+    if (moved.length === 0) continue;
+    if (key2 !== "shape" && moved.every((x) => onlyPublicRoots(baseObs, x.o, key2))) continue;
+    differing.push(key2);
   }
   if (differing.length === 0) {
     if (capDrops > 0) {
@@ -2561,6 +3116,37 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
     }
     return report;
   }
+  const movedByOther = async (key2) => {
+    const r2 = prng(unitSeed(opts.seed, `${unit}:${h.id}:arithmetic`));
+    const baseAtKey = valueAt(baseObs, baseObs, key2);
+    for (const m of hidden) {
+      if (m.id === h.id || m.entropy === "untestable") continue;
+      const kind = { kind: "EXPOSED", where: "value" };
+      if (opts.spec && covers(opts.spec.spec, unit, m.id, kind)) continue;
+      const mb = leafValue(base, m);
+      const alts = m.entropy === "secret" ? [altSecret(m.leaf, mb, r2)] : samples(m.leaf, m.label, mb, constants, r2).filter((v) => !same(v, mb)).slice(0, 3);
+      for (const v of alts) {
+        if (same(v, mb)) continue;
+        const o = await observe(withLeaf(base, m, v));
+        if (o.ok && o.shape === baseObs.shape && valueAt(o, baseObs, key2) !== baseAtKey)
+          return true;
+      }
+    }
+    return false;
+  };
+  const rawFormsOf = (x) => new Set(scalarsOf(leafValue(base, x)).flatMap((v) => valueForms(v)));
+  const rawForms = new Set(hidden.flatMap((x) => [...rawFormsOf(x)]));
+  const publicOf = (o) => {
+    const out = publicStrings(o);
+    for (const call of o.before?.setupArgs ?? [])
+      for (const a of call.args) {
+        if (!a.name || !opts.spec) continue;
+        const kind = { kind: "EXPOSED", where: "value" };
+        if (!covers(opts.spec.spec, call.circuit, `arg:${a.name}`, kind)) continue;
+        for (const v of scalarsOf(a.v)) for (const f of valueForms(v)) out.add(f);
+      }
+    return out;
+  };
   const needRecovery = [];
   for (const key2 of differing) {
     const where = isConstructor ? "ledger" : key2 === "result" ? "result" : key2 === "shape" || isPathOp(baseObs, key2) ? "path" : "value";
@@ -2568,11 +3154,16 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
     const location = isConstructor && key2.startsWith("op ") ? `cell ${key2.slice(3)}` : key2;
     const pool = key2 === "shape" ? obs : sameShape;
     const baseAt = valueAt(baseObs, baseObs, key2);
-    const maskedBy = hidden.filter((m) => m.id !== h.id && maskRuns.has(m.id)).filter((m) => {
+    const changedBy = hidden.filter((m) => m.id !== h.id && maskRuns.has(m.id)).filter((m) => {
       const mo = maskRuns.get(m.id);
-      return mo.ok && valueAt(mo, baseObs, key2) !== baseAt;
-    }).map((m) => m.id);
-    const derived = derivedVia(baseObs, pool, key2);
+      if (mo.ok) return valueAt(mo, baseObs, key2) !== baseAt;
+      return hashedWith(baseObs, key2, rawFormsOf(m), publicOf(baseObs));
+    });
+    const knownMasks = changedBy.filter(
+      (m) => knownMask(baseObs, maskRuns.get(m.id), key2, pool, rawForms, publicOf)
+    ).map((m) => m.id);
+    const maskedBy = changedBy.map((m) => m.id).filter((id) => !knownMasks.includes(id));
+    const derived = derivedVia(baseObs, pool, key2, opts.modulus);
     const wrote = setupWritten !== void 0 && writtenBySetup(baseObs, base, h, pool, key2, setupWritten);
     const mk = (kind, detail, evidence) => ({
       kind,
@@ -2581,8 +3172,12 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
       attack: where === "path" ? "A5" : kind === "RECOVERABLE" ? "A2" : "A1",
       onChain,
       failure: onChain && FAILURE_KINDS.includes(kind),
-      detail,
-      evidence: wrote ? { ...evidence, setupWrote: true } : evidence,
+      detail: knownMasks.length > 0 ? `${detail} (${knownMasks.join(", ")} also changes it, but only through values already on chain)` : detail,
+      evidence: {
+        ...evidence,
+        ...wrote ? { setupWrote: true } : {},
+        ...knownMasks.length > 0 ? { knownMasks } : {}
+      },
       derived,
       disclosure: null,
       criteria: []
@@ -2626,6 +3221,10 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
           classes
         }
       );
+      partialSamples.set(
+        f,
+        pool.map((x) => ({ v: x.v, k: valueAt(x.o, baseObs, key2) }))
+      );
       const pair = [...groups.values()].find((vs) => vs.length >= 2);
       plans.set(f, {
         check: { kind: "differs", key: key2 },
@@ -2637,9 +3236,31 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
       report.findings.push(f);
       continue;
     }
+    const arith = arithmeticOf(
+      baseObs,
+      baseValue,
+      pool.filter((x) => x.o !== baseObs),
+      key2,
+      opts.modulus
+    );
+    if (arith && !await movedByOther(key2)) {
+      const p = opts.modulus;
+      const f = mk(
+        "RECOVERABLE",
+        `the value there is ${signed(arith.a, p)}\xB7${h.label} + ${signed(arith.b, p)}: invertible arithmetic, not a hash, so anyone computes the input back`,
+        { arithmetic: { a: signed(arith.a, p), b: signed(arith.b, p) }, tried: 0 }
+      );
+      plans.set(f, {
+        check: { kind: "differs", key: key2 },
+        runs: [runOf(baseValue, `victim: ${h.label} = ${show(baseValue)}`)]
+      });
+      report.findings.push(f);
+      continue;
+    }
     needRecovery.push(key2);
     report.findings.push(mk("TAG", "pending recovery", {}));
   }
+  const assumedKeys = [];
   if (needRecovery.length > 0) {
     const {
       out: recovered,
@@ -2670,6 +3291,11 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
         f.failure = f.onChain;
         f.detail = `another value (${show(r.value)}) gives the same observation: a property of the input leaks`;
         f.evidence = { collision: show(r.value), tried: r.tried };
+        const at2 = valueAt(baseObs, baseObs, key2);
+        partialSamples.set(f, [
+          ...obs.filter((x) => x.o.shape === baseObs.shape || key2 === "shape").map((x) => ({ v: x.v, k: valueAt(x.o, baseObs, key2) })),
+          { v: r.value, k: at2 }
+        ]);
         plans.set(f, {
           check: { kind: "differs", key: key2 },
           runs: [
@@ -2681,7 +3307,8 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
         f.kind = "RECOVERABLE";
         f.attack = f.where === "path" ? "A5" : "A2";
         f.failure = f.onChain;
-        f.detail = `recovered the hidden value ${show(r.value)} after ${r.tried} candidates`;
+        const known = f.evidence.knownMasks;
+        f.detail = `recovered the hidden value ${show(r.value)} after ${r.tried} candidates${known ? ` (${known.join(", ")} also changes it, but only through values already on chain)` : ""}`;
         f.evidence = { ...f.evidence, recovered: show(r.value), tried: r.tried };
         plans.set(f, {
           check: { kind: "differs", key: key2 },
@@ -2689,19 +3316,99 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
         });
       } else {
         const assumed = h.entropy === "secret" && tried === 0 && entropyAssumed(h.leaf, h.spec.name);
-        if (assumed) f.evidence = { ...f.evidence, entropyAssumed: true };
-        f.detail = assumed ? "one-to-one function of a value assumed high-entropy from its name and type: no candidates tried. If the real value is guessable (a plate, an email, a short id) it can be recovered; identical whenever the value is reused (A3)" : h.entropy === "secret" ? "one-to-one function of a high-entropy value: not recoverable, but identical whenever the value is reused (A3)" : capHit ? `not recovered: run cap reached after ${tried} candidates` : beyond ? `not recovered within ${opts.budget} candidates (the value lies beyond them)` : `not recovered within ${opts.budget} candidates`;
-        f.evidence = { ...f.evidence, tried: capHit ? tried : opts.budget };
+        if (assumed) {
+          f.evidence = { ...f.evidence, entropyAssumed: true };
+          assumedKeys.push(key2);
+        }
+        f.detail = assumed ? "one-to-one function of a value assumed high-entropy from its name and type" : h.entropy === "secret" ? "one-to-one function of a high-entropy value: not recoverable, but identical whenever the value is reused (A3)" : capHit ? `not recovered: run cap reached after ${tried} candidates` : beyond ? `not recovered within ${tried} candidates (the value lies beyond them)` : `not recovered within ${tried} candidates`;
+        f.evidence = { ...f.evidence, tried };
         if (h.entropy !== "secret" && !capHit) budgetOut = true;
       }
     }
   }
+  const untried = [];
+  if (assumedKeys.length > 0) {
+    const gv = guessableValue(h.leaf);
+    const gBase = gv === null ? null : withLeaf(base, h, gv);
+    const gObs = gBase ? await observe(gBase) : null;
+    const assumedOf = (k) => report.findings.find(
+      (f) => f.kind === "TAG" && f.evidence.entropyAssumed === true && (f.location.startsWith("cell ") ? `op ${f.location.slice(5)}` : f.location) === k
+    );
+    if (!gBase || !gObs?.ok) {
+      if (gObs?.capped) {
+        capDrops++;
+        capReason = gObs.error ?? capReason;
+      }
+      for (const k of assumedKeys) {
+        const f = assumedOf(k);
+        if (!f) continue;
+        f.detail = `${f.detail}: a guessable stand-in value was rejected, so no candidate was tried. If the real value is guessable (a plate, an email, a short id) it can be recovered; identical whenever the value is reused (A3)`;
+        untried.push(k);
+      }
+    } else {
+      const g = await recover(
+        h,
+        gBase,
+        gObs,
+        observe,
+        assumedKeys,
+        opts.budget,
+        [],
+        [],
+        void 0,
+        "guessable"
+      );
+      if (g.capHit) {
+        capDrops++;
+        capReason = `run cap reached during recovery after ${g.tried} candidates`;
+      }
+      for (const k of assumedKeys) {
+        const f = assumedOf(k);
+        if (!f) continue;
+        const r = g.out.get(k);
+        const stand = show(gv);
+        if (r?.exact) {
+          f.kind = "RECOVERABLE";
+          f.attack = f.where === "path" ? "A5" : "A2";
+          f.failure = f.onChain;
+          f.detail = `a value assumed high-entropy only from its name and type: with a guessable value (${stand}) in its place it was recovered after ${r.tried} candidates. If the real value is an id, a number or a name, anyone can recover it the same way: hash it with a secret nonce, or name the input as a secret if it is random`;
+          f.evidence = {
+            ...f.evidence,
+            recovered: stand,
+            tried: r.tried,
+            guessableStandIn: stand
+          };
+          plans.set(f, {
+            check: { kind: "differs", key: k },
+            runs: [{ label: `victim: ${h.label} = ${stand}`, a: gBase, mode: "vary" }]
+          });
+        } else if (r) {
+          f.kind = "PARTIAL";
+          f.failure = f.onChain;
+          f.detail = `a value assumed high-entropy only from its name and type: with a guessable value (${stand}) in its place, another value (${show(r.value)}) gives the same observation: a property of the input leaks`;
+          f.evidence = {
+            ...f.evidence,
+            collision: show(r.value),
+            tried: r.tried,
+            guessableStandIn: stand
+          };
+        } else {
+          f.detail = `${f.detail}: with a guessable value (${stand}) in its place, not recovered within ${g.tried} candidates; identical whenever the value is reused (A3)`;
+          f.evidence = { ...f.evidence, tried: g.tried, guessableStandIn: stand };
+        }
+      }
+    }
+  }
   for (const f of report.findings) {
-    decide(f, h.id, unit, opts.spec);
+    decide(f, h.id, unit, opts.spec, publishedBy);
     if (f.evidence.setupWrote) {
       f.detail = `${f.detail}; the value equals what a following setup call wrote, so it may be that value read back: check by hand`;
     }
     f.criteria = criteriaFor(f);
+  }
+  if (untried.length > 0 && !report.findings.some((f) => f.failure)) {
+    report.status = "untestable";
+    report.reason = "a value assumed high-entropy from its name and type reaches the chain one-to-one, and a guessable stand-in value was rejected: recovery was not tried";
   }
   if (budgetOut && !report.findings.some((f) => f.failure)) {
     report.status = "untestable";
@@ -2746,18 +3453,27 @@ function writtenBySetup(baseObs, base, h, pool, key2, setupWritten) {
   }
   return differs;
 }
-function decide(f, input, unit, spec) {
+function decide(f, input, unit, spec, publishedBy = []) {
   f.disclosure = null;
   if (!f.onChain || !FAILURE_KINDS.includes(f.kind)) {
     f.failure = false;
     return;
   }
+  if (spec && f.kind === "EXPOSED" && f.derived !== "hash" && publishedBy.length > 0) {
+    f.disclosure = "spec";
+    f.failure = false;
+    f.detail = `${f.detail}; already public: ${publishedBy.join(", ")} reveals the same value (allowed by spec)`;
+    return;
+  }
   if (spec) {
-    if (covers(spec.spec, unit, input, f)) {
+    if (covers(spec.spec, unit, input, f, partialSamples.get(f))) {
       f.disclosure = "spec";
-      f.failure = f.derived === "hash";
+      f.failure = f.derived === "hash" && f.evidence.guessableStandIn === void 0;
     } else {
       f.failure = true;
+      const unread = f.kind === "PARTIAL" ? unreadFacts(spec.spec, unit, input) : [];
+      if (unread.length > 0)
+        f.detail = `${f.detail}; the spec's fact ${unread.map((x) => `"${x}"`).join(", ")} cannot be checked by this engine, so it does not allow this`;
     }
     return;
   }
@@ -2768,6 +3484,80 @@ function decide(f, input, unit, spec) {
   f.failure = false;
   f.disclosure = "declared";
 }
+function knownMask(baseObs, mo, key2, pool, rawForms, publicOf) {
+  if (key2 === "shape" || key2 === "result" || mo.shape !== baseObs.shape) return false;
+  const bc = baseObs.hashCalls;
+  const mc = mo.hashCalls;
+  if (!bc || !mc || bc.length !== mc.length) return false;
+  const at2 = new Set(leafStrings(observedAt(baseObs, key2)));
+  const atM = new Set(leafStrings(observedAt(mo, key2)));
+  const outputs = bc.map((_, i) => i).filter(
+    (i) => valueForms(bc[i].out).some((f) => at2.has(f)) && valueForms(mc[i].out).some((f) => atM.has(f))
+  );
+  if (outputs.length === 0) return false;
+  const pubB = publicOf(baseObs);
+  const pubM = publicOf(mo);
+  const isPublic = (forms, pub) => forms.some((f) => f.length >= 16 && !f.endsWith("n") && pub.has(f));
+  const own = pool.find(
+    (x) => x.o !== baseObs && x.o.shape === baseObs.shape && x.o.hashCalls?.length === bc.length && valueAt(x.o, baseObs, key2) !== valueAt(baseObs, baseObs, key2)
+  )?.o;
+  if (!own?.hashCalls) return false;
+  const ownCalls = own.hashCalls;
+  const pubO = publicOf(own);
+  return outputs.every((i) => {
+    const xb = bc[i].ins.flatMap((x) => scalarsOf(x));
+    const xm = mc[i].ins.flatMap((x) => scalarsOf(x));
+    const xo = ownCalls[i].ins.flatMap((x) => scalarsOf(x));
+    if (xb.length !== xm.length || xb.length !== xo.length) return false;
+    let changed = false;
+    let direct = false;
+    for (let j = 0; j < xb.length; j++) {
+      const fb = valueForms(xb[j]);
+      const fm = valueForms(xm[j]);
+      const fo = valueForms(xo[j]);
+      if (fb.join() !== fo.join() && !(isPublic(fb, pubB) && isPublic(fo, pubO))) direct = true;
+      if (fb.join() === fm.join()) continue;
+      changed = true;
+      if (fb.some((f) => rawForms.has(f))) return false;
+      if (!isPublic(fb, pubB) || !isPublic(fm, pubM)) return false;
+    }
+    return changed && direct;
+  });
+}
+function hashedWith(baseObs, key2, secret, pub) {
+  const calls = baseObs.hashCalls;
+  if (!calls || key2 === "shape" || key2 === "result") return false;
+  const at2 = new Set(leafStrings(observedAt(baseObs, key2)));
+  const isPublic = (forms) => forms.some((f) => f.length >= 16 && !f.endsWith("n") && pub.has(f));
+  const seen = /* @__PURE__ */ new Set();
+  const reach = (i) => {
+    if (seen.has(i)) return false;
+    seen.add(i);
+    for (const x of calls[i].ins.flatMap((v) => scalarsOf(v))) {
+      const f = valueForms(x);
+      if (f.some((v) => secret.has(v))) return true;
+      if (isPublic(f)) continue;
+      for (let j = 0; j < i; j++)
+        if (valueForms(calls[j].out).some((v) => f.includes(v)) && reach(j)) return true;
+    }
+    return false;
+  };
+  return calls.some((c, i) => valueForms(c.out).some((f) => at2.has(f)) && reach(i));
+}
+function onlyPublicRoots(a, b, key2) {
+  const la = leafStrings(observedAt(a, key2));
+  const lb = leafStrings(observedAt(b, key2));
+  const fromA = la.filter((s) => !lb.includes(s));
+  const fromB = lb.filter((s) => !la.includes(s));
+  if (fromA.length + fromB.length === 0) return false;
+  const publicRoot = (o) => {
+    const roots = new Set(
+      (o.merkleRoots ?? []).flatMap((r) => scalarsOf(r).flatMap((v) => valueForms(v)))
+    );
+    return (s) => s.length >= 16 && roots.has(s) && (o.ledgerRoots?.().has(s) ?? false);
+  };
+  return fromA.every(publicRoot(a)) && fromB.every(publicRoot(b));
+}
 function observedAt(o, key2) {
   if (key2 === "result") return o.result;
   if (key2 === "shape") return null;
@@ -2776,8 +3566,9 @@ function observedAt(o, key2) {
 function inHashes(set, s) {
   return set.has(s);
 }
-function derivedVia(baseObs, pool, key2) {
+function derivedVia(baseObs, pool, key2, modulus = 0n) {
   if (key2 === "shape") return "direct";
+  const viaHash = () => viaHashArithmetic(baseObs, pool, key2, modulus) ? "hash" : "direct";
   const baseLeaves = leafStrings(observedAt(baseObs, key2));
   let differs = false;
   for (const x of pool) {
@@ -2787,7 +3578,7 @@ function derivedVia(baseObs, pool, key2) {
     if (fromBase.length + fromX.length === 0) continue;
     differs = true;
     if (!fromBase.every((s) => inHashes(baseObs.hashes, s)) || !fromX.every((s) => inHashes(x.o.hashes, s))) {
-      return "direct";
+      return viaHash();
     }
   }
   return differs ? "hash" : "direct";
@@ -2815,7 +3606,7 @@ function isPathOp(base, key2) {
   const op = base.ops[Number(key2.slice(3))];
   return op !== void 0 && "idx" in op;
 }
-async function recover(h, base, baseObs, observe, keys, budget, sampled, sampledObs, range) {
+async function recover(h, base, baseObs, observe, keys, budget, sampled, sampledObs, range, as) {
   const out = /* @__PURE__ */ new Map();
   const target = leafValue(base, h);
   if (h.entropy === "enumerable") {
@@ -2828,7 +3619,7 @@ async function recover(h, base, baseObs, observe, keys, budget, sampled, sampled
   let tried = 0;
   const want = new Map(keys.map((k) => [k, valueAt(baseObs, baseObs, k)]));
   const numeric = h.leaf.type.kind === "uint" || h.leaf.type.kind === "field";
-  const pool = range && numeric ? rangeValues(range, budget) : candidates(h.leaf, h.label, budget);
+  const pool = range && numeric ? rangeValues(range, budget) : candidates(h.leaf, h.label, budget, as);
   let reached = false;
   let capHit = false;
   for (const cand of pool) {
@@ -3896,12 +4687,19 @@ ${USAGE}
 `);
     return 2;
   }
-  const report = await attack(compiled, {
-    spec,
-    budget,
-    seed,
-    circuits: circuits.length ? circuits : void 0
-  });
+  let report;
+  try {
+    report = await attack(compiled, {
+      spec,
+      budget,
+      seed,
+      circuits: circuits.length ? circuits : void 0
+    });
+  } catch (e) {
+    process.stderr.write(`cannot attack ${dir}: ${e.message}
+`);
+    return 2;
+  }
   const text = json ? JSON.stringify(report, null, 2) : formatText(report);
   if (out) writeFileSync2(out, `${text}
 `);

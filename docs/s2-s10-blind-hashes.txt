@@ -1,0 +1,234 @@
+# S2-S10 blind set hashes, recorded 2026-12-09 before any measurement.
+# Each set was written by its own fresh-context Claude Sonnet subagent that saw only its brief (docs/blind-s2-s10-brief.md), not packages/, plugins/, the engine fix branch, S0, S1, other sets, or project files. Isolation record: docs/prereg-s2-s10.md section 1.
+# Each writer sealed its own set; plaintext was deleted before the hashes reached the recording session. Contents not opened by the recording session. Compiled with compactc 0.36.0 (8/8 ok per set, writer-reported).
+# Each set has its own passphrase, held by the user only.
+
+## S2: 4 pairs, writer-reported holes 3+3+3+3 = 12
+252eba6994b1a30803bbbbb35cdfcae0721ad4891b73ef6befba34a6f51f048e *s2-blind/README.md
+2eb2519d245b3095da44f04e5c83239e9de30dfe31be5ecb23e2fdf7d178a9b3 *s2-blind/home-lab-kit/HOLES.md
+4ec203bed8f6d4c8bffe0d682d2cdcd6d570555b31725b152e997d3f85a244bc *s2-blind/home-lab-kit/SCENARIO.md
+6912cb6fc37db0e7219a0a29fa985025eb865f1ca1e53c9f9ac5f7c58a0e666d *s2-blind/home-lab-kit/fixed/home_lab_kit.compact
+6cd1be33667be307c8dc2fabe2a2dff474f5d9a2c85b89f4e98e11fc410b148c *s2-blind/home-lab-kit/holed/home_lab_kit.compact
+e2c74537baf1466576ee610f9cf39f0f9eae06da301962c66718bafde27836ad *s2-blind/home-lab-kit/privacy-spec.json
+1212c0546dbf31a02c6c2081a39508b6825779a5b40254fc28f3807751b59c4f *s2-blind/physio-cap/HOLES.md
+fc31a540ef7402e2649cc4b7ae356eb4bb4911db4f5e71a87128ef6b7287de0d *s2-blind/physio-cap/SCENARIO.md
+4cce1315e888aa781e6c765b7c1608db41c4fca09302aeea2064e1ccd6928798 *s2-blind/physio-cap/fixed/physio_cap.compact
+e4a2f03498b25552d77dfa1c23bc0ff0cd695fa67fcbec36ce71877fbedec3ac *s2-blind/physio-cap/holed/physio_cap.compact
+c714067e617c2740cadb21986f2f511cdd7f9dad053828e88c3f37acc35f6de8 *s2-blind/physio-cap/privacy-spec.json
+ea2982260b4bffdeb4bc7a27299d342d07f4abbc6cf0b082168a469a97c6744a *s2-blind/step-challenge/HOLES.md
+f0eec2017e8b0a6d011bb3b1b0340a2f9972653ce0f069f6047fd228499738d4 *s2-blind/step-challenge/SCENARIO.md
+2907c024651f363a782a2f0692bf933792abff01371735d6e23ae467cf5265bf *s2-blind/step-challenge/fixed/step_challenge.compact
+63b1753b1318987fead542a23dade21bd8f17a03da84a12bcfb84f3ebe48c60a *s2-blind/step-challenge/holed/step_challenge.compact
+4a1a5f07adb6d2ce2369a552d68d662aae54c50816a77597572cf73a46248a81 *s2-blind/step-challenge/privacy-spec.json
+259e5492292818b3f91ade21bc752cd82ba32e58f1eb7873d3ef14b977e1da66 *s2-blind/therapy-waitlist/HOLES.md
+18cf352ba507cd6b1fe1551774e931deead83b68a43ad55e09c38175fc4b17ad *s2-blind/therapy-waitlist/SCENARIO.md
+b9cb3cd7b2f3006c6e8fca294fe39ddb3f8c7afe26eb0188c098c39da730bc1a *s2-blind/therapy-waitlist/fixed/therapy_waitlist.compact
+db32a86a99f0449147992b990c202c3b293a14465727f581d138b7ba9fa5ab16 *s2-blind/therapy-waitlist/holed/therapy_waitlist.compact
+929a7660c2a4abd024a0836afb843dad7f2b1dac0cb389c2f4bddd32ae1ed581 *s2-blind/therapy-waitlist/privacy-spec.json
+f594e2a93a3da58b019df6819dfe29a6ed29f9446f97e28a0ac4989c408b5d98 *s2-blind.tar.gz (plain archive, tar --sort=name --mtime=2026-12-09, writer-reported)
+e1ef13b9fb486b0b9aad17e45493b4acf9acc061f853b41b3ea46150db25af33 *s2-blind.tar.gz.enc (AES-256-CBC, PBKDF2 200000; bench/blind-s2/)
+
+## S3: 4 pairs, writer-reported holes 3+3+3+3 = 12
+8fc24ad332afaf44d53ca6c2eb864a01a2ac67450079eb9985419604335e17fd *s3-blind/README.md
+1f7991ab1d2456c1f1a90e41c8289cd9e9f753a237e83fa763a91926062b7b8c *s3-blind/credit-gate-microloan/HOLES.md
+dfed68f8596d0aac8404b29d4eae2a89c4aee6866754c05529cafdccaed80727 *s3-blind/credit-gate-microloan/SCENARIO.md
+fbe5051b4e5a3d4e94a0db49a93961cc0eb4fbb2355cdb3bd8dcf1bb487c54cd *s3-blind/credit-gate-microloan/fixed/microloan_desk.compact
+997c1b7250d6a3ac52c079e8725cc9563ec22eb1fe82d4df0fbb1b34cb421431 *s3-blind/credit-gate-microloan/holed/microloan_desk.compact
+428dc5d97b8185aab882ee8544d056e9c90b04efbe83e42737aa6e41e6add5de *s3-blind/credit-gate-microloan/privacy-spec.json
+2f0ef97a534277926f8c4bf560585d9c81dfad7be75df8b8f6be8506d3d45d3d *s3-blind/remittance-pickup-limit/HOLES.md
+7e22386c179e43cac3004dfc52e91bf789ea2105024dc35c44a87903cffe355c *s3-blind/remittance-pickup-limit/SCENARIO.md
+12666373c5753059fc73d1b654963ae498aaedcb9ab844d1b7a8c0ce0316b19c *s3-blind/remittance-pickup-limit/fixed/remit_desk.compact
+4b7731e69eb32219fdc384c77b01ae13ddc3246a34cb6564e235bac9e8a5ea05 *s3-blind/remittance-pickup-limit/holed/remit_desk.compact
+4a7d3f8b8d8850bb40f5b7c735dede5106484f111f8bdbb6b994a9c8d9f49b44 *s3-blind/remittance-pickup-limit/privacy-spec.json
+a5ec02570043992412ba0943ba83ca38d3c1afc58e4ea3bc08ec9e6aac1b66a1 *s3-blind/rotating-savings-circle/HOLES.md
+5d03e3b2c657c7c963c8137f9a7a7958e47c5255c567861dd1d092913a521c54 *s3-blind/rotating-savings-circle/SCENARIO.md
+f07e94d0d7480850137db0181be2f6061d14c6e6e0af9cc303711b952368afb4 *s3-blind/rotating-savings-circle/fixed/savings_circle.compact
+079e6af3c1001d424de73c6971fbe99edf6c28bf62405c124b49447cc5afaf82 *s3-blind/rotating-savings-circle/holed/savings_circle.compact
+b45da2107d10774c072b942c0f80054bb4cc64f818a473a4905c82fb9375ea45 *s3-blind/rotating-savings-circle/privacy-spec.json
+1e5788e1e865e53ca2c1b356e1933dfafcdcdac9f8b50f530770ccb21997c9ac *s3-blind/tax-donation-deduction/HOLES.md
+8776ede1d428caf9d4c4d97a5541c4f2ff9b29ce91b695b6cc3234624521ec11 *s3-blind/tax-donation-deduction/SCENARIO.md
+95a5bb2419e3963c5ed0ee3c8de26da36fe9a19459dffd21d14d21bb6a14d270 *s3-blind/tax-donation-deduction/fixed/deduction_filing.compact
+926d86bd577365a82678dabe26936064028c0d28f3207f7fc23601ea9fd1c2b2 *s3-blind/tax-donation-deduction/holed/deduction_filing.compact
+d7a9b524d397e629e0fa5b86956fa2e2e00394ec003f0eb1e490fed73139bd67 *s3-blind/tax-donation-deduction/privacy-spec.json
+71dacf1d2a758ec78019bec8cd3082d4de516e20cfabe824e920b4bdd0a5fa8d *s3-blind.tar.gz (plain archive, tar --sort=name --mtime=2026-12-09, writer-reported)
+ef12f2779a04017531790cb5a149b9e33a67b63f4d8b8d68d402f4b3cb708265 *s3-blind.tar.gz.enc (AES-256-CBC, PBKDF2 200000; bench/blind-s3/)
+
+## S4: 4 pairs, writer-reported holes 3+3+3+3 = 12
+e6af0d4b568e84e02d83a110e3e90a6eaa24ae35fe9e9ce24956914aafe98084 *s4-blind/README.md
+fc0c98e84888df465e35f83235310bd97ba6f62d31d8873857caed8173bd0cb3 *s4-blind/contractor-timesheet/HOLES.md
+85f1c97a18f89dd1cf44ed4a90d082efbcb8eeed3cd5a015021dfe47173cf2ad *s4-blind/contractor-timesheet/SCENARIO.md
+cd84e7b727d2576392bec72a83bf608a483581c642d767c2089183413fe3478e *s4-blind/contractor-timesheet/fixed/timesheet_invoice.compact
+4b7d6a3b9b356af1210ee5ac0fc5c8ada62745a8a66f01631ff08c407d078e54 *s4-blind/contractor-timesheet/holed/timesheet_invoice.compact
+68fbc66299b0b975511688f1a4b72c1642171e20e4251565ce2acf199d3fbb61 *s4-blind/contractor-timesheet/privacy-spec.json
+567598bff6bb980b597c78904697cb8080489ae33290de34a5d2b12e22be8b2c *s4-blind/gig-delivery-bonus/HOLES.md
+470b5a50dbc6b0dd3ecb3b98a816ac6e1079fbccdc75084ec1cfd56e28d60a5e *s4-blind/gig-delivery-bonus/SCENARIO.md
+f586f20564ea461eba921e5f117c77708e0de9c6fe6453bdbbb4d3d56a747340 *s4-blind/gig-delivery-bonus/fixed/delivery_bonus.compact
+89a68c9fb5580ee3d0ce4e828b311ad1fa450772aa40a2a0ce4e759ff800f21e *s4-blind/gig-delivery-bonus/holed/delivery_bonus.compact
+ac6d30d6e67028baa1fff5fdd93b4427d8eefa1c330f6198893baaac370e734a *s4-blind/gig-delivery-bonus/privacy-spec.json
+6d9e907b53b28734eeab670d7facc984c3e19c1a3d0982c158a4337bfd3a0dea *s4-blind/reference-credential/HOLES.md
+d36e749d3118a517a28de62710bbe688abfac7de6956f1cd37074eee75d10e2f *s4-blind/reference-credential/SCENARIO.md
+83c32c7d50a0e09557ad847785c6ffccb5f81edb260dfbf849ac5d3141a5809e *s4-blind/reference-credential/fixed/employment_reference.compact
+0ec02af92a4a3c6eefb8aacb14bc01fa1f77765b572415629c72bfc809b8e014 *s4-blind/reference-credential/holed/employment_reference.compact
+e5a5ffd66fbdd6ec65fac74a4493225522a62f13585d1f966f68af773df4344f *s4-blind/reference-credential/privacy-spec.json
+fe893bc132628330a17de266b0f5d24f712c670c1ab80aaa5f0b20908c9aa66d *s4-blind/wage-advance/HOLES.md
+5c0ccee041ce04e3aff1838371fe990f147a3ef9067ed086cfe1de95fa5bd926 *s4-blind/wage-advance/SCENARIO.md
+e244eb15577f09d84fafa0336fa6159b19f4bc3e93c0810c51232ab286bd77d7 *s4-blind/wage-advance/fixed/wage_advance.compact
+57fac623d8fa4cce51c43fef8b85e18abd30a3753b35ecb222d9ba68357aa0c6 *s4-blind/wage-advance/holed/wage_advance.compact
+d9f3ab5581f73de54e4a35e75897773e275b4af3a70cf842c4ba53b48285a7fe *s4-blind/wage-advance/privacy-spec.json
+53680a6564a406474f3ed9aa4a3511c621cac00fc85d0b6a4b49ae623fe7e991 *s4-blind.tar.gz (plain archive, tar --sort=name --mtime=2026-12-09, writer-reported)
+603c93932f0b8c0ea6bfba6e05dde867d4eadcb18028959a8885d04cd75a2d05 *s4-blind.tar.gz.enc (AES-256-CBC, PBKDF2 200000; bench/blind-s4/)
+
+## S5: 4 pairs, writer-reported holes 3+3+3+2 = 11
+580e4f4baa272d4e21d38739a45096903f14f65f7a462aaa5e824edd86499448 *s5-blind/README.md
+f10f0d54f364d28d2aef44dcbc7050ff31f1a429342b63d332d23aba9787e74b *s5-blind/fleet-duel/HOLES.md
+b0716dcfcd224abddede2d5b4c30736f2372e872310f2ff4565ea2da17811d84 *s5-blind/fleet-duel/SCENARIO.md
+11af4f02f129f26b706c8433c3cd992c1bb18e0e595111bcb0a977900fb490df *s5-blind/fleet-duel/fixed/fleet_duel.compact
+d4540dbe51fe554922a073d77a60c5d41d0f953f68f7a86ca847f7b53011e545 *s5-blind/fleet-duel/holed/fleet_duel.compact
+bec5b2a1645b9da79ef4c136b2ddf6bdd2a584bffc6df79cb01a1a07460ee162 *s5-blind/fleet-duel/privacy-spec.json
+274b5880fe136e61ea212180c0cc4a9879c73928ad1352fa4123701c2cb1ea62 *s5-blind/forecast-league/HOLES.md
+aabc9127f071952c0e6535974facd8d7538c2e258bc891f971f7ccba99497f3d *s5-blind/forecast-league/SCENARIO.md
+98c4e23070a2bbfa574f5a4ca7d6d034b99c6b802828e5fb254905a43a834a20 *s5-blind/forecast-league/fixed/forecast_league.compact
+192098783b8e7e52b2bb49065e4217cd15dd76e5da3674efac1696ea3bf239eb *s5-blind/forecast-league/holed/forecast_league.compact
+057114f59912c86edb415827488243153a4aa73108a15e4fb5cc834b54d43492 *s5-blind/forecast-league/privacy-spec.json
+44cad25395a709e92a3894889711092cd798f86b20cc91b7314ed46c2f934667 *s5-blind/puzzle-hunt/HOLES.md
+ff75c49da990dc65c4e29ac7415f205eca9b9d0b1e5d5c77cb57116f12b6b930 *s5-blind/puzzle-hunt/SCENARIO.md
+66e3c0b470d4dd3df92e8c29f89f27cad1c2029e5a02fb4994ca87913bb302bd *s5-blind/puzzle-hunt/fixed/puzzle_hunt.compact
+64336e043ee806f8f4c54e090af6e5d3fe172b1cf26fcba291b4040b94784038 *s5-blind/puzzle-hunt/holed/puzzle_hunt.compact
+4973850177a001ffdbeb882e63755fb8f6507d72ec3c901f26301879789dd005 *s5-blind/puzzle-hunt/privacy-spec.json
+02609a990ecddc86959e4b37352d1d73f172494d44840b1e7c67dfa007500dde *s5-blind/send-ladder/HOLES.md
+5d947a5db3a796de4d635de3f57ec148917fc0e9a3aefe684d88f5bb95f4ffd3 *s5-blind/send-ladder/SCENARIO.md
+74e437736a456f8d00373f75ed35cd30052fd588ef95a4173a76c6dfbaca29bb *s5-blind/send-ladder/fixed/send_ladder.compact
+7ef5cf82a27119373c754242030edd659397787eb2e28bd0f47d8978b288ae33 *s5-blind/send-ladder/holed/send_ladder.compact
+4ab32759ef8152bc1c1f3a2bfc99bd5a40ebabb1084777f76201d04552c15797 *s5-blind/send-ladder/privacy-spec.json
+f75c36d0e8b499bb0380bbe58e4d99e166a02a3fb9972d2f77c2fa83e122c27a *s5-blind.tar.gz (plain archive, tar --sort=name --mtime=2026-12-09, writer-reported)
+11ed6d7bf2d52be3376faf5acdf1d635c03afc955ec9770c4ce2f039f048a5cb *s5-blind.tar.gz.enc (AES-256-CBC, PBKDF2 200000; bench/blind-s5/)
+
+## S6: 4 pairs, writer-reported holes 3+3+2+3 = 11
+512ebdc8b4fbb5b16fb9931a8aaa92fe15d4b38718e6685237f467d6439df412 *s6-blind/README.md
+ec21b17106b333a8d6a505c6ca83bb795c897dd24a3d0f84b4bedca1020bc91f *s6-blind/condo-proxy/HOLES.md
+8954113741c817cb37393fac1b81f063e3ec069f6aa6da5799a72dcf5a2eb4fb *s6-blind/condo-proxy/SCENARIO.md
+6403c3e4ee071a7e71ff1fa97b996410fd18ffe9b7819f2b1678840733ba6655 *s6-blind/condo-proxy/fixed/hawthorn_proxy.compact
+6fe48dc58181c8cd11d6497ce1d1301587cc66a730090e8cef3094d736dd826e *s6-blind/condo-proxy/holed/hawthorn_proxy.compact
+549f7081d554379531463d86d94b7d27f373b0634ae5e78d0272b0bbd8859f2a *s6-blind/condo-proxy/privacy-spec.json
+535e85feba803f015815e83cd3f27b3fea527092be33d34276e50e468b4c606c *s6-blind/grant-milestones/HOLES.md
+83cc9c3ec3aab81c80cf3bcab9ad8bb64bdecc79db5289d6a5ac4c0d8ca9eb16 *s6-blind/grant-milestones/SCENARIO.md
+170d745e263a3ff009ff9ba6d2b641e59b45fdca524e4caa8a51d0ca729a4109 *s6-blind/grant-milestones/fixed/tidewater_grants.compact
+a402666e4d7031b43298228f3185e1f544e8af76ef673232ca48676f4f879076 *s6-blind/grant-milestones/holed/tidewater_grants.compact
+da7182fc8a5aa822c2d27194581f6e85e445ebb6fc4d757a0a17e5a2930b4c58 *s6-blind/grant-milestones/privacy-spec.json
+3f970d1260f90555544860082db89e84bd78bcc16c2edb3e2b7caeb76b76fdaf *s6-blind/treasury-cosign/HOLES.md
+5287864e758d03a36adeab5eaf5d173f25d3572c42a5e0804a8812d92dc2935b *s6-blind/treasury-cosign/SCENARIO.md
+6f52d9c7ab69e2893eec97021497279d3cd351777c47287d586ec66845395271 *s6-blind/treasury-cosign/fixed/land_trust_treasury.compact
+0b538e106dbb8dae77fa5a612bce50339a8203a38f4b4807612f8a5bcf8c2988 *s6-blind/treasury-cosign/holed/land_trust_treasury.compact
+a6426688f7bf7bb0fda307496ecf34b117908d3850d8f24f1735d16587505bb0 *s6-blind/treasury-cosign/privacy-spec.json
+84d55fa349c8ac72759f62d58d73dcbf97c5e187b4c25a94dfcdd736670cb7d7 *s6-blind/union-dues/HOLES.md
+8867842dd9701d53ca11af235c33affcf701239e37f986222fa1879b05ca0177 *s6-blind/union-dues/SCENARIO.md
+d1126a9517fe1f6ecbb01360e9f6cd520796dbb1f255ea0caef4067286a5d669 *s6-blind/union-dues/fixed/local14_dues.compact
+6b5912556e88f9180f6e4de9ae488eabba74fdc9a246470da9b5bfd41c18c20f *s6-blind/union-dues/holed/local14_dues.compact
+615942e571f237d17cedc8fb1e5451230219ff17ee7dbdb1092fec67986fe24b *s6-blind/union-dues/privacy-spec.json
+038fa96a079082ae74a0782b223ad32bfb24e36cf6769f6fc7675692f5fad1da *s6-blind.tar.gz (plain archive, tar --sort=name --mtime=2026-12-09, writer-reported)
+8450045c89fb1f4eecae422ab9a02da4c2778fb40c0b8c5b7466e524c7ff4aae *s6-blind.tar.gz.enc (AES-256-CBC, PBKDF2 200000; bench/blind-s6/)
+
+## S7: 4 pairs, writer-reported holes 2+3+3+2 = 10
+2c5b8627f80c597e1aa2eb76b0b6d54393b9faab457753e0174348ffc091a248 *s7-blind/README.md
+367173a44bb18d074296ccef27e1a2c8af6180a668795905ac6e30bf8749e398 *s7-blind/coffee-origin/HOLES.md
+c5b54cdc4ff796a9d2287f278a2a84b6fd8dd53604a22dcf7384efd490e94ca8 *s7-blind/coffee-origin/SCENARIO.md
+e3c46c9d07e4303ad5580de62f12eb34dfcd76c148169f7ae87640db285d107c *s7-blind/coffee-origin/fixed/coffee_origin.compact
+db4411b4eb5590eace6e526a6574d56584e5f6ca6ee4baf8181438b5db369397 *s7-blind/coffee-origin/holed/coffee_origin.compact
+7c8b14e4a9e03a53b20c6d85de8d74b08175ec0239aef467583dfaac267c894b *s7-blind/coffee-origin/privacy-spec.json
+feb196ed0247850d89a672827f9103f57bbc16571d4969908d269f09db7c8474 *s7-blind/cold-chain-cert/HOLES.md
+729ebe31c156b283b83e1f3bf21a7b2e06ea6cf5b32915ec620d9ed7cab85f2b *s7-blind/cold-chain-cert/SCENARIO.md
+2df15f7741a784e44c08f903f6e1748c93c2d3eb71a16be3b0795c5114495a94 *s7-blind/cold-chain-cert/fixed/cold_chain.compact
+6c4a7ad2d5e6ebaba33aa37016dc73aadc6ab1edbf4097bf9f89c761f2108d6d *s7-blind/cold-chain-cert/holed/cold_chain.compact
+a87db235c8814f28a2aee7f3d1ff494fc3bb4a54dd3956556c77782d69244100 *s7-blind/cold-chain-cert/privacy-spec.json
+4af534e0c60faf1ee1bdb3d23854164c47753b12842c008df23101cf3ef3beef *s7-blind/gift-voucher/HOLES.md
+76a78f198817bda0736e49c4176a4363ed6df94a727b6108fbffb9d8ba74cdbe *s7-blind/gift-voucher/SCENARIO.md
+9eb32222320e9b7454319a523ca407a58e5d160f4e2ff9057268e3976cb90d55 *s7-blind/gift-voucher/fixed/gift_voucher.compact
+c77dfdbb6ef78a5366c093aa7a535433a018b6eea8cac1bb24cb4b04de2de337 *s7-blind/gift-voucher/holed/gift_voucher.compact
+fe9396ecd7a156df07abc1a94a41f122c660870e29a566098edbdc6e190a744d *s7-blind/gift-voucher/privacy-spec.json
+21c79c988cfb020a33a7d492745781a5f02922b9a5ecd781ce6ed0c8220a0761 *s7-blind/purchase-credit/HOLES.md
+f557d0c761dc100efe92995dcc360891cd5bad75f8b05024d7117e7f378eecdc *s7-blind/purchase-credit/SCENARIO.md
+79410e7c7169d438841fbeb77947f0cabf5b4f8fa204c54704488ef457722bca *s7-blind/purchase-credit/fixed/purchase_credit.compact
+44194cb2acc1ccebf5b8fdcb4d5f603cd55e6468ad40768d0013c31c180bb7db *s7-blind/purchase-credit/holed/purchase_credit.compact
+e045ce281d6cb6ac718cad41937ebd4abd1c207e6bfe8b44f922c0cb888b71f9 *s7-blind/purchase-credit/privacy-spec.json
+8dc7fb2d1a77b406829e37075e9055861c1df0d535ad823e4bad0bd8167239ac *s7-blind.tar.gz (plain archive, tar --sort=name --mtime=2026-12-09, writer-reported)
+d4dab8f619dc43ff4ce0d4857935ada73b27de13a7b21ad34967d7cad991c3af *s7-blind.tar.gz.enc (AES-256-CBC, PBKDF2 200000; bench/blind-s7/)
+
+## S8: 4 pairs, writer-reported holes 2+2+3+2 = 9
+c62043b2183f8bc99f0e5672d3662d0cee39d680337eb70eafbdd59e262c6bf0 *s8-blind/README.md
+c25812143ddeaf968ddbf5f4ccbc4e5d7bedf130c2d722b0082c41cb7ad3bc3c *s8-blind/diploma-honours/HOLES.md
+83932d1e53d815ce1e7dd58b3da55c36372549e1c5da7da505b30dac94af65df *s8-blind/diploma-honours/SCENARIO.md
+e12fd7da014a675de72551e09e078cb067300720f70748024031ca50bfe151bf *s8-blind/diploma-honours/fixed/diploma_honours.compact
+0fd8e29d6c8b1398d9c5df8b7e547e7e2aa4cf3611fc70be9d4bf4ed25723453 *s8-blind/diploma-honours/holed/diploma_honours.compact
+10ef6ec21a77d88e4d596ba971bba2a85f3925fa1edd4e073935d7a10a8b41e9 *s8-blind/diploma-honours/privacy-spec.json
+45551559c694b664ea31e0bc0f5afff8b9b8f5b68ff7810a0c63f37e6ac5b666 *s8-blind/lecture-attendance/HOLES.md
+2caac34091f5212e17f9a5a4b92497ab06cff86aaf17a4cbe0a80f638a8057b7 *s8-blind/lecture-attendance/SCENARIO.md
+4135a5eb24e06c78a6bd6f71c0a515a39a249e9dfa1cde43f5c1bda7cdf31859 *s8-blind/lecture-attendance/fixed/lecture_attendance.compact
+54ad24b659f15888edc01970e98c76a057c4e5af503a923146ff7fdeff4621cd *s8-blind/lecture-attendance/holed/lecture_attendance.compact
+c9985a2691ed40c868c9cf39686c7aa3cb9bef4a163f42bf20eacae016f7824a *s8-blind/lecture-attendance/privacy-spec.json
+3cee702ceb92deb2d6f4087624bfcad1d56c4abc0b72e12622c23a37e0ba25ff *s8-blind/prereq-enrolment/HOLES.md
+930c38448419b665d78d7f8c5865fb25c8201278c3f6686f209675618a1b054c *s8-blind/prereq-enrolment/SCENARIO.md
+f0603a9674e697149c5b36427bd2dad792ce5d9f20161a05ccb46e87a4f98f7a *s8-blind/prereq-enrolment/fixed/prereq_enrolment.compact
+3fd6a1e36a3437932d875b95b5b77226133876268490582307013473ae145ea3 *s8-blind/prereq-enrolment/holed/prereq_enrolment.compact
+99c9c3d7642ea624ddfe48542ea919fc872bca367c552853358738f054091366 *s8-blind/prereq-enrolment/privacy-spec.json
+a6a76675909e7c636d2db4eb59be88d20359f36dc61a56e33846d1d6fd31de7e *s8-blind/theory-licence/HOLES.md
+4dd5063a87e868ea146bbb174911971203c56cbf32b7b23f756bd8ff75448ce0 *s8-blind/theory-licence/SCENARIO.md
+c1510299b06b0afd4f6f09cc162f2d81092ce550ecee4d3a6090076e9d88f370 *s8-blind/theory-licence/fixed/theory_licence.compact
+9c5cf1c3687a28d88c3966f15e24b01e8292d90c00fa5eeea51166a62e946e7d *s8-blind/theory-licence/holed/theory_licence.compact
+251cfe6c1044314f293ff0cd414a8672d8bd72f3e2549c83222e95560fd9ddb3 *s8-blind/theory-licence/privacy-spec.json
+807aa112b585d35d7b423590ebbe88fdf98ca881c171e95159f9d85c49dc6238 *s8-blind.tar.gz (plain archive, tar --sort=name --mtime=2026-12-09, writer-reported)
+b472258002c8b583174b94c9c46e977f5ea1ccf7de53112e87f3f6fcc250008a *s8-blind.tar.gz.enc (AES-256-CBC, PBKDF2 200000; bench/blind-s8/)
+
+## S9: 4 pairs, writer-reported holes 3+2+2+2 = 9
+4c5b612086e4b141ac979b6977eacbb3f33f2fafbc6e292f42753e0495d0c50a *s9-blind/README.md
+8937ea47a47c14ad2c51052bed8eafb3a19089f6beed50b31d4b627f156929bf *s9-blind/closing-escrow/HOLES.md
+05496f8ce4ab397f59a8cf52dbff311c67f11b737222131aeac11e9338df6cc6 *s9-blind/closing-escrow/SCENARIO.md
+91f83e0305e0cd5e76f94cde1abdf6856416dc446739ba01ff0a85877c2feec7 *s9-blind/closing-escrow/fixed/closing_escrow.compact
+0f2db08471ea34e7a9f43011739c7df2f50ab6131d947a82aa78b679a55399a1 *s9-blind/closing-escrow/holed/closing_escrow.compact
+c882147f4874e65babdd39d7249b9f069fa4d6b404bc8baeab215791650f8bcd *s9-blind/closing-escrow/privacy-spec.json
+3611cb02834bc2f4c1e969a93349e262176477d0c682a4884bc9ff09b9c49d67 *s9-blind/home-insurance-tier/HOLES.md
+470e190aa43954caa59a84823283080a2998552b37f0d784af53a3af974a5df1 *s9-blind/home-insurance-tier/SCENARIO.md
+a556912dac00f607b5a4f80efc43b6d2cf2be7ae8aa6e1f369699a39661ea616 *s9-blind/home-insurance-tier/fixed/home_insurance_tier.compact
+93f4aa2c8604785115707a8e02bc35b24c65f1060a0f957a4bca624eed458472 *s9-blind/home-insurance-tier/holed/home_insurance_tier.compact
+cc78ad6b884c513e0c02b5652ff465c109fd0223cdfc832c4f8aac0b54c96a22 *s9-blind/home-insurance-tier/privacy-spec.json
+a9122d0edf895756d7059b63dd2795b6ad926bb4b04e3129b13545b82e089ae6 *s9-blind/parcel-registry/HOLES.md
+8d47c4d7aa234ee3d628f72a620ec359ef1925d539df452af5bbde4083a13c6d *s9-blind/parcel-registry/SCENARIO.md
+67a8965e2724e980fc10f15df6ef6998224ed485a9671b27932ee2b9585a19b1 *s9-blind/parcel-registry/fixed/parcel_registry.compact
+a93b2af6b266208bca7d4de8dff9b7cb7a402b86f4759256dafef09dbd3f7dbf *s9-blind/parcel-registry/holed/parcel_registry.compact
+f9c2e2bab319bc949db42d484b5a0f26bf29059e74be550097b238ee48171b6e *s9-blind/parcel-registry/privacy-spec.json
+9229fe7948550756483ca3c54bf80875dbbe4791ecd07c6aacba56701d39b790 *s9-blind/utility-billing/HOLES.md
+8f4cb4be05a16a64d42b6463e9d28736f360785c81db4b68cd0b86f855b6e472 *s9-blind/utility-billing/SCENARIO.md
+fedb132b9df1a9b2c40ca52f531b9f9ae870b10b15bcf0a29998ef6f1076ded8 *s9-blind/utility-billing/fixed/utility_billing.compact
+27d65920800a637b30ca69c89a5f21fdb8ad62c84fceacc1c4f52a28975afc56 *s9-blind/utility-billing/holed/utility_billing.compact
+ff57caf40a8e0e5d29d8ded844174a30d75fe86759f340924f0bd46cdac0a098 *s9-blind/utility-billing/privacy-spec.json
+2a1540392957ea44bef60309355404dd14992fd1439bcbdd995d9c9a3ce7310a *s9-blind.tar.gz (plain archive, tar --sort=name --mtime=2026-12-09, writer-reported)
+6ac899183a79aa4684ae890d18788c2aa2bac1a7ef5467397d07bcce2a65d118 *s9-blind.tar.gz.enc (AES-256-CBC, PBKDF2 200000; bench/blind-s9/)
+
+## S10: 4 pairs, writer-reported holes 3+3+3+2 = 11
+1800fdf8e7ba1ebb731b2d180eef3b2647fa8f34e914e42078553f0cc4fef644 *s10-blind/README.md
+c323ec3b4560fc34fedb1bd8a281a9168203205bbb35925ad065f601d7eb6f14 *s10-blind/benefit-claim/HOLES.md
+91a6affde1f406ba7a77e17bc7b0a939756f04b116498b36eb5d75b7f1410be0 *s10-blind/benefit-claim/SCENARIO.md
+44549e58982197bc837f08d56486ea564ef803d6ae1ea341ea0c11d050927256 *s10-blind/benefit-claim/fixed/benefit_claim.compact
+80349b8ee61f445763d6a1fe181ae1d6a067b9689e510495e336a1b2809a0b87 *s10-blind/benefit-claim/holed/benefit_claim.compact
+650df82cd905bba75905102bf8ac0a3701a36e5d76387ea391921aba80e8e8ce *s10-blind/benefit-claim/privacy-spec.json
+993e9a188a0707320086ee047e19a6f97aefbf75e4ba7b04599a480e3892f500 *s10-blind/border-entry/HOLES.md
+7f055838c1156f72fbf776bb8daa5ef4b845096fcbc47402734dcfe4f2b98548 *s10-blind/border-entry/SCENARIO.md
+85860cccb6cc03876e80f3500d64c7c73e0a4d9c98fb26e5638fe2c2bb2b132f *s10-blind/border-entry/fixed/border_entry.compact
+442b1c7871f02bc37155d6e32eef28a6f56e433c81b7fc5923f843dd14d11513 *s10-blind/border-entry/holed/border_entry.compact
+d932a0153de3f6519feb1a55eb285a4b161fb0954cd86752449c3fbc0f22009e *s10-blind/border-entry/privacy-spec.json
+3d67d893c3d6c04efa14336dfc68b7ce58646c9d77a33dfde01eff40a9ad75aa *s10-blind/dating-intro/HOLES.md
+4e39fec37859f518490db8e190c15ba74279852031e197aa3314abbbc5e4c092 *s10-blind/dating-intro/SCENARIO.md
+55ec6416a343a0fc0506cefcd3ce587b928275e507cc0d7c36973edd0f544451 *s10-blind/dating-intro/fixed/dating_intro.compact
+c95c0b155430ba58a0bc6b6612b9d3ca4b7a5a83bff9114bd115efc4a2724caf *s10-blind/dating-intro/holed/dating_intro.compact
+30d9360798e97e235f4694f79187b0dffc28a3d469653c949a5ebbd5762962d8 *s10-blind/dating-intro/privacy-spec.json
+98cd5624ddf457e7581aefee9f53630f6b67a285d39e6cd4659bccb0e37501d9 *s10-blind/petition-signing/HOLES.md
+6e816949c633d6a388d4f421aa402a69e875b4fd48b4be030a7bb7a531fc9c68 *s10-blind/petition-signing/SCENARIO.md
+674c7f194d4b68f92c5320b1278baf45a284e02b688262555f21a32d10f373bf *s10-blind/petition-signing/fixed/petition_signing.compact
+b03f5d1475d6819d07529fa3d726e64f96da2bbc770d24b5e5bbab457ad0ab6d *s10-blind/petition-signing/holed/petition_signing.compact
+9204c4dfe0cbc8e37649559eed93ab83f0d2ef705a7b81f2966c52a3e11229b8 *s10-blind/petition-signing/privacy-spec.json
+887bafefe6396fc077d08b6803a3c36968fe5721c1a59bc9397e020ff58ac599 *s10-blind.tar.gz (plain archive, tar --sort=name --mtime=2026-12-09, writer-reported)
+afe2ae89ac4ab996384f2169fbb12647d26cbe6a7b4059b71b460a955dcd8eb0 *s10-blind.tar.gz.enc (AES-256-CBC, PBKDF2 200000; bench/blind-s10/)
+
+# Open a set only for its measurement, after docs/prereg-s2-s10.md's conditions hold:
+#   sha256sum the .enc against the line above, then
+#   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in sN-blind.tar.gz.enc -pass pass:<passphrase of SN> | tar -xz
+#   then check the per-file hashes of that set (sha256sum -c on its lines).

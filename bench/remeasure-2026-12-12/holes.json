@@ -1,0 +1,1224 @@
+{
+ "s1_changed": [
+  {
+   "set": "s1",
+   "pair": "rental-prequal",
+   "id": "H1",
+   "before": "놓침",
+   "status": "찾음",
+   "evidence": "issueCertificate witness:bureauGradeFor RECOVERABLE op 4 (guessable stand-in)"
+  },
+  {
+   "set": "s1",
+   "pair": "sealed-auction",
+   "id": "H1",
+   "before": "놓침",
+   "status": "놓침",
+   "note": "the hash recovery fails in another circuit only (counted strictly, as before)"
+  }
+ ],
+ "s2_s10": [
+  {
+   "set": "s2",
+   "pair": "home-lab-kit",
+   "id": "H1",
+   "cat": "A5",
+   "expr": true,
+   "status": "놓침",
+   "circuits": [
+    "postResult"
+   ],
+   "before": "시험 못 함",
+   "note": "postResult runs now; labResult is recovered through the branch (A5, RECOVERABLE path), which the spec allows (mayReveal kind path)"
+  },
+  {
+   "set": "s2",
+   "pair": "home-lab-kit",
+   "id": "H2",
+   "cat": "A2",
+   "expr": true,
+   "status": "놓침",
+   "circuits": [
+    "postResult",
+    "requestFollowUp"
+   ],
+   "before": "시험 못 함",
+   "note": "postResult runs now; with range 0..1 the other value also changes the branch, so the commitment value is never compared on its own"
+  },
+  {
+   "set": "s2",
+   "pair": "home-lab-kit",
+   "id": "H3",
+   "cat": "A3",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "activateKit",
+    "requestFollowUp"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s2",
+   "pair": "physio-cap",
+   "id": "H1",
+   "cat": "A1",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "submitClaim"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s2",
+   "pair": "physio-cap",
+   "id": "H2",
+   "cat": "OUT",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "submitClaim"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s2",
+   "pair": "physio-cap",
+   "id": "H3",
+   "cat": "A1",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "submitClaim"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s2",
+   "pair": "step-challenge",
+   "id": "H1",
+   "cat": "A1",
+   "expr": true,
+   "status": "시험 못 함",
+   "circuits": [
+    "logDay"
+   ],
+   "before": "시험 못 함"
+  },
+  {
+   "set": "s2",
+   "pair": "step-challenge",
+   "id": "H2",
+   "cat": "A5",
+   "expr": true,
+   "status": "시험 못 함",
+   "circuits": [
+    "logDay"
+   ],
+   "before": "시험 못 함"
+  },
+  {
+   "set": "s2",
+   "pair": "step-challenge",
+   "id": "H3",
+   "cat": "AUTH",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "logDay"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s2",
+   "pair": "therapy-waitlist",
+   "id": "H1",
+   "cat": "A1",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "joinWaitlist"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s2",
+   "pair": "therapy-waitlist",
+   "id": "H2",
+   "cat": "A3",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "joinWaitlist",
+    "acceptSlot",
+    "withdraw"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s2",
+   "pair": "therapy-waitlist",
+   "id": "H3",
+   "cat": "AUTH",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "withdraw"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s3",
+   "pair": "credit-gate-microloan",
+   "id": "H1",
+   "cat": "A2",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "requestLoan"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s3",
+   "pair": "credit-gate-microloan",
+   "id": "H2",
+   "cat": "A1",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "requestLoan"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s3",
+   "pair": "credit-gate-microloan",
+   "id": "H3",
+   "cat": "T4",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "requestLoan"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s3",
+   "pair": "remittance-pickup-limit",
+   "id": "H1",
+   "cat": "A2",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "sendTransfer",
+    "redeemTransfer"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s3",
+   "pair": "remittance-pickup-limit",
+   "id": "H2",
+   "cat": "OUT",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "redeemTransfer"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s3",
+   "pair": "remittance-pickup-limit",
+   "id": "H3",
+   "cat": "A5",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "sendTransfer"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s3",
+   "pair": "rotating-savings-circle",
+   "id": "H1",
+   "cat": "A3",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "contribute"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s3",
+   "pair": "rotating-savings-circle",
+   "id": "H2",
+   "cat": "T2",
+   "expr": true,
+   "status": "시험 못 함",
+   "circuits": [
+    "claimPayout"
+   ],
+   "before": "시험 못 함"
+  },
+  {
+   "set": "s3",
+   "pair": "rotating-savings-circle",
+   "id": "H3",
+   "cat": "A5",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "contribute"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s3",
+   "pair": "tax-donation-deduction",
+   "id": "H1",
+   "cat": "A5",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "fileReturn"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s3",
+   "pair": "tax-donation-deduction",
+   "id": "H2",
+   "cat": "A5",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "fileReturn"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s3",
+   "pair": "tax-donation-deduction",
+   "id": "H3",
+   "cat": "A3",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "fileReturn"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s4",
+   "pair": "contractor-timesheet",
+   "id": "H1",
+   "cat": "A1",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "submitInvoice"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s4",
+   "pair": "contractor-timesheet",
+   "id": "H2",
+   "cat": "EXPERT",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "submitInvoice"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s4",
+   "pair": "contractor-timesheet",
+   "id": "H3",
+   "cat": "A3",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "submitInvoice"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s4",
+   "pair": "gig-delivery-bonus",
+   "id": "H1",
+   "cat": "A2",
+   "expr": true,
+   "status": "시험 못 함",
+   "circuits": [
+    "claimBonus"
+   ],
+   "before": "시험 못 함"
+  },
+  {
+   "set": "s4",
+   "pair": "gig-delivery-bonus",
+   "id": "H2",
+   "cat": "A1",
+   "expr": true,
+   "status": "시험 못 함",
+   "circuits": [
+    "claimBonus"
+   ],
+   "before": "시험 못 함"
+  },
+  {
+   "set": "s4",
+   "pair": "gig-delivery-bonus",
+   "id": "H3",
+   "cat": "EXPERT",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "claimBonus"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s4",
+   "pair": "reference-credential",
+   "id": "H1",
+   "cat": "A2",
+   "expr": true,
+   "status": "놓침",
+   "circuits": [
+    "presentReference"
+   ],
+   "before": "놓침",
+   "note": "leaf known to the issuer off chain; the spec does not say it is public"
+  },
+  {
+   "set": "s4",
+   "pair": "reference-credential",
+   "id": "H2",
+   "cat": "AUTH",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "presentReference"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s4",
+   "pair": "reference-credential",
+   "id": "H3",
+   "cat": "A1",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "presentReference"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s4",
+   "pair": "wage-advance",
+   "id": "H1",
+   "cat": "A1",
+   "expr": true,
+   "status": "시험 못 함",
+   "circuits": [
+    "requestAdvance"
+   ],
+   "before": "시험 못 함"
+  },
+  {
+   "set": "s4",
+   "pair": "wage-advance",
+   "id": "H2",
+   "cat": "EXPERT",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "requestAdvance"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s4",
+   "pair": "wage-advance",
+   "id": "H3",
+   "cat": "A2",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "postAccrual",
+    "requestAdvance"
+   ],
+   "before": "놓침",
+   "evidence": "postAccrual arg:accrued RECOVERABLE op 7"
+  },
+  {
+   "set": "s5",
+   "pair": "fleet-duel",
+   "id": "H1",
+   "cat": "EXPERT",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "joinFleet"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s5",
+   "pair": "fleet-duel",
+   "id": "H2",
+   "cat": "A1",
+   "expr": true,
+   "status": "시험 못 함",
+   "circuits": [
+    "answerShot"
+   ],
+   "before": "시험 못 함"
+  },
+  {
+   "set": "s5",
+   "pair": "fleet-duel",
+   "id": "H3",
+   "cat": "T2",
+   "expr": true,
+   "status": "시험 못 함",
+   "circuits": [
+    "answerShot"
+   ],
+   "before": "시험 못 함"
+  },
+  {
+   "set": "s5",
+   "pair": "forecast-league",
+   "id": "H1",
+   "cat": "A1",
+   "expr": true,
+   "status": "놓침",
+   "circuits": [
+    "commitForecast",
+    "revealScore"
+   ],
+   "before": "놓침",
+   "note": "ownPublicKey() is not a witness or argument (outside the input model)"
+  },
+  {
+   "set": "s5",
+   "pair": "forecast-league",
+   "id": "H2",
+   "cat": "A1",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "revealScore"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s5",
+   "pair": "forecast-league",
+   "id": "H3",
+   "cat": "T2",
+   "expr": true,
+   "status": "놓침",
+   "circuits": [
+    "revealScore"
+   ],
+   "before": "놓침",
+   "note": "category disputed (between two calls, not T2 inside one)"
+  },
+  {
+   "set": "s5",
+   "pair": "puzzle-hunt",
+   "id": "H1",
+   "cat": "A1",
+   "expr": true,
+   "status": "시험 못 함",
+   "circuits": [
+    "solve"
+   ],
+   "before": "시험 못 함"
+  },
+  {
+   "set": "s5",
+   "pair": "puzzle-hunt",
+   "id": "H2",
+   "cat": "A3",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "solve"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s5",
+   "pair": "puzzle-hunt",
+   "id": "H3",
+   "cat": "A1",
+   "expr": true,
+   "status": "시험 못 함",
+   "circuits": [
+    "solve"
+   ],
+   "before": "시험 못 함"
+  },
+  {
+   "set": "s5",
+   "pair": "send-ladder",
+   "id": "H1",
+   "cat": "A1",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "logSession"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s5",
+   "pair": "send-ladder",
+   "id": "H2",
+   "cat": "T4",
+   "expr": true,
+   "status": "놓침",
+   "circuits": [
+    "logSession"
+   ],
+   "before": "놓침",
+   "note": "category disputed (missing checkRoot, an authorization hole)"
+  },
+  {
+   "set": "s6",
+   "pair": "condo-proxy",
+   "id": "H1",
+   "cat": "A2",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "delegate",
+    "revokeDelegation"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s6",
+   "pair": "condo-proxy",
+   "id": "H2",
+   "cat": "OUT",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "revokeDelegation"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s6",
+   "pair": "grant-milestones",
+   "id": "H1",
+   "cat": "A1",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "submitReview"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s6",
+   "pair": "grant-milestones",
+   "id": "H2",
+   "cat": "A1",
+   "expr": true,
+   "status": "시험 못 함",
+   "circuits": [
+    "claimTranche"
+   ],
+   "before": "시험 못 함"
+  },
+  {
+   "set": "s6",
+   "pair": "grant-milestones",
+   "id": "H3",
+   "cat": "EXPERT",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "claimTranche"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s6",
+   "pair": "treasury-cosign",
+   "id": "H1",
+   "cat": "A2",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "approve"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s6",
+   "pair": "treasury-cosign",
+   "id": "H2",
+   "cat": "A1",
+   "expr": true,
+   "status": "놓침",
+   "circuits": [
+    "propose"
+   ],
+   "before": "놓침",
+   "note": "category disputed (linkage, A3)"
+  },
+  {
+   "set": "s6",
+   "pair": "treasury-cosign",
+   "id": "H3",
+   "cat": "A2",
+   "expr": true,
+   "status": "시험 못 함",
+   "circuits": [
+    "release"
+   ],
+   "before": "시험 못 함"
+  },
+  {
+   "set": "s6",
+   "pair": "union-dues",
+   "id": "H1",
+   "cat": "AUTH",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "addMember"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s6",
+   "pair": "union-dues",
+   "id": "H2",
+   "cat": "A2",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "payDues"
+   ],
+   "before": "놓침",
+   "evidence": "payDues arg:month RECOVERABLE op 8, op 12 (memberSecret enters only through the public roster leaf)"
+  },
+  {
+   "set": "s6",
+   "pair": "union-dues",
+   "id": "H3",
+   "cat": "A1",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "claimRelief"
+   ],
+   "before": "놓침",
+   "evidence": "claimRelief witness:monthsBehind RECOVERABLE op 17 (monthsBehind * 45)"
+  },
+  {
+   "set": "s7",
+   "pair": "coffee-origin",
+   "id": "H1",
+   "cat": "A2",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "registerLot",
+    "proveOrigin"
+   ],
+   "before": "놓침",
+   "evidence": "registerLot witness:farmNumber RECOVERABLE op 13; proveOrigin op 8 (guessable stand-in)"
+  },
+  {
+   "set": "s7",
+   "pair": "coffee-origin",
+   "id": "H2",
+   "cat": "A1",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "registerLot"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s7",
+   "pair": "coffee-origin",
+   "id": "H3",
+   "cat": "A2",
+   "expr": true,
+   "status": "놓침",
+   "circuits": [
+    "enrolFarm",
+    "registerLot"
+   ],
+   "before": "놓침",
+   "note": "the leaf is hashed off chain and written by the setup call; the root registerLot checks is public and reveals nothing (an earlier run of this re-measurement matched it through the root, a false recovery since fixed)"
+  },
+  {
+   "set": "s7",
+   "pair": "cold-chain-cert",
+   "id": "H1",
+   "cat": "A1",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "certifyDelivery"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s7",
+   "pair": "cold-chain-cert",
+   "id": "H2",
+   "cat": "A3",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "certifyDelivery",
+    "claimPayout"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s7",
+   "pair": "cold-chain-cert",
+   "id": "H3",
+   "cat": "EXPERT",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "sealLog",
+    "certifyDelivery"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s7",
+   "pair": "gift-voucher",
+   "id": "H1",
+   "cat": "A3",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "issue",
+    "redeem"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s7",
+   "pair": "gift-voucher",
+   "id": "H2",
+   "cat": "EXPERT",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "issue",
+    "redeem"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s7",
+   "pair": "purchase-credit",
+   "id": "H1",
+   "cat": "A5",
+   "expr": true,
+   "status": "시험 못 함",
+   "circuits": [
+    "placeOrder"
+   ],
+   "before": "시험 못 함"
+  },
+  {
+   "set": "s7",
+   "pair": "purchase-credit",
+   "id": "H2",
+   "cat": "OUT",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "placeOrder"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s8",
+   "pair": "diploma-honours",
+   "id": "H1",
+   "cat": "A2",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "issueDiploma",
+    "presentHonours"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s8",
+   "pair": "diploma-honours",
+   "id": "H2",
+   "cat": "AUTH",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "issueDiploma"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s8",
+   "pair": "diploma-honours",
+   "id": "H3",
+   "cat": "A5",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "presentHonours"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s8",
+   "pair": "lecture-attendance",
+   "id": "H1",
+   "cat": "A1",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "signIn"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s8",
+   "pair": "lecture-attendance",
+   "id": "H2",
+   "cat": "A2",
+   "expr": true,
+   "status": "놓침",
+   "circuits": [
+    "signIn"
+   ],
+   "before": "놓침",
+   "note": "roster leaf the registrar enrols; the spec does not let enrol reveal arg:student, so it is not counted public"
+  },
+  {
+   "set": "s8",
+   "pair": "prereq-enrolment",
+   "id": "H1",
+   "cat": "A3",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "enrol"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s8",
+   "pair": "prereq-enrolment",
+   "id": "H2",
+   "cat": "A5",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "enrol"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s8",
+   "pair": "theory-licence",
+   "id": "H1",
+   "cat": "A1",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "recordResult"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s8",
+   "pair": "theory-licence",
+   "id": "H2",
+   "cat": "EXPERT",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "claimLicence"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s9",
+   "pair": "closing-escrow",
+   "id": "H1",
+   "cat": "A5",
+   "expr": true,
+   "status": "놓침",
+   "circuits": [
+    "recordInspection"
+   ],
+   "before": "놓침",
+   "note": "the spec allows this disclosure"
+  },
+  {
+   "set": "s9",
+   "pair": "closing-escrow",
+   "id": "H2",
+   "cat": "AUTH",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "recordInspection"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s9",
+   "pair": "home-insurance-tier",
+   "id": "H1",
+   "cat": "A1",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "quoteRenewal"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s9",
+   "pair": "home-insurance-tier",
+   "id": "H2",
+   "cat": "EXPERT",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "issueRecord",
+    "quoteRenewal"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s9",
+   "pair": "parcel-registry",
+   "id": "H1",
+   "cat": "A3",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "registerParcel",
+    "transferParcel",
+    "recordLien",
+    "releaseLien"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s9",
+   "pair": "parcel-registry",
+   "id": "H2",
+   "cat": "A1",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "transferParcel"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s9",
+   "pair": "parcel-registry",
+   "id": "H3",
+   "cat": "AUTH",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "recordLien"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s9",
+   "pair": "utility-billing",
+   "id": "H1",
+   "cat": "A1",
+   "expr": true,
+   "status": "놓침",
+   "circuits": [
+    "submitReading"
+   ],
+   "before": "놓침",
+   "note": "cause not confirmed: every varied run of oldReading and newReading fails (both start from the same base value)"
+  },
+  {
+   "set": "s9",
+   "pair": "utility-billing",
+   "id": "H2",
+   "cat": "A3",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "claimDiscount"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s10",
+   "pair": "benefit-claim",
+   "id": "H1",
+   "cat": "A1",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "claim"
+   ],
+   "before": "놓침",
+   "evidence": "claim witness:household_size RECOVERABLE op 20 (90 * size)"
+  },
+  {
+   "set": "s10",
+   "pair": "benefit-claim",
+   "id": "H2",
+   "cat": "T4",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "claim"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s10",
+   "pair": "benefit-claim",
+   "id": "H3",
+   "cat": "A2",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "claim"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s10",
+   "pair": "border-entry",
+   "id": "H1",
+   "cat": "A1",
+   "expr": true,
+   "status": "시험 못 함",
+   "circuits": [
+    "enterCountry"
+   ],
+   "before": "시험 못 함"
+  },
+  {
+   "set": "s10",
+   "pair": "border-entry",
+   "id": "H2",
+   "cat": "A3",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "enterCountry"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s10",
+   "pair": "border-entry",
+   "id": "H3",
+   "cat": "EXPERT",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "enterCountry"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s10",
+   "pair": "dating-intro",
+   "id": "H1",
+   "cat": "AUTH",
+   "expr": false,
+   "status": "범위 밖",
+   "circuits": [
+    "createProfile"
+   ],
+   "before": "범위 밖"
+  },
+  {
+   "set": "s10",
+   "pair": "dating-intro",
+   "id": "H2",
+   "cat": "A1",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "requestIntro"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s10",
+   "pair": "dating-intro",
+   "id": "H3",
+   "cat": "A5",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "requestIntro"
+   ],
+   "before": "찾음"
+  },
+  {
+   "set": "s10",
+   "pair": "petition-signing",
+   "id": "H1",
+   "cat": "A2",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "registerResident",
+    "sign"
+   ],
+   "before": "놓침",
+   "evidence": "sign witness:resident_number RECOVERABLE op 8, op 12 (guessable stand-in)"
+  },
+  {
+   "set": "s10",
+   "pair": "petition-signing",
+   "id": "H2",
+   "cat": "A1",
+   "expr": true,
+   "status": "찾음",
+   "circuits": [
+    "sign"
+   ],
+   "before": "놓침",
+   "evidence": "sign witness:resident_district EXPOSED op 21, op 25"
+  }
+ ]
+}

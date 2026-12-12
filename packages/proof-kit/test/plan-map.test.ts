@@ -13,7 +13,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,26 +28,62 @@ import { attack, loadCompiled, loadSpec } from "../src/index.js";
  * not tested. Whether a first-time reader can read it is a person test; this checks that
  * the page holds the answers to its four questions for split-witness.
  */
-type Value = { input: string; label: string; result: { st: string; text: string } };
+type Value = {
+	input: string;
+	label: string;
+	assumed?: boolean;
+	why?: string | null;
+	result: { st: string; text: string };
+};
 type View = {
+	check?: { open: number; unhandled: number };
 	places: { id: string; values: Value[] }[];
+	progress?: { steps: number; placed: number; undecided: number };
+	undecided?: Value[];
 	unlisted: Value[];
 	diffs: { name: string; step: string; meaning: string; next: string }[];
+	clues?: { name: string; step: string }[];
+	notes?: { title: string; items: string[] }[];
 	untested: { name: string }[];
 	quiet: string[];
 	noSpec: string | null;
 	checks: { name: string; meaning: string }[];
 	pending?: boolean;
-	counts: { untestable: number } | null;
+	counts: { untestable: number; unshown?: number } | null;
 };
-type Spec = Record<string, unknown>;
+// biome-ignore lint/suspicious/noExplicitAny: test specs are loose JSON
+type Spec = Record<string, any>;
 const planMap = (await import(
 	new URL("../../../plugins/proof-kit/scripts/plan-map.mjs", import.meta.url).href
 )) as {
 	view: (spec: Spec | null, report: unknown, title: string, source?: string) => View;
-	render: (spec: Spec | null, views: View[]) => string;
+	render: (spec: Spec | null, views: View[], live?: { stamp: string; src: string }) => string;
+	undecided: (spec: Spec) => string[];
+	planCheck: (spec: Spec) => {
+		steps: { type: string | null; needs: string | null; chosen: string | null; open: boolean }[];
+		typed: number;
+		open: number;
+		unhandled: number;
+		asked: boolean;
+		lifecycle: { label: string; state: string; text: string }[];
+		benefit: { state: string; oneSided: boolean | null; adopter?: string } | null;
+		conflicts: { between: string[]; chosen: string | null; open: boolean }[];
+	};
+	planExtras: (
+		spec: Spec,
+		report?: unknown,
+	) => {
+		flow: { name: string; uses: string[]; labels: string[]; seen: string | null }[];
+		knows: { rows: { who: string; sees: string[]; not: string[] }[]; confirmed: boolean };
+		limits: { text: string; after: string | null }[];
+		assumed: { what: string; chose: string | null; why: string | null }[];
+		reviewed: boolean;
+		clashes: { between: string[]; leaks: string | null; chosen: string | null }[];
+		clashOpen: number;
+	};
 	promises: (spec: Spec) => { input: string; places: Set<string> }[];
-	resultFor: (report: unknown, input: string) => unknown;
+	resultFor: (report: unknown, input: string, places?: Set<string>, ranged?: boolean) => unknown;
+	stepName: (does: string) => string;
 };
 
 const specFile = fileURLToPath(
@@ -59,6 +97,29 @@ const place = (v: View, id: string) =>
 	(v.places.find((p) => p.id === id)?.values ?? []).map((x) => x.label);
 
 describe("plan map", () => {
+	it("keeps a comma inside a number in the step name, and shows who acts at each step", () => {
+		expect(planMap.stepName("1회 2,000원 적립, 회원만")).toBe("1회 2,000원 적립");
+		expect(planMap.stepName("티켓 발급,주최자만")).toBe("티켓 발급");
+		const s = {
+			contract: "points.compact",
+			hidden: [{ input: "witness:card" }],
+			story: {
+				labels: { "witness:card": "카드 번호" },
+				steps: [
+					{ actor: "손님", does: "1회 2,000원 적립, 회원만", circuit: "earn" },
+					{ actor: "가게", does: "포인트 사용, 잔액 안에서", circuit: "spend" },
+				],
+			},
+		};
+		const x = planMap.planExtras(s);
+		expect(x.flow.map((f) => f.name)).toEqual(["1회 2,000원 적립", "포인트 사용"]);
+		const html = planMap.render(s, [planMap.view(s, null, "A")]);
+		expect(html).toContain("1회 2,000원 적립");
+		expect(html).not.toMatch(/>1회 2</);
+		// The board is drawn in the page from the data: each step carries who acts.
+		expect(html).toContain('"n":"1회 2,000원 적립","a":"손님"');
+		expect(html).toContain('"n":"포인트 사용","a":"가게"');
+	});
 	it("puts every spec value in the promised place", () => {
 		const p = planMap.promises(spec);
 		const where = Object.fromEntries(p.map((x) => [x.input, [...x.places].join(",")]));
@@ -101,8 +162,8 @@ describe("plan map", () => {
 	it("never reads an empty difference list as safe", () => {
 		const report = { units: [], summary: { failures: 0, untestable: 0, runs: 0 } };
 		const html = planMap.render(spec, [planMap.view(spec, report, "A")]);
-		expect(html).toContain("시험 안 한 범위");
-		expect(html).toContain("안전 증명 아님");
+		expect(html).toContain("테스트하지 않은 항목");
+		expect(html).toContain("테스트 범위에만 해당합니다");
 		expect(html).not.toContain("<script src");
 	});
 
@@ -113,8 +174,437 @@ describe("plan map", () => {
 		expect(results.length).toBe(4);
 		expect(new Set(results)).toEqual(new Set(["실행 전"]));
 		const html = planMap.render(spec, [v]);
-		expect(html).toContain("아직 실행 전");
+		expect(html).toContain("아직 실행하지 않았습니다");
 		expect(v.counts).toBeNull();
+	});
+
+	it("shows a plan still being made: steps, and the values that have no place yet", () => {
+		// What /proof:spec saves right after step 1: the story only.
+		const draft = { contract: "pass.compact", story: spec.story };
+		const v = planMap.view(draft, null, "A", "privacy-spec.json");
+		expect(v.progress).toEqual({ steps: 2, placed: 0, undecided: 4 });
+		expect(v.undecided?.map((x) => x.label)).toEqual(["발급자 비밀", "생년", "패스 비밀", "시즌"]);
+		expect(new Set(v.undecided?.map((x) => x.result.text))).toEqual(new Set(["위치 미정"]));
+		// After the user agreed to one item: it moves to its place, the rest stay open.
+		const next = { ...draft, hidden: [{ input: "witness:birth_year" }] };
+		const v2 = planMap.view(next, null, "A", "privacy-spec.json");
+		expect(v2.progress).toEqual({ steps: 2, placed: 1, undecided: 3 });
+		expect(place(v2, "device")).toEqual(["생년"]);
+		expect(planMap.undecided(next)).not.toContain("witness:birth_year");
+		// The finished spec leaves nothing open.
+		expect(planMap.undecided(spec)).toEqual([]);
+		expect(planMap.render(draft, [v])).toContain("위치 미정");
+	});
+
+	it("puts the plan check on the plan: sentence types, open choices, lifecycle answers", () => {
+		const auction = {
+			story: {
+				actors: ["입찰자", "주최자"],
+				steps: [
+					{ actor: "입찰자", does: "봉인 입찰", circuit: "bid", type: "own-fact" },
+					{ actor: "주최자", does: "최고가 낙찰", circuit: "settle", type: "compare" },
+					{ actor: "주최자", does: "낙찰 취소", circuit: "cancel" },
+				],
+				lifecycle: {
+					ends: "마감 시각, 주최자 공개 값",
+					leaves: "not handled",
+					loses: "재입찰 없음 (assumed)",
+				},
+			},
+		};
+		const c = planMap.planCheck(auction);
+		expect(c.steps.map((x) => x.type)).toEqual(["본인 값에 관한 사실", "비교", null]);
+		// A comparison of several people's hidden values is open until the user's choice is written.
+		expect(c.steps.map((x) => x.open)).toEqual([false, true, false]);
+		expect(c.open).toBe(1);
+		expect(c.lifecycle.map((x) => x.state)).toEqual([
+			"answered",
+			"unhandled",
+			"assumed",
+			"unasked",
+			"unasked",
+			"unasked",
+		]);
+		expect(c.unhandled).toBe(4);
+		const html = planMap.render(auction, [planMap.view(auction, null, "A")]);
+		expect(html).toContain("미결정");
+		expect(html).toContain("재입찰 없음 (가정)");
+		expect(html).toContain("미처리");
+
+		const settled = structuredClone(auction);
+		Object.assign(settled.story.steps[1], { needs: "커밋 뒤 공개, 공개하지 않으면 탈락" });
+		const c2 = planMap.planCheck(settled);
+		expect(c2.open).toBe(0);
+		expect(c2.steps[1].chosen).toBe("커밋 뒤 공개, 공개하지 않으면 탈락");
+		// A story without types or lifecycle (older specs) shows the plan as before.
+		const plain = planMap.planCheck(spec);
+		expect(plain.typed + plain.open + plain.unhandled).toBe(0);
+		expect(plain.asked).toBe(false);
+		// With a report the check stays on the page and is named as not tested by a run.
+		const report = { units: [], summary: { failures: 0, untestable: 0, runs: 0 } };
+		expect(planMap.view(auction, report, "A")).toMatchObject({ check: { open: 1, unhandled: 4 } });
+	});
+
+	it("shows who gains from the hiding and promises that collide, open until the user picks", () => {
+		const ticket: Spec = {
+			story: {
+				actors: ["관람객", "주최자"],
+				steps: [{ actor: "관람객", does: "입장", circuit: "enter", type: "once" }],
+				lifecycle: { reissue: "새 표 발급, 옛 표는 무효 목록에 올림" },
+				benefit: {
+					adopter: "주최자",
+					gains: { 관람객: "좌석이 알려지지 않음", 주최자: "nothing" },
+				},
+				conflicts: [{ between: ["분실하면 재발급", "누가 가진 표인지 아무도 모름"] }],
+			},
+		};
+		const c = planMap.planCheck(ticket);
+		expect(c.benefit).toMatchObject({ state: "one-sided", oneSided: true, adopter: "주최자" });
+		expect(c.conflicts[0].open).toBe(true);
+		expect(c.open).toBe(2);
+		const html = planMap.render(ticket, [planMap.view(ticket, null, "A")]);
+		expect(html).toContain("비공개의 이점");
+		expect(html).toContain("도입 주체(주최자)가 얻는 이점 없음");
+		expect(html).toContain("분실하면 재발급 ↔ 누가 가진 표인지 아무도 모름");
+		expect(html).toContain("<b>재발급</b> 새 표 발급, 옛 표는 무효 목록에 올림");
+
+		const settled = structuredClone(ticket);
+		settled.story.benefit.gains.주최자 = "암표 신고가 줄어듦";
+		settled.story.conflicts[0].chosen = "재발급 때 주최자는 옛 표와 새 표가 같은 사람임을 앎";
+		const c2 = planMap.planCheck(settled);
+		expect(c2.open).toBe(0);
+		expect(c2.benefit).toMatchObject({ state: "answered", oneSided: false });
+		// The user may keep a one-sided hiding on purpose; then it is recorded, not open.
+		const kept = structuredClone(ticket);
+		kept.story.benefit.accepted = "주최자 이득 없이 시작, 규제 대응용";
+		kept.story.conflicts = [];
+		expect(planMap.planCheck(kept).open).toBe(0);
+		// "없음" (Korean for nothing) counts as nothing too, with or without a note after it.
+		for (const word of ["없음", "없음 (운영 부담만 늘어남)", "None"]) {
+			const ko = structuredClone(ticket);
+			ko.story.benefit.gains.주최자 = word;
+			expect(planMap.planCheck(ko).benefit).toMatchObject({ state: "one-sided" });
+		}
+		const real = structuredClone(ticket);
+		real.story.benefit.gains.주최자 = "없음직한 민원이 줄어듦";
+		expect(planMap.planCheck(real).benefit).toMatchObject({ state: "answered" });
+		// Before the question is asked the line says so and nothing is counted as open.
+		const unasked = planMap.planCheck({ story: { steps: ticket.story.steps } });
+		expect(unasked.benefit).toMatchObject({ state: "unasked" });
+		expect(unasked.open).toBe(0);
+	});
+
+	it("puts the flow, who knows what, on-site limits, recommendations and change conflicts on the plan", () => {
+		const s2: Spec = structuredClone(spec);
+		const first = s2.hidden[0].input as string;
+		s2.hidden[0].assumed = true;
+		s2.hidden[0].why = "묻지 않고 정함";
+		Object.assign(s2.story.steps[0], { uses: [first], seen: "입구 직원이 좌석을 봄" });
+		Object.assign(s2.story, {
+			lifecycle: { loses: "재발급 없음 (assumed)" },
+			knows: { rows: [{ who: "판매자 본인", sees: ["배지 등급"], not: ["누가 몇 점 줬는지"] }] },
+			limits: ["입구에서 통신이 필요함", { text: "캡처로는 입장 못 함", after: "입장" }],
+			assumptions: [{ what: "공연 규모", chose: "좌석 1~500" }],
+			conflicts: [
+				{ between: ["분실하면 재발급", "누가 가졌는지 모름"] },
+				{
+					between: ["양도 때 실명 확인", "주최자도 모름"],
+					leaks: "주최자가 받는 사람의 실명을 앎",
+					values: [first],
+					options: [{ name: "횟수만 제한", cost: "암표를 다 막지는 못함" }, { name: "실명 확인" }],
+				},
+			],
+		});
+		const x = planMap.planExtras(s2);
+		expect(x.flow[0]).toMatchObject({ uses: [first], seen: "입구 직원이 좌석을 봄" });
+		expect(x.knows).toMatchObject({ confirmed: false, rows: [{ who: "판매자 본인" }] });
+		expect(x.limits.map((l) => l.text)).toEqual(["입구에서 통신이 필요함", "캡처로는 입장 못 함"]);
+		// A place, a lifecycle answer and a plain decision, all made by recommendation.
+		expect(x.assumed.map((a) => a.what)).toHaveLength(3);
+		expect(x.assumed.map((a) => a.what)).toContain("공연 규모");
+		// Only the conflict that says what leaks is a change conflict.
+		expect(x.clashes).toHaveLength(1);
+		expect(x.clashOpen).toBe(1);
+
+		const views = [planMap.view(s2, null, "A")];
+		const html = planMap.render(s2, views);
+		expect(html).toContain('"flow":[');
+		expect(html).toContain("참여자별로 아는 정보 1줄");
+		expect(html).toContain("확인 전");
+		expect(html).toContain("이 설계의 한계 2개");
+		expect(html).toContain("추천안을 적용한 항목 3개");
+		expect(html).toContain("해결할 충돌 · 양도 때 실명 확인 ↔ 주최자도 모름");
+		expect(html).toContain("드러나는 정보 · 주최자가 받는 사람의 실명을 앎");
+		// The page data carries the count for the headline and the tags for the cards.
+		expect(html).toContain('"clash":1');
+		expect(html).toMatch(/"clash":true/);
+		expect(html).toMatch(/"direct":true/);
+
+		const done: Spec = structuredClone(s2);
+		done.story.knows.confirmed = true;
+		done.story.assumedReviewed = true;
+		done.story.conflicts[1].chosen = "횟수만 제한";
+		const y = planMap.planExtras(done);
+		expect(y).toMatchObject({ reviewed: true, clashOpen: 0, knows: { confirmed: true } });
+		const html2 = planMap.render(done, [planMap.view(done, null, "A")]);
+		expect(html2).toContain("결정 완료");
+		expect(html2).not.toContain("<b>참여자별로 아는 정보</b> · 확인 전");
+		// A step a person takes outside the contract has no circuit and says so.
+		const people: Spec = structuredClone(s2);
+		people.story.steps.splice(1, 0, {
+			actor: "운영자",
+			does: "신청 심사, 서류 확인",
+			seen: "신청 서류",
+		});
+		const withPeople = planMap.render(people, [planMap.view(people, null, "A")]);
+		expect(planMap.planExtras(people).flow[1]).toMatchObject({ name: "신청 심사", uses: [] });
+		expect(withPeople).toContain('"n":"신청 심사","a":"운영자","s":"신청 서류","u":[],"off":true');
+		expect(html).not.toContain(">체인 밖<");
+		// A spec without any of these fields draws no empty boxes.
+		const plain = planMap.render(spec, [planMap.view(spec, null, "A")]);
+		for (const t of [
+			"참여자별로 아는 정보",
+			"이 설계의 한계",
+			"추천안을 적용한 항목",
+			'class="clash',
+		]) {
+			expect(plain).not.toContain(t);
+		}
+	});
+
+	it("never counts a linking clue as a difference: no failure, no red count", () => {
+		// A value that goes on chain as a fixed tag in a step the spec calls unlinkable. No
+		// attack failed, so the page must not say anything differs from the promise.
+		const s = {
+			hidden: [{ input: "witness:pass_secret" }],
+			unlinkable: [{ actions: ["redeem", "redeem"], why: "한 회원의 두 번 입장" }],
+			acceptedLeakage: ["입장이 언제 일어났는지"],
+			vouchedBy: [{ input: "witness:pass_secret", by: "발급자" }],
+			story: { labels: { "witness:pass_secret": "패스 비밀" }, steps: spec.story.steps },
+		};
+		const report = {
+			units: [
+				{
+					circuit: "redeem",
+					status: "tested",
+					inputs: [
+						{
+							input: "witness:pass_secret",
+							status: "tested",
+							findings: [{ kind: "TAG", where: "value", onChain: true }],
+						},
+					],
+				},
+			],
+			summary: { failures: 0, untestable: 0, runs: 3 },
+		};
+		const v = planMap.view(s, report, "A");
+		expect(v.diffs).toEqual([]);
+		expect(v.clues).toHaveLength(1);
+		expect(v.clues?.[0].step).toBe("시즌 입장");
+		// The spec lines no attack reads are grouped in the user's words, not one row each.
+		expect(v.notes?.map((g) => [g.title, g.items.length])).toEqual([
+			["감수하기로 한 노출", 1],
+			["서로 연결되면 안 되는 동작", 1],
+			["값을 보증하는 주체", 1],
+		]);
+		expect(v.notes?.[1].items[0]).toBe("시즌 입장 ↔ 시즌 입장: 한 회원의 두 번 입장");
+		const html = planMap.render(s, [v]);
+		expect(html).toContain("동작을 연결할 수 있는 단서");
+		expect(html).toContain("참고 항목입니다");
+	});
+
+	it("marks a place set by recommendation, and a promised value the code no longer has", () => {
+		const s = {
+			hidden: [
+				{ input: "witness:nonce", assumed: true, why: "난수는 기기에만 두는 것이 기본" },
+				{ input: "witness:seat" },
+			],
+		};
+		const pending = planMap.view(s, null, "A");
+		const [nonce, seat] = pending.places[0].values;
+		expect(nonce.assumed).toBe(true);
+		expect(nonce.why).toBe("난수는 기기에만 두는 것이 기본");
+		expect(seat.assumed).toBe(false);
+		expect(planMap.render(s, [pending])).toContain("추천안 적용");
+		// After the run: the code takes a value the plan never named, and dropped one it did
+		// (the compiled contract no longer declares witness:nonce).
+		const build = mkdtempSync(join(tmpdir(), "plan-map-gone-"));
+		mkdirSync(join(build, "compiler"));
+		writeFileSync(
+			join(build, "compiler", "contract-info.json"),
+			JSON.stringify({
+				witnesses: [{ name: "seat" }, { name: "extra" }],
+				circuits: [{ name: "enter", arguments: [] }],
+			}),
+		);
+		const report = {
+			contract: build,
+			units: [
+				{
+					circuit: "enter",
+					status: "tested",
+					inputs: [
+						{ input: "witness:seat", status: "tested", findings: [] },
+						{ input: "witness:extra", status: "tested", findings: [] },
+					],
+				},
+			],
+			summary: { failures: 0, untestable: 0, runs: 1 },
+		};
+		const v = planMap.view(s, report, "A");
+		expect(v.places[0].values.map((x) => x.result.text)).toEqual([
+			"코드에 없음",
+			"체인에 기록이 남지 않음",
+		]);
+		expect(v.unlisted.map((x) => x.input)).toEqual(["witness:extra"]);
+	});
+
+	it("never says a hidden value the contract declares but no circuit read is gone from the code", () => {
+		// Codex review C2: the engine attacks what one base run reads, so a witness read only in
+		// another branch is missing from the report. It is untested, not removed from the code.
+		const build = mkdtempSync(join(tmpdir(), "plan-map-unread-"));
+		mkdirSync(join(build, "compiler"));
+		writeFileSync(
+			join(build, "compiler", "contract-info.json"),
+			JSON.stringify({
+				witnesses: [{ name: "flag" }, { name: "pin" }],
+				circuits: [{ name: "run", arguments: [] }],
+			}),
+		);
+		const s = { hidden: [{ input: "witness:pin" }] };
+		const units = [
+			{
+				circuit: "run",
+				status: "tested",
+				inputs: [{ input: "witness:flag", status: "tested", findings: [] }],
+			},
+		];
+		const report = { contract: build, units, summary: { failures: 0, untestable: 0, runs: 3 } };
+		const r = planMap.resultFor(report, "witness:pin") as { st: string; text: string };
+		expect(r).toEqual({ st: "untested", text: "테스트 안 함 (이번 실행에서 안 읽힘)" });
+		// A report whose build cannot be read says the same: unknown is not "gone".
+		expect(planMap.resultFor({ units }, "witness:pin")).toEqual(r);
+		const v = planMap.view(s, report, "A");
+		expect(v.counts?.untestable).toBe(1);
+		expect(v.untested.map((x) => x.name)).toContain("pin");
+	});
+
+	it("says why a ledger Merkle path is untested: never attacked itself, not 'not read'", () => {
+		// E2E 12/11: a hidden cred_path(leaf) was shown as 테스트 안 함 (안 읽힘) although the
+		// circuit reads it; the engine attacks the leaf and reports the path only on a T4 failure.
+		// The report cannot show that T4 ran, so it stays untested (Codex review on PR 21).
+		const build = mkdtempSync(join(tmpdir(), "plan-map-path-"));
+		mkdirSync(join(build, "compiler"));
+		const pathType = { "type-name": "Struct", name: "MerkleTreePath" };
+		writeFileSync(
+			join(build, "compiler", "contract-info.json"),
+			JSON.stringify({
+				witnesses: [
+					{ name: "secret" },
+					{ name: "cred_path", arguments: [{ name: "leaf" }], "result type": pathType },
+				],
+				circuits: [{ name: "show", arguments: [] }],
+			}),
+		);
+		const units = [
+			{
+				circuit: "show",
+				status: "tested",
+				inputs: [{ input: "witness:secret", status: "tested", findings: [] }],
+			},
+		];
+		const report = { contract: build, units, summary: { failures: 0, untestable: 0, runs: 3 } };
+		const r = planMap.resultFor(report, "witness:cred_path") as { st: string; text: string };
+		expect(r).toEqual({ st: "untested", text: "테스트 안 함 (경로 값은 직접 공격하지 않음)" });
+		// The setup line the report keeps is enough when the build cannot be read.
+		const moved = { units, setup: { witnesses: ["cred_path = path of its leaf in the ledger's Merkle tree"] } };
+		expect(planMap.resultFor(moved, "witness:cred_path")).toEqual(r);
+		const v = planMap.view({ hidden: [{ input: "witness:cred_path" }] }, report, "A");
+		expect(v.counts?.untestable).toBe(1);
+	});
+
+	it("does not show a one-to-one value that is not a hash output as hidden", () => {
+		// Codex review C6: disclose(secret() * 2) is a TAG with derived "direct"; it can be
+		// worked back, so the map must not draw it as only a masked value.
+		const tag = (derived: string) => ({
+			units: [
+				{
+					circuit: "register",
+					status: "tested",
+					inputs: [
+						{
+							input: "witness:secret",
+							status: "tested",
+							findings: [
+								{
+									kind: "TAG",
+									where: "value",
+									attack: "A1",
+									onChain: true,
+									failure: false,
+									derived,
+									disclosure: null,
+									detail: "one-to-one function of a high-entropy value",
+									evidence: {},
+								},
+							],
+						},
+					],
+				},
+			],
+			summary: { failures: 0, untestable: 0, runs: 15 },
+		});
+		expect(planMap.resultFor(tag("direct"), "witness:secret")).toEqual({
+			st: "untested",
+			text: "가려졌는지 미확인 (해시 없이 기록됨)",
+		});
+		expect((planMap.resultFor(tag("hash"), "witness:secret") as { st: string }).st).toBe("ok");
+		// Codex review C3: a spec range on a value the engine took as a secret from its name.
+		const secret = tag("hash");
+		(secret.units[0].inputs[0] as Record<string, unknown>).entropy = "secret";
+		expect(planMap.resultFor(secret, "witness:secret", new Set(), true)).toEqual({
+			st: "untested",
+			text: "테스트 안 함 (명세 범위로 시험 못 함)",
+		});
+		const v = planMap.view({ hidden: [{ input: "witness:secret" }] }, tag("direct"), "A");
+		expect(v.counts?.unshown).toBe(1);
+		expect(planMap.render(null, [v])).toContain("가려졌는지 미확인");
+	});
+
+	it("reloads an open page only with --live, and only when what it shows changed", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "plan-map-live-"));
+		const specPath = join(dir, "privacy-spec.json");
+		const out = join(dir, "privacy-map.html");
+		const script = fileURLToPath(
+			new URL("../../../plugins/proof-kit/scripts/plan-map.mjs", import.meta.url),
+		);
+		const draw = async (s: Spec) => {
+			writeFileSync(specPath, JSON.stringify(s));
+			await promisify(execFile)(process.execPath, [
+				script,
+				"--spec",
+				specPath,
+				"--out",
+				out,
+				"--live",
+			]);
+			return readFileSync(`${out}.live.js`, "utf8");
+		};
+		const first = await draw({ story: spec.story });
+		expect(readFileSync(out, "utf8")).toContain("privacy-map.html.live.js");
+		expect(await draw({ story: spec.story })).toBe(first);
+		expect(await draw(spec)).not.toBe(first);
+		// Without --live the page stays one file that loads nothing.
+		await promisify(execFile)(process.execPath, [
+			script,
+			"--spec",
+			specPath,
+			"--out",
+			join(dir, "plain.html"),
+		]);
+		expect(existsSync(join(dir, "plain.html.live.js"))).toBe(false);
+		expect(readFileSync(join(dir, "plain.html"), "utf8")).not.toContain("__pkLive");
 	});
 
 	it("lists steps that use no secret in one line, not as untested", () => {
@@ -125,7 +615,11 @@ describe("plan map", () => {
 		};
 		const v = planMap.view(spec, report, "A");
 		expect(v.quiet).toEqual(["close"]);
-		expect(v.untested).toHaveLength(0);
+		// The step is not untested; only the spec's hidden values, which no circuit read in this
+		// run, are (Codex review C2).
+		expect(v.untested.map((x) => x.name)).toEqual(
+			spec.hidden.map((h: { input: string }) => spec.story.labels[h.input]),
+		);
 	});
 
 	it("keeps allowed disclosures and a missing spec on the page, not only failures", () => {
@@ -217,14 +711,14 @@ describe("plan map", () => {
 			expect(holed.diffs.map((d) => d.name).sort()).toEqual(["생년", "패스 비밀"]);
 			for (const d of holed.diffs) {
 				expect(d.step).toBe("시즌 입장");
-				expect(d.meaning).toContain("두 번 이상 읽음");
+				expect(d.meaning).toContain("두 번 이상 읽습니다");
 				expect(d.next).toContain("Read a secret witness once");
 			}
 			// (4) the fixed version has no difference, and the untested line is still there
 			expect(fixed.diffs).toEqual([]);
 			const html = planMap.render(spec, [holed, fixed]);
-			expect(html).toContain("시험 범위에서 약속과 다른 값 없음");
-			expect(html).toContain("안전 증명 아님");
+			expect(html).toContain("테스트한 범위에서 약속과 다른 값이 없었습니다.");
+			expect(html).toContain("테스트 범위에만 해당합니다");
 		},
 		120_000,
 	);

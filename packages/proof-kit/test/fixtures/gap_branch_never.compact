@@ -1,0 +1,9 @@
+pragma language_version >= 0.22;
+import CompactStandardLibrary;
+// C2: pin is read only behind a passphrase no generated value matches.
+export ledger output: Uint<16>;
+witness pin(): Uint<16>;
+export circuit run(word: Bytes<32>): [] {
+  if (disclose(word) == pad(32, "open sesame")) { output = disclose(pin()); }
+  else { output = 0; }
+}

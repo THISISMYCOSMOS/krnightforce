@@ -92,17 +92,23 @@ fi
 
 # 2. Runtime, loaded by the engine from the project.
 if ! node -e "require.resolve('@midnight-ntwrk/compact-runtime',{paths:[process.argv[1]]})" "$out" >/dev/null 2>&1; then
-	echo "STOP: the project has no @midnight-ntwrk/compact-runtime. Run: npm install @midnight-ntwrk/compact-runtime (the version the compiler output asks for), then run this again. No verdict."
+	echo "STOP: the project has no @midnight-ntwrk/compact-runtime. Run: npm install @midnight-ntwrk/compact-runtime@0.21.0 (the runtime Compact compiler 0.36.0 needs; a plain install brings a newer one that rejects this output), then run this again. No verdict."
 	exit 2
 fi
 
 # 3. Attack.
 args=(attack "$out" --source "$src" --json --out "$out/report.json")
 [ -n "$spec" ] && args+=(--spec "$spec")
-node "$ENGINE" "${args[@]}" >/dev/null
+err="$(node "$ENGINE" "${args[@]}" 2>&1 >/dev/null)"
 code=$?
 if [ "$code" -gt 1 ] || [ ! -s "$out/report.json" ]; then
-	echo "STOP: the engine did not finish (exit $code). Report its error; there is no verdict."
+	printf '%s\n' "$err" | tail -n 5
+	want="$(printf '%s' "$err" | sed -n 's/.*Version mismatch: compiled code expects \([0-9][0-9.]*\).*/\1/p' | head -n 1)"
+	if [ -n "$want" ]; then
+		echo "STOP: runtime version mismatch. Run: npm install @midnight-ntwrk/compact-runtime@$want, then run this again. No verdict."
+	else
+		echo "STOP: the engine did not finish (exit $code). Report its error above; there is no verdict."
+	fi
 	exit 2
 fi
 
@@ -118,8 +124,13 @@ console.log(`report: ${process.argv[1]}`);
 console.log(`failures ${s.failures} · untestable ${s.untestable} (circuits ${s.untestableCircuits}) · assumed ${s.assumed} · unchecked spec entries ${s.unchecked} · verifier missing ${s.verifierMissing}`);
 ' "$out/report.json"
 
-# 5. Replay test.
-if [ "$code" -eq 1 ]; then
+# 5. Replay test, only when the project can run it.
+has_vitest() {
+	node -e 'const p=require(require("path").resolve("package.json"));const d={...p.dependencies,...p.devDependencies};process.exit(d.vitest?0:1)' 2>/dev/null
+}
+if [ "$code" -eq 1 ] && ! has_vitest; then
+	echo "replay test: not written, the project has no vitest (npm install -D vitest, then run again to get proof-attack.test.ts)."
+elif [ "$code" -eq 1 ]; then
 	if node "$ENGINE" export "$out" --source "$src" --out "$dir/proof-attack.test.ts" >/dev/null; then
 		echo "written: $dir/proof-attack.test.ts"
 	else

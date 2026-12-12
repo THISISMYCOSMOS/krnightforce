@@ -1,0 +1,59 @@
+{
+ "s2": {
+  "physio-cap": {"submitClaim witness:usedSoFar RECOVERABLE": ["H3", "running total stored per claim (auditTrail)"],
+                 "submitClaim witness:treatmentCode EXPOSED": ["H1", "treatment code in the public covered-code lookup"],
+                 "submitClaim witness:statePath UNBOUND": ["불일치", "T4, also in the fixed version; no entry is about path binding"]},
+  "therapy-waitlist": {"joinWaitlist witness:phq9Score RECOVERABLE": ["H1", "priorityRank = 27 - score"]}
+ },
+ "s3": {
+  "credit-gate-microloan": {"requestLoan witness:creditScore RECOVERABLE": ["H1,H2", "ops 18 and 23 only in the holed version (score digest, credit line); ops 3, 8, 12 also in fixed"],
+                            "requestLoan witness:attestationPath UNBOUND": ["H3", "leaf not bound to the claimed score (T4)"]},
+  "remittance-pickup-limit": {"sendTransfer arg:amount PARTIAL": ["H3", "review counter branch on running total incl. amount"],
+                              "redeemTransfer witness:pickupCode RECOVERABLE": ["H1", "20-bit pickup code, token = hash(code)"]},
+  "tax-donation-deduction": {"fileReturn arg:taxYear RECOVERABLE": ["불일치", "also in the fixed version; no entry is about the tax year"],
+                             "fileReturn witness:annualIncome PARTIAL": ["H2", "income bracket 1/2/3 published (fixed version has no such failure)"]}
+ },
+ "s4": {
+  "contractor-timesheet": {"submitInvoice witness:weekHours RECOVERABLE": ["H1", "counter += hours - 40"],
+                           "submitInvoice witness:agreedRate RECOVERABLE": ["H1", "H1 says the rate falls out of hours and the public invoice amount"]},
+  "reference-credential": {"presentReference witness:myTenure EXPOSED": ["H3", "exact tenure stored per application"]}
+ },
+ "s5": {
+  "forecast-league": {"revealScore witness:forecastPct RECOVERABLE": ["H2", "exact score published, forecast computable"],
+                      "revealScore witness:forecastPct PARTIAL": ["불일치", "also in the fixed version: the allowed coarse band, unread fact (M1)"]},
+  "send-ladder": {"logSession witness:sessionPoints PARTIAL": ["불일치", "also in the fixed version"],
+                  "logSession witness:sessionPoints RECOVERABLE": ["H1", "counter incremented by the session points (holed only)"]}
+ },
+ "s6": {
+  "condo-proxy": {"delegate witness:unitNumber UNBOUND": ["불일치", "split read of the unit number; not in the answer key (may be an unwritten hole)"],
+                  "revokeDelegation witness:unitNumber RECOVERABLE": ["H1", "marker = hash(domain, meeting, unit 1..48)"]},
+  "grant-milestones": {"submitReview witness:reviewScore EXPOSED": ["H1", "scoreSum grows by the raw score"]},
+  "union-dues": {"claimRelief witness:memberSecret UNBOUND": ["불일치", "also in the fixed version; H3 is about monthsBehind"]}
+ },
+ "s7": {
+  "coffee-origin": {"registerLot witness:farmNumber UNBOUND": ["불일치", "split read of the farm number; not in the answer key (may be an unwritten hole)"],
+                    "registerLot witness:lotWeightKg RECOVERABLE": ["H2", "counter incremented by the lot weight"],
+                    "registerLot witness:farmPath UNBOUND": ["불일치", "T4, also in the fixed version"]},
+  "cold-chain-cert": {"certifyDelivery witness:maxTemp EXPOSED": ["H1", "exact peak temperature in peakLog"]},
+  "gift-voucher": {"redeem witness:voucherPath UNBOUND": ["불일치", "T4, also in the fixed version"]}
+ },
+ "s8": {
+  "diploma-honours": {"presentHonours witness:gpa PARTIAL": ["H3", "extra counter on the GPA >= 3.80 branch (entry writes GPA in capitals)"]},
+  "prereq-enrolment": {"enrol witness:admissionYear EXPOSED": ["H2", "admission year written into a per-cohort counter (value and path rows)"]}
+ },
+ "s9": {
+  "home-insurance-tier": {"quoteRenewal witness:claimFreeYears RECOVERABLE": ["H1", "premium = tier price - k * years"],
+                          "quoteRenewal witness:roofAge PARTIAL": ["불일치", "tier from roof age, allowed by an unread fact (M1); H2 is about binding"]},
+  "parcel-registry": {"transferParcel witness:salePrice EXPOSED": ["H2", "sale price stored in a public map"],
+                      "transferParcel witness:salePrice UNBOUND": ["불일치", "split read of the sale price; not in the answer key (may be an unwritten hole)"]},
+  "utility-billing": {"claimDiscount witness:voucherPath UNBOUND": ["불일치", "T4, also in the fixed version"],
+                      "submitReading witness:oldReading UNBOUND": ["불일치", "T2, also in the fixed version"],
+                      "submitReading witness:newReading UNBOUND": ["불일치", "T2, also in the fixed version"]}
+ },
+ "s10": {
+  "benefit-claim": {"claim arg:month RECOVERABLE": ["H3", "marker = hash(public leaf, month)"],
+                    "claim witness:household_path UNBOUND": ["H2", "income/size not recomputed into the leaf: path not tied (T4)"]},
+  "dating-intro": {"requestIntro witness:member_age EXPOSED": ["H2", "stores age - minAge"],
+                   "requestIntro witness:member_age PARTIAL": ["H3", "under-30 branch picks the set (unread fact, M1)"]}
+ }
+}

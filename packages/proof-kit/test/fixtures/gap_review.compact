@@ -1,0 +1,41 @@
+pragma language_version >= 0.22;
+import CompactStandardLibrary;
+// Correct designs that must not fail (review of the engine gap fixes).
+struct Amt { amount: Uint<16>; }
+struct Marker { cm: Bytes<32>; epoch: Uint<16>; }
+struct Pin { pin: Uint<16>; salt: Bytes<32>; }
+export ledger commitments: Set<Bytes<32>>;
+export ledger receipts: Set<Bytes<32>>;
+export ledger tags: Set<Bytes<32>>;
+export ledger out: Field;
+export ledger round: Uint<16>;
+witness amount(): Uint<16>;
+witness commitNonce(): Bytes<32>;
+witness r(): Bytes<32>;
+witness flag(): Boolean;
+witness pin(): Uint<16>;
+witness pinSalt(): Bytes<32>;
+witness blinding(): Field;
+// A nonce named commitNonce hides the amount.
+export circuit deposit(): [] {
+  commitments.insert(disclose(persistentCommit<Amt>(Amt { amount: amount() }, commitNonce())));
+}
+// The amount reaches the receipt only through the commitment the nonce hides.
+export circuit renew(): [] {
+  const cm = persistentCommit<Amt>(Amt { amount: amount() }, commitNonce());
+  assert(commitments.member(disclose(cm)), "unknown commitment");
+  receipts.insert(disclose(persistentHash<Marker>(Marker { cm: cm, epoch: round })));
+}
+// Randomness named r hides the amount.
+export circuit depositR(): [] {
+  commitments.insert(disclose(persistentCommit<Amt>(Amt { amount: amount() }, r())));
+}
+// The pin and its salt are read only on a branch.
+export circuit branchSalted(): [] {
+  if (disclose(flag())) { out = 0 as Field; }
+  else { tags.insert(disclose(persistentHash<Pin>(Pin { pin: pin(), salt: pinSalt() }))); }
+}
+// A one-time pad: only the sum leaks.
+export circuit padded(): [] {
+  out = disclose((amount() as Field) + blinding());
+}

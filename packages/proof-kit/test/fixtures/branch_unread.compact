@@ -1,0 +1,10 @@
+// The base run takes the flag branch, so no run reads pin (Codex review C2).
+pragma language_version >= 0.22;
+import CompactStandardLibrary;
+export ledger output: Uint<16>;
+witness flag(): Boolean;
+witness pin(): Uint<16>;
+export circuit run(): [] {
+  if (disclose(flag())) { output = 0; }
+  else { output = disclose(pin()); }
+}

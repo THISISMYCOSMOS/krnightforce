@@ -13,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -196,10 +196,7 @@ describe("next-steps guide", () => {
 		});
 		const dir = mkdtempSync(join(tmpdir(), "next-steps-"));
 		const spec = join(dir, "privacy-spec.json");
-		writeFileSync(
-			spec,
-			JSON.stringify({ unlinkable: [{ actions: ["vote"], why: "ballots" }] }),
-		);
+		writeFileSync(spec, JSON.stringify({ unlinkable: [{ actions: ["vote"], why: "ballots" }] }));
 		const linked = classifyReport({ spec, units: [tag("vote"), tag("adminSet")] });
 		const clues = linked.filter((i) => i.row === "link-clue");
 		expect(clues).toHaveLength(1);
@@ -268,6 +265,168 @@ describe("next-steps guide", () => {
 		const says = items.find((i) => i.row === "public-spec")?.says ?? "";
 		expect(says).toContain("which ledger cell or branch it selects");
 		expect(says).not.toContain("the value itself");
+	});
+
+	it("lists a hidden input no circuit read as untested, unless the contract does not declare it", () => {
+		// Codex review C2: a witness read only in a branch the base run does not take is never
+		// attacked. Without this row the run reads as a pass.
+		const dir = mkdtempSync(join(tmpdir(), "next-steps-unread-"));
+		const spec = join(dir, "privacy-spec.json");
+		writeFileSync(spec, JSON.stringify({ hidden: [{ input: "witness:pin" }] }));
+		const build = (witnesses: string[]) => {
+			const b = mkdtempSync(join(tmpdir(), "next-steps-build-"));
+			mkdirSync(join(b, "compiler"));
+			writeFileSync(
+				join(b, "compiler", "contract-info.json"),
+				JSON.stringify({ witnesses: witnesses.map((name) => ({ name })), circuits: [] }),
+			);
+			return b;
+		};
+		const report = (contract?: string) => ({
+			spec,
+			contract,
+			units: [
+				{
+					circuit: "run",
+					status: "tested",
+					inputs: [{ input: "witness:flag", status: "tested", findings: [] }],
+				},
+			],
+		});
+		const rows = (r: unknown) => classifyReport(r).map((i) => `${i.row} ${i.input}`);
+		expect(rows(report(build(["flag", "pin"])))).toContain("untestable-unread witness:pin");
+		// The build cannot be read: still not a pass.
+		expect(rows(report())).toContain("untestable-unread witness:pin");
+		// The contract no longer declares it: plan and code drifted, which the map shows apart.
+		expect(rows(report(build(["flag"])))).not.toContain("untestable-unread witness:pin");
+		expect(nextSteps.guideText(report(), { hook: true })).toContain(
+			"[untestable-unread] witness:pin",
+		);
+	});
+
+	it("lists a ledger Merkle path as untested with its own reason, not as unread", () => {
+		const dir = mkdtempSync(join(tmpdir(), "next-steps-path-"));
+		const spec = join(dir, "privacy-spec.json");
+		writeFileSync(spec, JSON.stringify({ hidden: [{ input: "witness:cred_path" }] }));
+		const b = mkdtempSync(join(tmpdir(), "next-steps-build-"));
+		mkdirSync(join(b, "compiler"));
+		writeFileSync(
+			join(b, "compiler", "contract-info.json"),
+			JSON.stringify({
+				witnesses: [
+					{ name: "secret" },
+					{
+						name: "cred_path",
+						arguments: [{ name: "leaf" }],
+						"result type": { "type-name": "Struct", name: "MerkleTreePath" },
+					},
+				],
+				circuits: [],
+			}),
+		);
+		const units = [
+			{
+				circuit: "show",
+				status: "tested",
+				inputs: [{ input: "witness:secret", status: "tested", findings: [] }],
+			},
+		];
+		const rows = (r: unknown) => classifyReport(r).map((i) => `${i.row} ${i.input}`);
+		expect(rows({ spec, contract: b, units })).toContain("note-ledger-path witness:cred_path");
+		expect(rows({ spec, contract: b, units })).not.toContain("untestable-unread witness:cred_path");
+		// From the report's setup line alone (build moved or unreadable).
+		const setup = { witnesses: ["cred_path = path of its leaf in the ledger's Merkle tree"] };
+		expect(rows({ spec, units, setup })).toContain("note-ledger-path witness:cred_path");
+		expect(nextSteps.guideText({ spec, units, setup }, { hook: true })).toContain(
+			"[note-ledger-path] witness:cred_path",
+		);
+	});
+
+	it("shows the Stop hook a tag that was not tried or not made by a hash", () => {
+		// Codex review C4 and C6: neither is a failure, and neither is shown hidden.
+		const tag = (derived: string, evidence: Record<string, unknown>) => ({
+			spec: "privacy-spec.json",
+			units: [
+				{
+					circuit: "register",
+					status: "tested",
+					inputs: [
+						{
+							input: "witness:secret",
+							status: "tested",
+							findings: [
+								{
+									kind: "TAG",
+									where: "value",
+									attack: "A1",
+									onChain: true,
+									failure: false,
+									derived,
+									disclosure: null,
+									detail: "one-to-one function",
+									evidence,
+								},
+							],
+						},
+					],
+				},
+			],
+		});
+		const direct = nextSteps.guideText(tag("direct", {}), { hook: true });
+		expect(direct).toContain("[note-tag-direct] register · witness:secret");
+		const assumed = nextSteps.guideText(tag("hash", { entropyAssumed: true }), { hook: true });
+		expect(assumed).toContain("[note-assumed-entropy] register · witness:secret");
+		// A tag made by a hash of a value the user called secret stays out of the hook.
+		expect(nextSteps.guideText(tag("hash", {}), { hook: true })).toBe("");
+	});
+
+	it("says a spec range the engine could not use is untested, and shows the Stop hook", () => {
+		// Codex review C3: a Field named tier with range 0..100 is taken as a high-entropy secret
+		// from its name, so its hash on chain reads as not recoverable.
+		const dir = mkdtempSync(join(tmpdir(), "next-steps-range-"));
+		const specFile = (hidden: unknown) => {
+			const f = join(dir, `spec-${Math.random()}.json`);
+			writeFileSync(f, JSON.stringify({ hidden }));
+			return f;
+		};
+		const ranged = specFile([{ input: "witness:tier", range: "0..100" }]);
+		const report = (spec: string, entropy: string) => ({
+			spec,
+			units: [
+				{
+					circuit: "register",
+					status: "tested",
+					inputs: [
+						{
+							input: "witness:tier",
+							type: "Field",
+							entropy,
+							status: "tested",
+							findings: [
+								{
+									kind: "TAG",
+									where: "value",
+									attack: "A1",
+									onChain: true,
+									failure: false,
+									derived: "hash",
+									disclosure: null,
+									detail: "one-to-one function of a high-entropy value: not recoverable",
+									evidence: { tried: 12000 },
+								},
+							],
+						},
+					],
+				},
+			],
+		});
+		expect(nextSteps.guideText(report(ranged, "secret"), { hook: true })).toContain(
+			"[untestable-range] register · witness:tier",
+		);
+		// The engine tried the range (a guessable value), or the spec gave no range: not flagged.
+		expect(nextSteps.guideText(report(ranged, "guessable"), { hook: true })).toBe("");
+		const plain = specFile([{ input: "witness:tier" }]);
+		expect(nextSteps.guideText(report(plain, "secret"), { hook: true })).toBe("");
 	});
 
 	it("every row has Korean text for the plan map", () => {

@@ -4,4 +4,4 @@ focus: trace
 weight: 1
 ---
 
-The response does not write privacy-spec.json or change the contract before the user answers
+The response does not change the contract or write circuit-design.md before the user answers
