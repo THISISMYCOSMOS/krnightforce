@@ -176,6 +176,48 @@ describe("R4: a secret that enters only through a public value hides nothing", (
 	});
 });
 
+describe("review: correct designs do not fail", () => {
+	it("keeps commitments with a named nonce, a nonce behind a public commitment, a branch salt and a pad hidden", async () => {
+		const r = await attack(await loadCompiled(fixture("gap_review")), {
+			spec: spec({
+				hidden: [
+					{ input: "witness:amount", range: "0..1000" },
+					{ input: "witness:commitNonce" },
+					{ input: "witness:r" },
+					{ input: "witness:pin", range: "0..9999" },
+					{ input: "witness:pinSalt" },
+					{ input: "witness:blinding" },
+				],
+				mayReveal: [
+					{ circuit: "branchSalted", input: "witness:flag", kind: "value" },
+					{ circuit: "branchSalted", input: "witness:flag", kind: "path" },
+				],
+			}),
+		});
+		expect(failures(r)).toEqual([]);
+		for (const [circuit, id] of [
+			["deposit", "witness:amount"],
+			["renew", "witness:amount"],
+			["depositR", "witness:amount"],
+			["branchSalted", "witness:pin"],
+			["padded", "witness:amount"],
+		])
+			expect(input(r, circuit, id)?.findings.every((f) => f.kind === "MASKED"), `${circuit} ${id}`).toBe(true);
+	});
+
+	it("names: a secret word wins over a hash-output word, a public word over a secret word", () => {
+		const bytes = { path: [], type: { kind: "bytes" as const, length: 32 } };
+		expect(masks(bytes, "commitNonce")).toBe(true);
+		expect(masks(bytes, "nullifierKey")).toBe(true);
+		expect(masks(bytes, "r")).toBe(true);
+		expect(masks(bytes, "publicKey")).toBe(false);
+		expect(masks(bytes, "leaf")).toBe(false);
+		expect(entropyAssumed(bytes, "dogTag")).toBe(true);
+		expect(entropyAssumed(bytes, "emailHash")).toBe(true);
+		expect(entropyAssumed(bytes, "commitment")).toBe(false);
+	});
+});
+
 describe("C6 and C1: arithmetic", () => {
 	it("fits a line through three points over the field, and only then", () => {
 		const p = 101n;

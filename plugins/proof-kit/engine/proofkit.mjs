@@ -238,7 +238,14 @@ var SECRET_TERMS = [
   "sk",
   "key",
   "seed",
-  "entropy"
+  "entropy",
+  "r",
+  "rnd",
+  "preimage",
+  "trapdoor",
+  "pepper",
+  "mask",
+  "pad"
 ];
 var NAMED_SECRET_TERMS = [...SECRET_TERMS, "secret", "secrets", "private", "priv"];
 var HASH_OUTPUT_TERMS = [
@@ -248,12 +255,8 @@ var HASH_OUTPUT_TERMS = [
   "commitments",
   "commit",
   "cm",
-  "hash",
-  "hashed",
-  "digest",
   "root",
-  "nullifier",
-  "tag"
+  "nullifier"
 ];
 var PUBLIC_TERMS = ["public", "pub", "pk", "pubkey"];
 function nameTokens(label2) {
@@ -307,7 +310,7 @@ function entropyAssumed(leaf, name) {
 function masks(leaf, name) {
   if (entropyOf(leaf, name) !== "secret") return false;
   const label2 = [name, ...leaf.path].join(".");
-  if (hasTerm(label2, PUBLIC_TERMS) || hasTerm(label2, HASH_OUTPUT_TERMS)) return false;
+  if (hasTerm(label2, PUBLIC_TERMS)) return false;
   return hasTerm(label2, NAMED_SECRET_TERMS);
 }
 function guessableValue(leaf) {
@@ -2313,7 +2316,10 @@ async function attack(c, options = {}) {
       if (i.status === "tested") tested++;
       else untestable++;
       failures += i.findings.filter((f) => f.failure).length;
-      if (i.findings.some((f) => f.kind === "TAG" && f.evidence.entropyAssumed === true)) assumed++;
+      if (i.findings.some(
+        (f) => f.kind === "TAG" && f.evidence.entropyAssumed === true && f.evidence.guessableStandIn === void 0
+      ))
+        assumed++;
     }
   }
   const checks = verifierChecks(units, opts.spec);
@@ -2612,9 +2618,27 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
       continue;
     }
     const where = assignmentDiff(c, circuit, base, run.a);
+    const siblings = branchOnly.filter((other) => other !== name2 && run.o.calledInCircuit.has(other)).flatMap((other) => {
+      const ow = c.witnesses.find((x) => x.name === other);
+      if (!ow) return [];
+      return rangedLeaves(ow.type, (l) => `witness:${l}`, other, opts.spec?.ranges).map(
+        (leaf) => {
+          const label2 = [other, ...leaf.path].join(".");
+          return {
+            id: `witness:${label2}`,
+            spec: ow,
+            argIndex: -1,
+            leaf,
+            label: label2,
+            entropy: entropyOf(leaf, other)
+          };
+        }
+      );
+    });
     const bHidden = [
       ...hidden.filter((x) => x.spec.source === "arg" || run.o.calledInCircuit.has(x.spec.name)),
-      ...wl
+      ...wl,
+      ...siblings
     ];
     const bMasks = /* @__PURE__ */ new Map();
     for (const m of bHidden) {
@@ -3043,6 +3067,24 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
     }
     return report;
   }
+  const movedByOther = async (key2) => {
+    const r2 = prng(unitSeed(opts.seed, `${unit}:${h.id}:arithmetic`));
+    const baseAtKey = valueAt(baseObs, baseObs, key2);
+    for (const m of hidden) {
+      if (m.id === h.id || m.entropy === "untestable") continue;
+      const kind = { kind: "EXPOSED", where: "value" };
+      if (opts.spec && covers(opts.spec.spec, unit, m.id, kind)) continue;
+      const mb = leafValue(base, m);
+      const alts = m.entropy === "secret" ? [altSecret(m.leaf, mb, r2)] : samples(m.leaf, m.label, mb, constants, r2).filter((v) => !same(v, mb)).slice(0, 3);
+      for (const v of alts) {
+        if (same(v, mb)) continue;
+        const o = await observe(withLeaf(base, m, v));
+        if (o.ok && o.shape === baseObs.shape && valueAt(o, baseObs, key2) !== baseAtKey)
+          return true;
+      }
+    }
+    return false;
+  };
   const needRecovery = [];
   for (const key2 of differing) {
     const where = isConstructor ? "ledger" : key2 === "result" ? "result" : key2 === "shape" || isPathOp(baseObs, key2) ? "path" : "value";
@@ -3054,7 +3096,7 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
       const mo = maskRuns.get(m.id);
       return mo.ok && valueAt(mo, baseObs, key2) !== baseAt;
     });
-    const knownMasks = changedBy.filter((m) => knownMask(baseObs, maskRuns.get(m.id), key2)).map((m) => m.id);
+    const knownMasks = changedBy.filter((m) => knownMask(baseObs, maskRuns.get(m.id), key2, pool)).map((m) => m.id);
     const maskedBy = changedBy.map((m) => m.id).filter((id) => !knownMasks.includes(id));
     const derived = derivedVia(baseObs, pool, key2, opts.modulus);
     const wrote = setupWritten !== void 0 && writtenBySetup(baseObs, base, h, pool, key2, setupWritten);
@@ -3136,7 +3178,7 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
       key2,
       opts.modulus
     );
-    if (arith) {
+    if (arith && !await movedByOther(key2)) {
       const p = opts.modulus;
       const f = mk(
         "RECOVERABLE",
@@ -3377,7 +3419,7 @@ function decide(f, input, unit, spec, publishedBy = []) {
   f.failure = false;
   f.disclosure = "declared";
 }
-function knownMask(baseObs, mo, key2) {
+function knownMask(baseObs, mo, key2, pool) {
   if (key2 === "shape" || key2 === "result" || mo.shape !== baseObs.shape) return false;
   const bc = baseObs.hashCalls;
   const mc = mo.hashCalls;
@@ -3390,20 +3432,30 @@ function knownMask(baseObs, mo, key2) {
   if (outputs.length === 0) return false;
   const pubB = publicStrings(baseObs);
   const pubM = publicStrings(mo);
+  const isPublic = (forms, pub) => forms.some((f) => f.length >= 2 && pub.has(f));
+  const own = pool.find(
+    (x) => x.o !== baseObs && x.o.shape === baseObs.shape && x.o.hashCalls?.length === bc.length && valueAt(x.o, baseObs, key2) !== valueAt(baseObs, baseObs, key2)
+  )?.o;
+  if (!own?.hashCalls) return false;
+  const ownCalls = own.hashCalls;
+  const pubO = publicStrings(own);
   return outputs.every((i) => {
     const xb = bc[i].ins.flatMap((x) => scalarsOf(x));
     const xm = mc[i].ins.flatMap((x) => scalarsOf(x));
-    if (xb.length !== xm.length) return false;
+    const xo = ownCalls[i].ins.flatMap((x) => scalarsOf(x));
+    if (xb.length !== xm.length || xb.length !== xo.length) return false;
     let changed = false;
+    let direct = false;
     for (let j = 0; j < xb.length; j++) {
       const fb = valueForms(xb[j]);
       const fm = valueForms(xm[j]);
+      const fo = valueForms(xo[j]);
+      if (fb.join() !== fo.join() && !(isPublic(fb, pubB) && isPublic(fo, pubO))) direct = true;
       if (fb.join() === fm.join()) continue;
       changed = true;
-      if (!fb.some((f) => f.length >= 2 && pubB.has(f))) return false;
-      if (!fm.some((f) => f.length >= 2 && pubM.has(f))) return false;
+      if (!isPublic(fb, pubB) || !isPublic(fm, pubM)) return false;
     }
-    return changed;
+    return changed && direct;
   });
 }
 function observedAt(o, key2) {

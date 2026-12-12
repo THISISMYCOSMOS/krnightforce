@@ -89,6 +89,13 @@ const SECRET_TERMS = [
 	"key",
 	"seed",
 	"entropy",
+	"r",
+	"rnd",
+	"preimage",
+	"trapdoor",
+	"pepper",
+	"mask",
+	"pad",
 ];
 
 /**
@@ -100,8 +107,8 @@ const NAMED_SECRET_TERMS = [...SECRET_TERMS, "secret", "secrets", "private", "pr
 
 /**
  * Name tokens of values that are hash or commitment outputs by construction (`leaf`,
- * `commitment`, `nullifier`, `tag`): high-entropy, so not tried as guessable, but usually
- * public (a Merkle leaf, a stored commitment), so they hide nothing they are combined with.
+ * `commitment`, `root`, `nullifier`): high-entropy, so not tried as guessable. Words that
+ * also name guessable things (`tag` as in a dog tag, `hash` of an email) are left out.
  */
 const HASH_OUTPUT_TERMS = [
 	"leaf",
@@ -110,12 +117,8 @@ const HASH_OUTPUT_TERMS = [
 	"commitments",
 	"commit",
 	"cm",
-	"hash",
-	"hashed",
-	"digest",
 	"root",
 	"nullifier",
-	"tag",
 ];
 
 /** Name tokens of values the author marks as public (`publicKey`, `ownerPk`): they hide nothing. */
@@ -191,14 +194,15 @@ export function entropyAssumed(leaf: Leaf, name: string): boolean {
 /**
  * Whether a leaf can hide another input it is combined with (a hash or commitment of
  * both): only a high-entropy value the author named as a secret (salt, nonce, key,
- * secret...). A value assumed high-entropy from its type alone may be an id or a name the
- * observer knows or can guess; a hash output (a Merkle leaf, a tag) and a public key are
- * on chain or known. None of them hides anything.
+ * secret, `commitNonce`, `nullifierKey`...). A value assumed high-entropy from its type
+ * alone may be an id or a name the observer knows or can guess, and a public key is known
+ * (`publicKey` is public, not a key). Neither hides anything. A named secret that reaches
+ * a hash only through a value already on chain is caught by the attack (`knownMask`).
  */
 export function masks(leaf: Leaf, name: string): boolean {
 	if (entropyOf(leaf, name) !== "secret") return false;
 	const label = [name, ...leaf.path].join(".");
-	if (hasTerm(label, PUBLIC_TERMS) || hasTerm(label, HASH_OUTPUT_TERMS)) return false;
+	if (hasTerm(label, PUBLIC_TERMS)) return false;
 	return hasTerm(label, NAMED_SECRET_TERMS);
 }
 

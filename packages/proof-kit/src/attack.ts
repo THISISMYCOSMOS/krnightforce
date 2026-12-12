@@ -445,7 +445,15 @@ export async function attack(c: Compiled, options: AttackOptions = {}): Promise<
 			if (i.status === "tested") tested++;
 			else untestable++;
 			failures += i.findings.filter((f) => f.failure).length;
-			if (i.findings.some((f) => f.kind === "TAG" && f.evidence.entropyAssumed === true)) assumed++;
+			if (
+				i.findings.some(
+					(f) =>
+						f.kind === "TAG" &&
+						f.evidence.entropyAssumed === true &&
+						f.evidence.guessableStandIn === undefined,
+				)
+			)
+				assumed++;
 		}
 	}
 	const checks = verifierChecks(units, opts.spec);
@@ -840,10 +848,31 @@ async function attackUnit(
 			continue;
 		}
 		const where = assignmentDiff(c, circuit, base, run.a);
-		// Inputs the branch reads, for its own mask runs.
+		// Inputs the branch reads, for its own mask runs: with every other branch-only
+		// witness this run read (a salt read beside the attacked value on the same branch).
+		const siblings = branchOnly
+			.filter((other) => other !== name && run.o.calledInCircuit.has(other))
+			.flatMap((other) => {
+				const ow = c.witnesses.find((x) => x.name === other);
+				if (!ow) return [];
+				return rangedLeaves(ow.type, (l) => `witness:${l}`, other, opts.spec?.ranges).map(
+					(leaf): HiddenLeaf => {
+						const label = [other, ...leaf.path].join(".");
+						return {
+							id: `witness:${label}`,
+							spec: ow,
+							argIndex: -1,
+							leaf,
+							label,
+							entropy: entropyOf(leaf, other),
+						};
+					},
+				);
+			});
 		const bHidden = [
 			...hidden.filter((x) => x.spec.source === "arg" || run.o.calledInCircuit.has(x.spec.name)),
 			...wl,
+			...siblings,
 		];
 		const bMasks = new Map<string, Observation>();
 		for (const m of bHidden) {
@@ -1423,6 +1452,32 @@ async function attackLeaf(
 		return report;
 	}
 
+	// Whether another hidden input also changes the value at `key`: then the offset of a
+	// fitted `a·x + b` holds that input (`amount + blinding`), and inverting needs it.
+	const movedByOther = async (key: string): Promise<boolean> => {
+		const r2 = prng(unitSeed(opts.seed, `${unit}:${h.id}:arithmetic`));
+		const baseAtKey = valueAt(baseObs, baseObs, key);
+		for (const m of hidden) {
+			if (m.id === h.id || m.entropy === "untestable") continue;
+			const kind = { kind: "EXPOSED", where: "value" };
+			if (opts.spec && covers(opts.spec.spec, unit, m.id, kind)) continue;
+			const mb = leafValue(base, m);
+			const alts =
+				m.entropy === "secret"
+					? [altSecret(m.leaf, mb, r2)]
+					: samples(m.leaf, m.label, mb, constants, r2)
+							.filter((v) => !same(v, mb))
+							.slice(0, 3);
+			for (const v of alts) {
+				if (same(v, mb)) continue;
+				const o = await observe(withLeaf(base, m, v));
+				if (o.ok && o.shape === baseObs.shape && valueAt(o, baseObs, key) !== baseAtKey)
+					return true;
+			}
+		}
+		return false;
+	};
+
 	const needRecovery: string[] = [];
 	for (const key of differing) {
 		const where: Where = isConstructor
@@ -1446,7 +1501,7 @@ async function attackLeaf(
 				return mo.ok && valueAt(mo, baseObs, key) !== baseAt;
 			});
 		const knownMasks = changedBy
-			.filter((m) => knownMask(baseObs, maskRuns.get(m.id) as Observation, key))
+			.filter((m) => knownMask(baseObs, maskRuns.get(m.id) as Observation, key, pool))
 			.map((m) => m.id);
 		const maskedBy = changedBy.map((m) => m.id).filter((id) => !knownMasks.includes(id));
 		const derived = derivedVia(baseObs, pool, key, opts.modulus);
@@ -1545,7 +1600,7 @@ async function attackLeaf(
 			key,
 			opts.modulus,
 		);
-		if (arith) {
+		if (arith && !(await movedByOther(key))) {
 			const p = opts.modulus;
 			const f = mk(
 				"RECOVERABLE",
@@ -1868,9 +1923,17 @@ function decide(
  * call, and every hashed value that differs between the base run and the secret's run is
  * public in its run (on the ledger before the call, written by a setup call, or in the
  * call's transcript). Then the secret hides nothing there: an observer can hash the public
- * values with candidates of the attacked input, as the recovery attack does.
+ * values with candidates of the attacked input, as the recovery attack does. The attacked
+ * input itself must reach that hash through a value that is not public: one that enters
+ * only through a public commitment the secret hides (`hash(commit(amount, nonce), epoch)`)
+ * cannot be tried without the secret.
  */
-function knownMask(baseObs: Observation, mo: Observation, key: string): boolean {
+function knownMask(
+	baseObs: Observation,
+	mo: Observation,
+	key: string,
+	pool: { o: Observation }[],
+): boolean {
 	if (key === "shape" || key === "result" || mo.shape !== baseObs.shape) return false;
 	const bc = baseObs.hashCalls;
 	const mc = mo.hashCalls;
@@ -1887,20 +1950,36 @@ function knownMask(baseObs: Observation, mo: Observation, key: string): boolean 
 	if (outputs.length === 0) return false;
 	const pubB = publicStrings(baseObs);
 	const pubM = publicStrings(mo);
+	const isPublic = (forms: string[], pub: Set<string>) =>
+		forms.some((f) => f.length >= 2 && pub.has(f));
+	// A run of the attacked input that changed the value at `key`, with the same hash calls.
+	const own = pool.find(
+		(x) =>
+			x.o !== baseObs &&
+			x.o.shape === baseObs.shape &&
+			x.o.hashCalls?.length === bc.length &&
+			valueAt(x.o, baseObs, key) !== valueAt(baseObs, baseObs, key),
+	)?.o;
+	if (!own?.hashCalls) return false;
+	const ownCalls = own.hashCalls;
+	const pubO = publicStrings(own);
 	return outputs.every((i) => {
 		const xb = bc[i].ins.flatMap((x) => scalarsOf(x));
 		const xm = mc[i].ins.flatMap((x) => scalarsOf(x));
-		if (xb.length !== xm.length) return false;
+		const xo = ownCalls[i].ins.flatMap((x) => scalarsOf(x));
+		if (xb.length !== xm.length || xb.length !== xo.length) return false;
 		let changed = false;
+		let direct = false;
 		for (let j = 0; j < xb.length; j++) {
 			const fb = valueForms(xb[j]);
 			const fm = valueForms(xm[j]);
+			const fo = valueForms(xo[j]);
+			if (fb.join() !== fo.join() && !(isPublic(fb, pubB) && isPublic(fo, pubO))) direct = true;
 			if (fb.join() === fm.join()) continue;
 			changed = true;
-			if (!fb.some((f) => f.length >= 2 && pubB.has(f))) return false;
-			if (!fm.some((f) => f.length >= 2 && pubM.has(f))) return false;
+			if (!isPublic(fb, pubB) || !isPublic(fm, pubM)) return false;
 		}
-		return changed;
+		return changed && direct;
 	});
 }
 
