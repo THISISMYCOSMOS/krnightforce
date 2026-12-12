@@ -37,11 +37,19 @@ out=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--spec)
-		spec="${2:-}"
+		if [ $# -lt 2 ] || [ -z "$2" ]; then
+			echo "--spec needs a value" >&2
+			exit 2
+		fi
+		spec="$2"
 		shift 2
 		;;
 	--out-dir)
-		out="${2:-}"
+		if [ $# -lt 2 ] || [ -z "$2" ]; then
+			echo "--out-dir needs a value" >&2
+			exit 2
+		fi
+		out="$2"
 		shift 2
 		;;
 	-*)
@@ -141,10 +149,11 @@ if [ "$code" -eq 1 ] && ! has_vitest; then
 elif [ "$code" -eq 1 ]; then
 	exp=(export "$out" --source "$src" --out "$dir/proof-attack.test.ts")
 	[ -n "$spec" ] && exp+=(--spec "$spec")
-	if node "$ENGINE" "${exp[@]}" >/dev/null; then
+	if exp_out="$(node "$ENGINE" "${exp[@]}" 2>&1)"; then
 		echo "written: $dir/proof-attack.test.ts"
 	else
-		echo "export: some failures could not be written as a test (exit $?); say which."
+		echo "export: some failures could not be written as a test; tell the user which, with the reason:"
+		printf '%s\n' "$exp_out" | grep -i 'not written' || printf '%s\n' "$exp_out" | tail -n 5
 	fi
 fi
 
