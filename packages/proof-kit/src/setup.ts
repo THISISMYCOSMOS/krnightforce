@@ -25,16 +25,7 @@ import {
 	type WitnessRelation,
 } from "./harness.js";
 import { type CType, typeToString } from "./types.js";
-import {
-	type Value,
-	baseLeafValue,
-	leaves,
-	prng,
-	rangedLeaves,
-	same,
-	setLeaf,
-	show,
-} from "./values.js";
+import { type Value, baseLeafValue, prng, rangedLeaves, same, setLeaf, show } from "./values.js";
 
 /**
  * Zero-config setup search. Contracts often reject a call unless the deployment is

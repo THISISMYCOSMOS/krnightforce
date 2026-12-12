@@ -588,12 +588,24 @@ export class Runner {
 	private rec: { trace: Trace; phase: TraceCall } | null = null;
 	/** True while a probe for a setup-call argument runs (not part of the recorded run). */
 	private probing = false;
+	/** While a setup call runs: each witness value it read from the assignment (see `Step.reads`). */
+	private stepReads: StepRead[] | null = null;
+	/** While a setup call runs: every witness it read, in order (see `Step.called`). */
+	private stepCalled: Set<string> | null = null;
+	/** Ids of executed setup-call steps, for `Shared.byReads`. */
+	private static stepIds = 0;
 	runs = 0;
 	/** Runs across every Runner (calls, constructor observations, probes): search cost. */
 	static totalRuns = 0;
 	/** Block time (seconds) for the attacked call of a circuit, chosen by the setup search. */
 	readonly targetTimes = new Map<string, number>();
 	static readonly CACHE_LIMIT = 4000;
+	/** Steps kept per `Shared.byReads` key: the setup calls run the same way for most candidates. */
+	static readonly READS_PER_KEY = 16;
+	/** Reuse setup-call steps across assignments (`reusableStep`); off only to check it changes nothing. */
+	static reuseSteps = true;
+	/** Setup-call steps actually run, across every Runner: what reuse saves. */
+	static stepsRun = 0;
 
 	constructor(
 		private readonly c: Compiled,
@@ -607,7 +619,13 @@ export class Runner {
 	) {
 		let cache = shared.get(c);
 		if (!cache) {
-			cache = { deployments: new Map(), ctorWitnesses: null, steps: new Map(), probes: new Map() };
+			cache = {
+				deployments: new Map(),
+				ctorWitnesses: null,
+				steps: new Map(),
+				byReads: new Map(),
+				probes: new Map(),
+			};
 			shared.set(c, cache);
 		}
 		this.cache = cache;
@@ -621,7 +639,21 @@ export class Runner {
 		for (const r of relations) this.defaults[r.target] = r.fn(this.defaults[r.source]);
 		for (const w of c.witnesses) {
 			witnesses[w.name] = (ctx: Any, ...args: unknown[]) => {
-				const r = answer(ctx, args);
+				let r: [Any, Value];
+				try {
+					r = answer(ctx, args);
+				} catch (e) {
+					// A read that threw may not throw under another assignment: the step that
+					// stopped here is never reused for one.
+					if (this.stepReads && !this.target && !this.probing)
+						this.stepReads.push({
+							name: w.name,
+							key: "",
+							v: null as unknown as Value,
+							threw: true,
+						});
+					throw e;
+				}
 				// Record what the witness returned, for a replay without the engine (export.ts).
 				if (this.rec && !this.probing) {
 					const call = this.rec.phase;
@@ -635,6 +667,7 @@ export class Runner {
 				(this.phase === "constructor" ? this.calledInConstructor : this.calledInCircuit).add(
 					w.name,
 				);
+				if (this.stepCalled && !this.target && !this.probing) this.stepCalled.add(w.name);
 				if (this.target && this.targetLedger === undefined) this.targetLedger = ctx.ledger;
 				const a = this.current;
 				let v = this.witnessValue(w.name, a);
@@ -677,6 +710,11 @@ export class Runner {
 					// ticket bought with one number) matches the read the circuit does not bind.
 					if (a.split.key === readKey(w.name, args)) v = a.split.value;
 				}
+				// A setup call's read of the assignment: what decides whether its step can be
+				// reused under another assignment (the path answers above follow the ledger and
+				// the earlier calls, which the step's key already fixes).
+				if (this.stepReads && !this.target && !this.probing)
+					this.stepReads.push({ name: w.name, key: readKey(w.name, args), v });
 				return [ctx.privateState, v];
 			};
 		}
@@ -706,6 +744,33 @@ export class Runner {
 		const r = this.relations.find((x) => x.target === name);
 		if (!r || !same(own, this.defaults[name])) return own;
 		return r.fn(this.witnessValue(r.source, a));
+	}
+
+	/**
+	 * A setup-call step run before under another assignment, from the same state with the
+	 * same call, that this assignment would run the same way: every witness value it read
+	 * is the value this assignment gives (the circuit is deterministic, so equal reads in
+	 * the same order mean the same run). Saves rerunning the setup calls for each candidate
+	 * of an input they never read.
+	 */
+	private reusableStep(key: string, a: Assignment): Step | undefined {
+		for (const step of this.cache.byReads.get(key) ?? []) {
+			const reads = step.reads ?? [];
+			if (
+				reads.every(
+					(r) =>
+						!r.threw &&
+						same(
+							a.split?.setup && a.split.key === r.key
+								? a.split.value
+								: this.witnessValue(r.name, a),
+							r.v,
+						),
+				)
+			)
+				return step;
+		}
+		return undefined;
 	}
 
 	/**
@@ -818,10 +883,20 @@ export class Runner {
 		return out;
 	}
 
+	/**
+	 * Every 64 runs, let the event loop run once. An attack is a chain of promises that never
+	 * waits for I/O, so without this nothing else (a timer, a signal handler, the engine's
+	 * parent going away) is seen until it ends. Only scheduling: no run changes.
+	 */
+	private static async breathe(): Promise<void> {
+		if (Runner.totalRuns % 64 === 0) await new Promise((r) => setImmediate(r));
+	}
+
 	/** Observe the constructor: the initial public ledger state. */
 	async observeConstructor(a: Assignment): Promise<Observation> {
 		this.runs++;
 		Runner.totalRuns++;
+		await Runner.breathe();
 		const d = await this.deploy(a);
 		if (!d.ok) return failed(`constructor: ${d.error}`, d.called, new Set());
 		const ops = opsOfState(d.state);
@@ -930,6 +1005,7 @@ export class Runner {
 	): Promise<Observation> {
 		this.runs++;
 		Runner.totalRuns++;
+		await Runner.breathe();
 		// The deployment and setup calls run with the victim's witness values when given.
 		const s: Assignment = a.victim ? { witnesses: a.victim, args: a.args } : a;
 		const d = await this.deploy(s);
@@ -944,6 +1020,9 @@ export class Runner {
 		const setupOps: unknown[] = [];
 		const setupArgs: { circuit: string; args: { name?: string; v: Value }[] }[] = [];
 		let stateKey = prefix.length > 0 ? `${this.deployKey(s)}#${this.witnessKey(s)}` : "";
+		// The state before each setup call by where it came from (the deployment, then the step
+		// before), without the witness values: the key of `Shared.byReads`.
+		let from = prefix.length > 0 ? `deploy ${this.deployKey(s)}` : "";
 		this.pathCandidates = [];
 		for (const p of prefix) {
 			let step: Step;
@@ -954,9 +1033,18 @@ export class Runner {
 					circuit: p.circuit,
 					args: args.map((v, j) => ({ name: params[j]?.name, v })),
 				});
-				stateKey = `${stateKey}|${p.circuit}(${show(args)})@${p.time}`;
+				const callKey = `${p.circuit}(${show(args)})@${p.time}`;
+				stateKey = `${stateKey}|${callKey}`;
+				const readsKey = `${from}|${callKey}`;
 				pathLeavesOf(args, this.pathCandidates);
-				const hit = this.rec ? undefined : this.cache.steps.get(stateKey);
+				let hit = this.rec ? undefined : this.cache.steps.get(stateKey);
+				if (!hit && !this.rec && Runner.reuseSteps) {
+					hit = this.reusableStep(readsKey, s);
+					// Running the call would have marked the witnesses it read as read in
+					// `calledInCircuit` (still the previous observation's set at this point);
+					// a reused step marks them the same way, so every result stays as if it ran.
+					if (hit) for (const n of hit.called ?? []) this.calledInCircuit.add(n);
+				}
 				if (hit) step = hit;
 				else {
 					const slog: unknown[] = [];
@@ -968,6 +1056,12 @@ export class Runner {
 						this.rec.trace.calls.push(call);
 						this.rec.phase = call;
 					}
+					const reads: StepRead[] = [];
+					const called = new Set<string>();
+					this.stepReads = reads;
+					this.stepCalled = called;
+					const id = ++Runner.stepIds;
+					Runner.stepsRun++;
 					try {
 						const r = await this.call(p.circuit, state, args, p.time);
 						step = {
@@ -976,15 +1070,35 @@ export class Runner {
 							ops: normalize(
 								r.context.callProofDataTrace.at(-1)?.publicTranscript ?? [],
 							) as unknown[],
+							id,
+							reads,
+							called,
 						};
 					} catch (e) {
-						step = { log: slog, error: errorText(e), timeBlocked: stoppedByTime(sst) };
+						step = {
+							log: slog,
+							error: errorText(e),
+							timeBlocked: stoppedByTime(sst),
+							id,
+							reads,
+							called,
+						};
 					} finally {
 						g.__proofkitSteps = undefined;
+						this.stepReads = null;
+						this.stepCalled = null;
 					}
 					if (this.cache.steps.size >= Runner.CACHE_LIMIT) this.cache.steps.clear();
 					this.cache.steps.set(stateKey, step);
+					if (!this.rec) {
+						if (this.cache.byReads.size >= Runner.CACHE_LIMIT) this.cache.byReads.clear();
+						const list = this.cache.byReads.get(readsKey) ?? [];
+						if (list.length >= Runner.READS_PER_KEY) list.shift();
+						list.push(step);
+						this.cache.byReads.set(readsKey, list);
+					}
 				}
+				from = `step ${step.id}`;
 			} catch (e) {
 				step = { log: [], error: errorText(e) };
 			}
@@ -1211,6 +1325,21 @@ interface Step {
 	ops?: unknown[];
 	error?: string;
 	timeBlocked?: boolean;
+	/** Which run made this step (the key of the steps after it in `Shared.byReads`). */
+	id?: number;
+	/** Every witness value the call read from the assignment, in order (not the path answers). */
+	reads?: StepRead[];
+	/** Every witness the call read, path answers too, in the order first read. */
+	called?: Set<string>;
+}
+
+/** One witness read of a setup call: the witness, its read key (with arguments), and the value. */
+interface StepRead {
+	name: string;
+	key: string;
+	v: Value;
+	/** The read threw (the step stopped there): never matched. */
+	threw?: boolean;
 }
 
 /**
@@ -1228,6 +1357,12 @@ interface Shared {
 	/** Witnesses the constructor reads; only these decide whether a deployment can be reused. */
 	ctorWitnesses: string[] | null;
 	steps: Map<string, Step>;
+	/**
+	 * Setup-call steps by the state they ran from (the deployment or the step before) and
+	 * the call, without the witness values: one is reused when the assignment gives the same
+	 * value for every witness read it made (`Runner.reusableStep`).
+	 */
+	byReads: Map<string, Step[]>;
 	probes: Map<string, unknown[]>;
 }
 
