@@ -1,0 +1,10 @@
+pragma language_version >= 0.22;
+import CompactStandardLibrary;
+// C2: pin is read only when flag is false; the base run takes the other branch.
+export ledger output: Uint<16>;
+witness flag(): Boolean;
+witness pin(): Uint<16>;
+export circuit run(): [] {
+  if (disclose(flag())) { output = 0; }
+  else { output = disclose(pin()); }
+}

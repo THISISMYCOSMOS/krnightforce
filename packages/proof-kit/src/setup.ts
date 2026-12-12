@@ -25,7 +25,16 @@ import {
 	type WitnessRelation,
 } from "./harness.js";
 import { type CType, typeToString } from "./types.js";
-import { type Value, baseLeafValue, leaves, prng, same, setLeaf, show } from "./values.js";
+import {
+	type Value,
+	baseLeafValue,
+	leaves,
+	prng,
+	rangedLeaves,
+	same,
+	setLeaf,
+	show,
+} from "./values.js";
 
 /**
  * Zero-config setup search. Contracts often reject a call unless the deployment is
@@ -69,10 +78,14 @@ export function hashName(s: string): number {
 }
 
 /** Base argument values of a circuit. Consumes `rnd` the same way every time. */
-export function baseArgs(circuit: CircuitSpec, rnd: () => number): Value[] {
+export function baseArgs(
+	circuit: CircuitSpec,
+	rnd: () => number,
+	ranges?: Map<string, [bigint, bigint]>,
+): Value[] {
 	return circuit.args.map((spec) => {
 		let v: Value = spec.type.kind === "vector" ? [] : spec.type.kind === "struct" ? {} : null;
-		for (const leaf of leaves(spec.type)) {
+		for (const leaf of rangedLeaves(spec.type, (l) => `arg:${l}`, spec.name, ranges)) {
 			const lv = baseLeafValue(leaf, spec.name, rnd);
 			v = leaf.path.length === 0 ? lv : setLeaf(v, leaf.path, lv);
 		}
@@ -470,7 +483,7 @@ function otherValue(t: CType, base: Value, rnd: () => number): Value | undefined
 }
 
 const baseOf = (S: Search, circuit: CircuitSpec): Value[] =>
-	baseArgs(circuit, prng(unitSeed(S.seed, circuit.name)));
+	baseArgs(circuit, prng(unitSeed(S.seed, circuit.name)), S.ranges);
 
 /**
  * Whether the target of relation `r` really follows its source: run every circuit that

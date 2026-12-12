@@ -1,0 +1,23 @@
+pragma language_version >= 0.22;
+import CompactStandardLibrary;
+// R4: claim hashes the month with the member's roster leaf, which is public, so the
+// member's secret behind the leaf hides nothing. claimKeyed hashes it with the secret.
+struct Marker { leaf: Bytes<32>; month: Uint<8>; }
+struct KeyedMarker { key: Bytes<32>; month: Uint<8>; }
+export ledger roster: Set<Bytes<32>>;
+export ledger markers: Set<Bytes<32>>;
+witness memberSecret(): Bytes<32>;
+witness claimMonth(): Uint<8>;
+export circuit join(): [] {
+  roster.insert(disclose(persistentHash<Bytes<32>>(memberSecret())));
+}
+export circuit claim(): [] {
+  const leaf = persistentHash<Bytes<32>>(memberSecret());
+  assert(roster.member(disclose(leaf)), "not a member");
+  markers.insert(disclose(persistentHash<Marker>(Marker { leaf: leaf, month: claimMonth() })));
+}
+export circuit claimKeyed(): [] {
+  const s = memberSecret();
+  assert(roster.member(disclose(persistentHash<Bytes<32>>(s))), "not a member");
+  markers.insert(disclose(persistentHash<KeyedMarker>(KeyedMarker { key: s, month: claimMonth() })));
+}

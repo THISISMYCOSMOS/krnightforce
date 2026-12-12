@@ -1,0 +1,13 @@
+pragma language_version >= 0.22;
+import CompactStandardLibrary;
+// C4: a Bytes<32> with a neutral name hashed alone (holed), and committed with a nonce (fixed).
+export ledger tag: Bytes<32>;
+export ledger committed: Bytes<32>;
+witness plate(): Bytes<32>;
+witness plateNonce(): Bytes<32>;
+export circuit register(): [] {
+  tag = disclose(persistentHash<Bytes<32>>(plate()));
+}
+export circuit registerCommitted(): [] {
+  committed = disclose(persistentCommit<Bytes<32>>(plate(), plateNonce()));
+}

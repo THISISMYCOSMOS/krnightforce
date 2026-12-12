@@ -1,0 +1,8 @@
+pragma language_version >= 0.22;
+import CompactStandardLibrary;
+// C3: a Field with a neutral name and a spec range 0..100, hashed without a salt.
+export ledger tag: Field;
+witness tier(): Field;
+export circuit register(): [] {
+  tag = disclose(transientHash<Field>(tier()));
+}

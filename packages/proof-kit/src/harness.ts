@@ -54,10 +54,29 @@ export interface Compiled {
 	 * are setup plumbing, not attacked inputs.
 	 */
 	ledgerPaths: string[];
+	/**
+	 * Of `ledgerPaths`, the witnesses that return a `MerkleTreePath` without a leaf
+	 * argument. The runner answers them with the path of a leaf an earlier call in the run
+	 * passed in (the latest that a ledger tree holds), as the user who enrolled it would.
+	 */
+	freePaths?: string[];
 	/** Whether a circuit reads the block time (blockTimeLt and friends). */
 	usesBlockTime: boolean;
 	/** False when the compiled runtime import was not recognized: hash outputs are not logged, so verdicts that need that log are unavailable. */
 	hashLogging: boolean;
+	/**
+	 * Witnesses each circuit can read on some branch, from the compiled code (the calls
+	 * reachable from the circuit's body). Null when the code could not be read that way.
+	 * A run reads only the witnesses on the branch it takes; the rest need another run.
+	 */
+	mayRead: Record<string, string[]> | null;
+	/**
+	 * The leakage description's ranges by input id, set by the attack before the setup
+	 * search: base values of witnesses lie inside them.
+	 */
+	ranges?: Map<string, [bigint, bigint]>;
+	/** The field modulus of the runtime (values wrap around it). */
+	fieldModulus: bigint;
 	rt: Any;
 	Contract: Any;
 }
@@ -122,6 +141,28 @@ export interface Observation {
 	 * neither a rejection by the contract nor a missing collision.
 	 */
 	capped?: boolean;
+	/**
+	 * The hash and commitment calls of the attacked call, in order, with the values they
+	 * hashed (the runtime type argument left out). Used to tell whether a secret that
+	 * changes a hashed value hides it, or only enters through a value already public.
+	 */
+	hashCalls?: { out: unknown; ins: unknown[] }[];
+	/** The Merkle roots the attacked call computed from a path (`merkleTreePathRoot`). */
+	merkleRoots?: unknown[];
+	/**
+	 * The roots of the ledger's Merkle trees during the call, past roots included (computed
+	 * on first use: a recovery attack makes thousands of runs that never need them).
+	 */
+	ledgerRoots?: () => Set<string>;
+	/**
+	 * What was public before the attacked call: the ledger state and the setup transcripts,
+	 * with the arguments each setup call was given (by parameter name).
+	 */
+	before?: {
+		state: Any;
+		setupOps: unknown[];
+		setupArgs: { circuit: string; args: { name?: string; v: Value }[] }[];
+	};
 }
 
 /**
@@ -265,7 +306,7 @@ function instrumented(indexJs: string, rtUrl: string): { url: string; logging: b
 	const fns = [
 		...HASH_FUNCTIONS.map(
 			(f) =>
-				`export function ${f}(...a) { const v = rt.${f}(...a); const l = globalThis.__proofkitHashLog; if (l) l.push(v); return v; }`,
+				`export function ${f}(...a) { const v = rt.${f}(...a); const l = globalThis.__proofkitHashLog; if (l) l.push(v); const c = globalThis.__proofkitHashCalls; if (c) c.push({ out: v, ins: a.slice(1) }); return v; }`,
 		),
 		...STEP_FUNCTIONS.map(
 			(f) =>
@@ -277,12 +318,17 @@ function instrumented(indexJs: string, rtUrl: string): { url: string; logging: b
 		`import * as rt from ${JSON.stringify(rtUrl)};\nexport * from ${JSON.stringify(rtUrl)};\n${fns}\n`,
 	);
 	const out = join(dir, "index.mjs");
+	// The roots `merkleTreePathRoot` computes (the standard library compiles it to a method of
+	// the contract class), so a disclosed root can be told from other hashed values.
+	const roots = /^export class Contract\b/m.test(src)
+		? "\nfor (const k of Object.getOwnPropertyNames(Contract.prototype)) {\n  if (!/^_merkleTreePathRoot/.test(k)) continue;\n  const f = Contract.prototype[k];\n  Contract.prototype[k] = function (...a) { const v = f.apply(this, a); const r = globalThis.__proofkitMerkleRoots; if (r) r.push(v); return v; };\n}\n"
+		: "";
 	writeFileSync(
 		out,
 		src.replace(
 			line,
 			`import * as __compactRuntime from ${JSON.stringify(pathToFileURL(wrapper).href)};`,
-		),
+		) + roots,
 	);
 	return { url: pathToFileURL(out).href, logging: true };
 }
@@ -320,13 +366,13 @@ export async function loadCompiled(dir: string, sourceFile?: string): Promise<Co
 		name: w.name,
 		type: fromInfo(w["result type"]),
 	}));
+	const isPath = (w: Any) =>
+		w["result type"]?.["type-name"] === "Struct" && w["result type"]?.name === "MerkleTreePath";
+	const freePaths: string[] = (info.witnesses ?? [])
+		.filter((w: Any) => isPath(w) && (w.arguments ?? []).length === 0)
+		.map((w: Any) => w.name as string);
 	const ledgerPaths: string[] = (info.witnesses ?? [])
-		.filter(
-			(w: Any) =>
-				w["result type"]?.["type-name"] === "Struct" &&
-				w["result type"]?.name === "MerkleTreePath" &&
-				(w.arguments ?? []).length >= 1,
-		)
+		.filter((w: Any) => isPath(w))
 		.map((w: Any) => w.name as string);
 	const circuits: CircuitSpec[] = [];
 	const pureCircuits: string[] = [];
@@ -365,13 +411,93 @@ export async function loadCompiled(dir: string, sourceFile?: string): Promise<Co
 		pureFns,
 		constructorArgs: [],
 		ledgerPaths,
+		freePaths,
 		hashLogging: inst.logging,
+		mayRead: witnessReach(
+			readFileSync(indexJs, "utf8"),
+			witnesses.map((w) => w.name),
+		),
+		fieldModulus:
+			typeof rt.FIELD_MODULUS === "bigint"
+				? rt.FIELD_MODULUS
+				: typeof rt.MAX_FIELD === "bigint"
+					? rt.MAX_FIELD + 1n
+					: 0n,
 		usesBlockTime: /blockTime(?:Lt|Gt|Lte|Gte)/.test(readFileSync(indexJs, "utf8")),
 		rt,
 		Contract: mod.Contract,
 	};
 	compiled.constructorArgs = await discoverConstructorArgs(compiled);
 	return compiled;
+}
+
+/**
+ * Witnesses each exported circuit can read, from the compiled JavaScript: the circuit's
+ * entry in `this.circuits` calls its body `this._name_N(...)`, bodies call each other and
+ * the per-witness helpers, and a helper calls `this.witnesses.<name>(...)`. Every helper
+ * reachable from the entry counts, on any branch. Null when the layout is not recognized.
+ */
+export function witnessReach(src: string, witnessNames: string[]): Record<string, string[]> | null {
+	const lines = src.split("\n");
+	// Methods of the contract class, two spaces in: `  _name_0(` or `  async _name_0(`.
+	const bodies = new Map<string, string[]>();
+	let current: string | null = null;
+	for (const line of lines) {
+		const m = /^ {2}(?:async )?(_[A-Za-z0-9_]+)\(/.exec(line);
+		if (m) {
+			current = m[1];
+			bodies.set(current, []);
+			continue;
+		}
+		if (/^ {2}\S/.test(line) || /^\S/.test(line)) current = null;
+		if (current) bodies.get(current)?.push(line);
+	}
+	// Exported circuits: `      name: async (...args_1) => {` inside `this.circuits = {`.
+	const entries = new Map<string, string[]>();
+	const start = lines.findIndex((l) => /^ {4}this\.circuits = \{/.test(l));
+	if (start < 0 || bodies.size === 0) return null;
+	let entry: string | null = null;
+	for (let i = start + 1; i < lines.length; i++) {
+		const line = lines[i];
+		if (/^ {4}\};/.test(line)) break;
+		const m = /^ {6}([A-Za-z0-9_$]+): async \(/.exec(line);
+		if (m) {
+			entry = m[1];
+			entries.set(entry, []);
+			continue;
+		}
+		if (entry) entries.get(entry)?.push(line);
+	}
+	if (entries.size === 0) return null;
+	const calls = (body: string[]) => {
+		const out = new Set<string>();
+		for (const l of body) for (const m of l.matchAll(/this\.(_[A-Za-z0-9_]+)\(/g)) out.add(m[1]);
+		return out;
+	};
+	const direct = (body: string[]) => {
+		const out = new Set<string>();
+		for (const l of body)
+			for (const m of l.matchAll(/this\.witnesses\.([A-Za-z0-9_$]+)\(/g))
+				if (witnessNames.includes(m[1])) out.add(m[1]);
+		return out;
+	};
+	const out: Record<string, string[]> = {};
+	for (const [name, body] of entries) {
+		const seen = new Set<string>();
+		const read = new Set<string>(direct(body));
+		const todo = [...calls(body)];
+		while (todo.length > 0) {
+			const f = todo.pop() as string;
+			if (seen.has(f)) continue;
+			seen.add(f);
+			const b = bodies.get(f);
+			if (!b) continue;
+			for (const w of direct(b)) read.add(w);
+			for (const g of calls(b)) if (!seen.has(g)) todo.push(g);
+		}
+		out[name] = [...read].sort();
+	}
+	return out;
 }
 
 /**
@@ -454,6 +580,10 @@ export class Runner {
 	private reads: Record<string, number> = {};
 	private pathLeaves: Record<string, unknown> = {};
 	private foreignUsed = false;
+	/** The ledger as the first witness of the attacked call saw it. */
+	private targetLedger: Any = undefined;
+	/** Values the calls before the current one passed in, for `Compiled.freePaths`. */
+	private pathCandidates: unknown[] = [];
 	/** Set by `recordRun`: the run being recorded for a replay. */
 	private rec: { trace: Trace; phase: TraceCall } | null = null;
 	/** True while a probe for a setup-call argument runs (not part of the recorded run). */
@@ -483,7 +613,10 @@ export class Runner {
 		this.cache = cache;
 		const rnd = prng(11);
 		const witnesses: Record<string, Any> = {};
-		for (const w of c.witnesses) this.defaults[w.name] = defaultValue(w.type, w.name, rnd);
+		for (const w of c.witnesses)
+			this.defaults[w.name] = defaultValue(w.type, w.name, rnd, (label) =>
+				c.ranges?.get(`witness:${label}`),
+			);
 		for (const [k, v] of Object.entries(overrides)) if (k in this.defaults) this.defaults[k] = v;
 		for (const r of relations) this.defaults[r.target] = r.fn(this.defaults[r.source]);
 		for (const w of c.witnesses) {
@@ -502,8 +635,22 @@ export class Runner {
 				(this.phase === "constructor" ? this.calledInConstructor : this.calledInCircuit).add(
 					w.name,
 				);
+				if (this.target && this.targetLedger === undefined) this.targetLedger = ctx.ledger;
 				const a = this.current;
 				let v = this.witnessValue(w.name, a);
+				if (c.freePaths?.includes(w.name) && args.length === 0) {
+					// No leaf asked for: the path of the latest leaf an earlier call passed in.
+					for (const leaf of [...this.pathCandidates].reverse()) {
+						const p = pathFromLedger(ctx.ledger, leaf);
+						if (p === undefined) continue;
+						if (this.target) {
+							if (!(w.name in this.pathLeaves)) this.pathLeaves[w.name] = leaf;
+							// The foreign-path attack: the caller changed, the path stays the victim's.
+							if (a.foreignPath?.[w.name] !== undefined) this.foreignUsed = true;
+						}
+						return [ctx.privateState, p];
+					}
+				}
 				if (c.ledgerPaths.includes(w.name) && args.length > 0) {
 					if (this.target && !(w.name in this.pathLeaves)) this.pathLeaves[w.name] = args[0];
 					const p = pathFromLedger(ctx.ledger, args[0]);
@@ -794,12 +941,21 @@ export class Runner {
 		const g = globalThis as { __proofkitHashLog?: unknown[]; __proofkitSteps?: Steps };
 		g.__proofkitHashLog = log;
 		let state = d.state;
+		const setupOps: unknown[] = [];
+		const setupArgs: { circuit: string; args: { name?: string; v: Value }[] }[] = [];
 		let stateKey = prefix.length > 0 ? `${this.deployKey(s)}#${this.witnessKey(s)}` : "";
+		this.pathCandidates = [];
 		for (const p of prefix) {
 			let step: Step;
 			try {
 				const args = await this.resolveArgs(p.args, refs ?? s, circuit.name, state, stateKey);
+				const params = this.c.circuits.find((x) => x.name === p.circuit)?.args ?? [];
+				setupArgs.push({
+					circuit: p.circuit,
+					args: args.map((v, j) => ({ name: params[j]?.name, v })),
+				});
 				stateKey = `${stateKey}|${p.circuit}(${show(args)})@${p.time}`;
+				pathLeavesOf(args, this.pathCandidates);
 				const hit = this.rec ? undefined : this.cache.steps.get(stateKey);
 				if (hit) step = hit;
 				else {
@@ -814,7 +970,13 @@ export class Runner {
 					}
 					try {
 						const r = await this.call(p.circuit, state, args, p.time);
-						step = { state: r.context.callContext.currentQueryContext.state, log: slog };
+						step = {
+							state: r.context.callContext.currentQueryContext.state,
+							log: slog,
+							ops: normalize(
+								r.context.callProofDataTrace.at(-1)?.publicTranscript ?? [],
+							) as unknown[],
+						};
 					} catch (e) {
 						step = { log: slog, error: errorText(e), timeBlocked: stoppedByTime(sst) };
 					} finally {
@@ -834,13 +996,21 @@ export class Runner {
 				};
 			}
 			log.push(...step.log);
+			if (step.ops) setupOps.push(...step.ops);
 			state = step.state;
 		}
 		g.__proofkitHashLog = log;
+		const hashCalls: { out: unknown; ins: unknown[] }[] = [];
+		const merkleRoots: unknown[] = [];
+		const gc = globalThis as { __proofkitHashCalls?: unknown[]; __proofkitMerkleRoots?: unknown[] };
+		gc.__proofkitHashCalls = hashCalls;
+		gc.__proofkitMerkleRoots = merkleRoots;
+		const before = { state, setupOps, setupArgs };
 		const logStart = log.length;
 		this.calledInCircuit = new Set();
 		this.reads = {};
 		this.pathLeaves = {};
+		this.targetLedger = undefined;
 		this.foreignUsed = false;
 		this.current = a;
 		this.target = true;
@@ -873,6 +1043,10 @@ export class Runner {
 				reached: steps.n,
 				pathLeaves: { ...this.pathLeaves },
 				foreignPath: this.foreignUsed,
+				hashCalls,
+				merkleRoots,
+				ledgerRoots: lazyRoots(this.targetLedger),
+				before,
 			};
 		} catch (e) {
 			return {
@@ -888,8 +1062,17 @@ export class Runner {
 			this.target = false;
 			g.__proofkitHashLog = undefined;
 			g.__proofkitSteps = undefined;
+			gc.__proofkitHashCalls = undefined;
+			gc.__proofkitMerkleRoots = undefined;
 		}
 	}
+}
+
+/** Byte-string and number leaves of call arguments, in order: candidate Merkle leaves. */
+function pathLeavesOf(v: unknown, out: unknown[]): void {
+	if (v instanceof Uint8Array || typeof v === "bigint") out.push(v);
+	else if (Array.isArray(v)) for (const x of v) pathLeavesOf(x, out);
+	else if (v && typeof v === "object") for (const x of Object.values(v)) pathLeavesOf(x, out);
 }
 
 /**
@@ -916,6 +1099,39 @@ function pathFromLedger(ledger: Any, leaf: unknown): Value | undefined {
 	return undefined;
 }
 
+function lazyRoots(ledger: Any): () => Set<string> {
+	let out: Set<string> | undefined;
+	return () => {
+		if (out === undefined) {
+			out = new Set();
+			rootsOfLedger(ledger, out);
+		}
+		return out;
+	};
+}
+
+/** Add the forms of the roots of the ledger's Merkle trees, past roots included, to `out`. */
+function rootsOfLedger(ledger: Any, out: Set<string>): void {
+	if (!ledger || typeof ledger !== "object") return;
+	for (const k of Object.keys(ledger)) {
+		let field: Any;
+		try {
+			field = ledger[k];
+		} catch {
+			continue;
+		}
+		if (!field || typeof field.root !== "function") continue;
+		const roots: unknown[] = [];
+		try {
+			roots.push(field.root());
+			if (typeof field.history === "function") roots.push(...field.history());
+		} catch {
+			// an empty tree has no root yet
+		}
+		for (const r of roots) for (const v of scalarsOf(r)) for (const f of valueForms(v)) out.add(f);
+	}
+}
+
 function failed(error: string, ctor: Set<string>, circ: Set<string>): Observation {
 	return {
 		targetLog: [],
@@ -929,6 +1145,46 @@ function failed(error: string, ctor: Set<string>, circ: Set<string>): Observatio
 		witnessReads: {},
 		hashes: new Set(),
 	};
+}
+
+/**
+ * Every value an observer of the chain holds at the attacked call: the ledger state
+ * before it, what the setup calls put on chain, and the call's own transcript. Bytes as
+ * hex; numbers as `<n>n` and as little-endian hex (their two transcript forms).
+ */
+export function publicStrings(o: Observation): Set<string> {
+	const out = new Set<string>();
+	const add = (x: unknown): void => {
+		if (typeof x === "string") out.add(x);
+		else if (Array.isArray(x)) for (const v of x) add(v);
+		else if (x && typeof x === "object") for (const v of Object.values(x)) add(v);
+	};
+	if (o.before) {
+		try {
+			add(opsOfState(o.before.state));
+		} catch {
+			// a state that does not encode adds nothing
+		}
+		add(o.before.setupOps);
+	}
+	add(o.ops);
+	return out;
+}
+
+/** The forms a hashed value can take in a transcript (see `publicStrings`). */
+export function valueForms(v: unknown): string[] {
+	if (v instanceof Uint8Array) return [Buffer.from(v).toString("hex")];
+	if (typeof v === "bigint") return hashForms(v);
+	if (typeof v === "boolean") return [v ? "01" : ""];
+	return [];
+}
+
+/** The scalar values inside a hashed value, in order (struct fields, vector elements). */
+export function scalarsOf(v: unknown, out: unknown[] = []): unknown[] {
+	if (v instanceof Uint8Array || typeof v === "bigint" || typeof v === "boolean") out.push(v);
+	else if (Array.isArray(v)) for (const x of v) scalarsOf(x, out);
+	else if (v && typeof v === "object") for (const x of Object.values(v)) scalarsOf(x, out);
+	return out;
 }
 
 function opsOfState(state: Any): unknown[] {
@@ -951,6 +1207,8 @@ function stoppedByTime(s: Steps): boolean {
 interface Step {
 	state?: Any;
 	log: unknown[];
+	/** The setup call's public transcript: what it put on chain. */
+	ops?: unknown[];
 	error?: string;
 	timeBlocked?: boolean;
 }
