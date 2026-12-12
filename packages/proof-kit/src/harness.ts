@@ -147,8 +147,15 @@ export interface Observation {
 	 * changes a hashed value hides it, or only enters through a value already public.
 	 */
 	hashCalls?: { out: unknown; ins: unknown[] }[];
-	/** What was public before the attacked call: the ledger state and the setup transcripts. */
-	before?: { state: Any; setupOps: unknown[] };
+	/**
+	 * What was public before the attacked call: the ledger state and the setup transcripts,
+	 * with the arguments each setup call was given (by parameter name).
+	 */
+	before?: {
+		state: Any;
+		setupOps: unknown[];
+		setupArgs: { circuit: string; args: { name?: string; v: Value }[] }[];
+	};
 }
 
 /**
@@ -920,12 +927,18 @@ export class Runner {
 		g.__proofkitHashLog = log;
 		let state = d.state;
 		const setupOps: unknown[] = [];
+		const setupArgs: { circuit: string; args: { name?: string; v: Value }[] }[] = [];
 		let stateKey = prefix.length > 0 ? `${this.deployKey(s)}#${this.witnessKey(s)}` : "";
 		this.pathCandidates = [];
 		for (const p of prefix) {
 			let step: Step;
 			try {
 				const args = await this.resolveArgs(p.args, refs ?? s, circuit.name, state, stateKey);
+				const params = this.c.circuits.find((x) => x.name === p.circuit)?.args ?? [];
+				setupArgs.push({
+					circuit: p.circuit,
+					args: args.map((v, j) => ({ name: params[j]?.name, v })),
+				});
 				stateKey = `${stateKey}|${p.circuit}(${show(args)})@${p.time}`;
 				pathLeavesOf(args, this.pathCandidates);
 				const hit = this.rec ? undefined : this.cache.steps.get(stateKey);
@@ -945,7 +958,9 @@ export class Runner {
 						step = {
 							state: r.context.callContext.currentQueryContext.state,
 							log: slog,
-							ops: normalize(r.context.callProofDataTrace.at(-1)?.publicTranscript ?? []) as unknown[],
+							ops: normalize(
+								r.context.callProofDataTrace.at(-1)?.publicTranscript ?? [],
+							) as unknown[],
 						};
 					} catch (e) {
 						step = { log: slog, error: errorText(e), timeBlocked: stoppedByTime(sst) };
@@ -973,7 +988,7 @@ export class Runner {
 		const hashCalls: { out: unknown; ins: unknown[] }[] = [];
 		const gc = globalThis as { __proofkitHashCalls?: unknown[] };
 		gc.__proofkitHashCalls = hashCalls;
-		const before = { state, setupOps };
+		const before = { state, setupOps, setupArgs };
 		const logStart = log.length;
 		this.calledInCircuit = new Set();
 		this.reads = {};

@@ -32,6 +32,7 @@ import { entropyAssumed, entropyOf, masks } from "../src/values.js";
  * - C5: an unknown circuit name attacked nothing and exited 0.
  * - R4 (in part): a value assumed high-entropy hid the guessable value hashed with it.
  * - R4: a named secret that enters a hash only through a public value (its roster leaf) hid it.
+ *   The leaf counts as public when it is on chain or an earlier call's argument the spec lets it reveal.
  */
 const fixture = (name: string) =>
 	fileURLToPath(new URL(`./fixtures/managed/${name}`, import.meta.url));
@@ -76,7 +77,9 @@ describe("C2: a witness read only on another branch", () => {
 		expect(failures(r)).toEqual(["run witness:pin EXPOSED"]);
 		const pin = input(r, "run", "witness:pin");
 		expect(pin?.status).toBe("tested");
-		expect(pin?.reason).toMatch(/read only on another branch: attacked from a run with flag = false/);
+		expect(pin?.reason).toMatch(
+			/read only on another branch: attacked from a run with flag = false/,
+		);
 	});
 
 	it("is untestable, not skipped, when no run reaches the branch", async () => {
@@ -102,7 +105,11 @@ describe("C3: the spec range decides the values of a numeric input", () => {
 	});
 
 	it("names do not override a range", () => {
-		const leaf = { path: [], type: { kind: "field" as const }, range: [0n, 100n] as [bigint, bigint] };
+		const leaf = {
+			path: [],
+			type: { kind: "field" as const },
+			range: [0n, 100n] as [bigint, bigint],
+		};
 		expect(entropyOf(leaf, "secret")).toBe("enumerable");
 		expect(masks(leaf, "secret")).toBe(false);
 	});
@@ -164,7 +171,10 @@ describe("R4: a secret that enters only through a public value hides nothing", (
 	it("recovers a month hashed with the public roster leaf, not one hashed with the secret", async () => {
 		const r = await attack(await loadCompiled(fixture("gap_public_mask")), {
 			spec: spec({
-				hidden: [{ input: "witness:claimMonth", range: "1..12" }, { input: "witness:memberSecret" }],
+				hidden: [
+					{ input: "witness:claimMonth", range: "1..12" },
+					{ input: "witness:memberSecret" },
+				],
 			}),
 		});
 		expect(failures(r, "claim")).toEqual(["claim witness:claimMonth RECOVERABLE"]);
@@ -173,6 +183,18 @@ describe("R4: a secret that enters only through a public value hides nothing", (
 		expect(f?.detail).toMatch(/only through values already on chain/);
 		expect(failures(r, "claimKeyed")).toEqual([]);
 		expect(input(r, "claimKeyed", "witness:claimMonth")?.findings[0]?.kind).toBe("MASKED");
+	});
+
+	it("counts a leaf the spec lets an earlier call reveal as public", async () => {
+		const r = await attack(await loadCompiled(fixture("gap_roster_arg")), {
+			spec: spec({
+				hidden: [{ input: "witness:studentSecret" }, { input: "witness:lecture", range: "1..30" }],
+				mayReveal: [{ circuit: "enrol", input: "arg:student", kind: "value" }],
+			}),
+		});
+		expect(failures(r)).toEqual(["attend witness:lecture RECOVERABLE"]);
+		const f = input(r, "attend", "witness:lecture")?.findings[0];
+		expect(f?.evidence.knownMasks).toEqual(["witness:studentSecret"]);
 	});
 });
 
@@ -202,7 +224,10 @@ describe("review: correct designs do not fail", () => {
 			["branchSalted", "witness:pin"],
 			["padded", "witness:amount"],
 		])
-			expect(input(r, circuit, id)?.findings.every((f) => f.kind === "MASKED"), `${circuit} ${id}`).toBe(true);
+			expect(
+				input(r, circuit, id)?.findings.every((f) => f.kind === "MASKED"),
+				`${circuit} ${id}`,
+			).toBe(true);
 	});
 
 	it("names: a secret word wins over a hash-output word, a public word over a secret word", () => {
@@ -221,9 +246,35 @@ describe("review: correct designs do not fail", () => {
 describe("C6 and C1: arithmetic", () => {
 	it("fits a line through three points over the field, and only then", () => {
 		const p = 101n;
-		expect(affineFit([[1n, 125n], [2n, 126n], [5n, 129n]], p)).toEqual({ a: 1n, b: 23n });
-		expect(affineFit([[1n, 2n], [2n, 4n]], p)).toBeNull();
-		expect(affineFit([[1n, 1n], [2n, 4n], [3n, 9n]], p)).toBeNull();
+		expect(
+			affineFit(
+				[
+					[1n, 125n],
+					[2n, 126n],
+					[5n, 129n],
+				],
+				p,
+			),
+		).toEqual({ a: 1n, b: 23n });
+		expect(
+			affineFit(
+				[
+					[1n, 2n],
+					[2n, 4n],
+				],
+				p,
+			),
+		).toBeNull();
+		expect(
+			affineFit(
+				[
+					[1n, 1n],
+					[2n, 4n],
+					[3n, 9n],
+				],
+				p,
+			),
+		).toBeNull();
 	});
 
 	it("fails secret + 123 and secret * 2, not a commitment with a nonce", async () => {

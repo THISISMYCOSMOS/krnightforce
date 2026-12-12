@@ -1,0 +1,21 @@
+pragma language_version >= 0.22;
+import CompactStandardLibrary;
+// R4 through an argument: the office enrols a student's leaf, which the spec lets enrol
+// reveal, so the student's secret behind the leaf hides nothing when attend hashes the
+// lecture number with the leaf.
+struct Mark { leaf: Bytes<32>; lecture: Uint<8>; }
+export ledger roster: HistoricMerkleTree<4, Bytes<32>>;
+export ledger marks: Set<Bytes<32>>;
+witness studentSecret(): Bytes<32>;
+witness lecture(): Uint<8>;
+witness rosterPath(leaf: Bytes<32>): MerkleTreePath<4, Bytes<32>>;
+export circuit enrol(student: Bytes<32>): [] {
+  roster.insert(disclose(student));
+}
+export circuit attend(): [] {
+  const leaf = persistentHash<Bytes<32>>(studentSecret());
+  const path = rosterPath(leaf);
+  assert(path.leaf == leaf, "wrong leaf");
+  assert(roster.checkRoot(disclose(merkleTreePathRoot<4, Bytes<32>>(path))), "not enrolled");
+  marks.insert(disclose(persistentHash<Mark>(Mark { leaf: leaf, lecture: lecture() })));
+}

@@ -1478,6 +1478,23 @@ async function attackLeaf(
 		return false;
 	};
 
+	const rawForms = new Set(
+		hidden.flatMap((x) => scalarsOf(leafValue(base, x)).flatMap((v) => valueForms(v))),
+	);
+	// Public at the attacked call: what is on chain, and the arguments of earlier calls the
+	// spec lets those calls reveal (a roster leaf the office enrols, known from its records).
+	const publicOf = (o: Observation): Set<string> => {
+		const out = publicStrings(o);
+		for (const call of o.before?.setupArgs ?? [])
+			for (const a of call.args) {
+				if (!a.name || !opts.spec) continue;
+				const kind = { kind: "EXPOSED", where: "value" };
+				if (!covers(opts.spec.spec, call.circuit, `arg:${a.name}`, kind)) continue;
+				for (const v of scalarsOf(a.v)) for (const f of valueForms(v)) out.add(f);
+			}
+		return out;
+	};
+
 	const needRecovery: string[] = [];
 	for (const key of differing) {
 		const where: Where = isConstructor
@@ -1501,7 +1518,9 @@ async function attackLeaf(
 				return mo.ok && valueAt(mo, baseObs, key) !== baseAt;
 			});
 		const knownMasks = changedBy
-			.filter((m) => knownMask(baseObs, maskRuns.get(m.id) as Observation, key, pool))
+			.filter((m) =>
+				knownMask(baseObs, maskRuns.get(m.id) as Observation, key, pool, rawForms, publicOf),
+			)
 			.map((m) => m.id);
 		const maskedBy = changedBy.map((m) => m.id).filter((id) => !knownMasks.includes(id));
 		const derived = derivedVia(baseObs, pool, key, opts.modulus);
@@ -1671,7 +1690,9 @@ async function attackLeaf(
 				f.failure = f.onChain;
 				const known = f.evidence.knownMasks as string[] | undefined;
 				f.detail = `recovered the hidden value ${show(r.value)} after ${r.tried} candidates${
-					known ? ` (${known.join(", ")} also changes it, but only through values already on chain)` : ""
+					known
+						? ` (${known.join(", ")} also changes it, but only through values already on chain)`
+						: ""
 				}`;
 				f.evidence = { ...f.evidence, recovered: show(r.value), tried: r.tried };
 				// The attacker's run is added by the caller, which knows the other secrets.
@@ -1933,6 +1954,10 @@ function knownMask(
 	mo: Observation,
 	key: string,
 	pool: { o: Observation }[],
+	/** The base values of the hidden inputs: a hashed value equal to one is not a derived public value. */
+	rawForms: Set<string>,
+	/** What an observer holds at the attacked call of a run (see `publicStrings`). */
+	publicOf: (o: Observation) => Set<string>,
 ): boolean {
 	if (key === "shape" || key === "result" || mo.shape !== baseObs.shape) return false;
 	const bc = baseObs.hashCalls;
@@ -1948,10 +1973,12 @@ function knownMask(
 				valueForms(mc[i].out).some((f) => atM.has(f)),
 		);
 	if (outputs.length === 0) return false;
-	const pubB = publicStrings(baseObs);
-	const pubM = publicStrings(mo);
+	const pubB = publicOf(baseObs);
+	const pubM = publicOf(mo);
+	// Only a value of 8 bytes or more counts as found on chain: a small number's one or two
+	// bytes turn up anywhere in an encoded state by chance.
 	const isPublic = (forms: string[], pub: Set<string>) =>
-		forms.some((f) => f.length >= 2 && pub.has(f));
+		forms.some((f) => f.length >= 16 && !f.endsWith("n") && pub.has(f));
 	// A run of the attacked input that changed the value at `key`, with the same hash calls.
 	const own = pool.find(
 		(x) =>
@@ -1962,7 +1989,7 @@ function knownMask(
 	)?.o;
 	if (!own?.hashCalls) return false;
 	const ownCalls = own.hashCalls;
-	const pubO = publicStrings(own);
+	const pubO = publicOf(own);
 	return outputs.every((i) => {
 		const xb = bc[i].ins.flatMap((x) => scalarsOf(x));
 		const xm = mc[i].ins.flatMap((x) => scalarsOf(x));
@@ -1977,6 +2004,9 @@ function knownMask(
 			if (fb.join() !== fo.join() && !(isPublic(fb, pubB) && isPublic(fo, pubO))) direct = true;
 			if (fb.join() === fm.join()) continue;
 			changed = true;
+			// The secret must enter through a value made from it (a roster leaf), not as a value
+			// that only equals another input's (two inputs can share a default value).
+			if (fb.some((f) => rawForms.has(f))) return false;
 			if (!isPublic(fb, pubB) || !isPublic(fm, pubM)) return false;
 		}
 		return changed && direct;

@@ -1138,12 +1138,18 @@ var Runner = class _Runner {
     g.__proofkitHashLog = log;
     let state = d.state;
     const setupOps = [];
+    const setupArgs = [];
     let stateKey = prefix.length > 0 ? `${this.deployKey(s)}#${this.witnessKey(s)}` : "";
     this.pathCandidates = [];
     for (const p of prefix) {
       let step;
       try {
         const args = await this.resolveArgs(p.args, refs ?? s, circuit.name, state, stateKey);
+        const params = this.c.circuits.find((x) => x.name === p.circuit)?.args ?? [];
+        setupArgs.push({
+          circuit: p.circuit,
+          args: args.map((v, j) => ({ name: params[j]?.name, v }))
+        });
         stateKey = `${stateKey}|${p.circuit}(${show(args)})@${p.time}`;
         pathLeavesOf(args, this.pathCandidates);
         const hit = this.rec ? void 0 : this.cache.steps.get(stateKey);
@@ -1163,7 +1169,9 @@ var Runner = class _Runner {
             step = {
               state: r.context.callContext.currentQueryContext.state,
               log: slog,
-              ops: normalize(r.context.callProofDataTrace.at(-1)?.publicTranscript ?? [])
+              ops: normalize(
+                r.context.callProofDataTrace.at(-1)?.publicTranscript ?? []
+              )
             };
           } catch (e) {
             step = { log: slog, error: errorText(e), timeBlocked: stoppedByTime(sst) };
@@ -1191,7 +1199,7 @@ var Runner = class _Runner {
     const hashCalls = [];
     const gc = globalThis;
     gc.__proofkitHashCalls = hashCalls;
-    const before = { state, setupOps };
+    const before = { state, setupOps, setupArgs };
     const logStart = log.length;
     this.calledInCircuit = /* @__PURE__ */ new Set();
     this.reads = {};
@@ -3085,6 +3093,20 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
     }
     return false;
   };
+  const rawForms = new Set(
+    hidden.flatMap((x) => scalarsOf(leafValue(base, x)).flatMap((v) => valueForms(v)))
+  );
+  const publicOf = (o) => {
+    const out = publicStrings(o);
+    for (const call of o.before?.setupArgs ?? [])
+      for (const a of call.args) {
+        if (!a.name || !opts.spec) continue;
+        const kind = { kind: "EXPOSED", where: "value" };
+        if (!covers(opts.spec.spec, call.circuit, `arg:${a.name}`, kind)) continue;
+        for (const v of scalarsOf(a.v)) for (const f of valueForms(v)) out.add(f);
+      }
+    return out;
+  };
   const needRecovery = [];
   for (const key2 of differing) {
     const where = isConstructor ? "ledger" : key2 === "result" ? "result" : key2 === "shape" || isPathOp(baseObs, key2) ? "path" : "value";
@@ -3096,7 +3118,9 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
       const mo = maskRuns.get(m.id);
       return mo.ok && valueAt(mo, baseObs, key2) !== baseAt;
     });
-    const knownMasks = changedBy.filter((m) => knownMask(baseObs, maskRuns.get(m.id), key2, pool)).map((m) => m.id);
+    const knownMasks = changedBy.filter(
+      (m) => knownMask(baseObs, maskRuns.get(m.id), key2, pool, rawForms, publicOf)
+    ).map((m) => m.id);
     const maskedBy = changedBy.map((m) => m.id).filter((id) => !knownMasks.includes(id));
     const derived = derivedVia(baseObs, pool, key2, opts.modulus);
     const wrote = setupWritten !== void 0 && writtenBySetup(baseObs, base, h, pool, key2, setupWritten);
@@ -3419,7 +3443,7 @@ function decide(f, input, unit, spec, publishedBy = []) {
   f.failure = false;
   f.disclosure = "declared";
 }
-function knownMask(baseObs, mo, key2, pool) {
+function knownMask(baseObs, mo, key2, pool, rawForms, publicOf) {
   if (key2 === "shape" || key2 === "result" || mo.shape !== baseObs.shape) return false;
   const bc = baseObs.hashCalls;
   const mc = mo.hashCalls;
@@ -3430,15 +3454,15 @@ function knownMask(baseObs, mo, key2, pool) {
     (i) => valueForms(bc[i].out).some((f) => at2.has(f)) && valueForms(mc[i].out).some((f) => atM.has(f))
   );
   if (outputs.length === 0) return false;
-  const pubB = publicStrings(baseObs);
-  const pubM = publicStrings(mo);
-  const isPublic = (forms, pub) => forms.some((f) => f.length >= 2 && pub.has(f));
+  const pubB = publicOf(baseObs);
+  const pubM = publicOf(mo);
+  const isPublic = (forms, pub) => forms.some((f) => f.length >= 16 && !f.endsWith("n") && pub.has(f));
   const own = pool.find(
     (x) => x.o !== baseObs && x.o.shape === baseObs.shape && x.o.hashCalls?.length === bc.length && valueAt(x.o, baseObs, key2) !== valueAt(baseObs, baseObs, key2)
   )?.o;
   if (!own?.hashCalls) return false;
   const ownCalls = own.hashCalls;
-  const pubO = publicStrings(own);
+  const pubO = publicOf(own);
   return outputs.every((i) => {
     const xb = bc[i].ins.flatMap((x) => scalarsOf(x));
     const xm = mc[i].ins.flatMap((x) => scalarsOf(x));
@@ -3453,6 +3477,7 @@ function knownMask(baseObs, mo, key2, pool) {
       if (fb.join() !== fo.join() && !(isPublic(fb, pubB) && isPublic(fo, pubO))) direct = true;
       if (fb.join() === fm.join()) continue;
       changed = true;
+      if (fb.some((f) => rawForms.has(f))) return false;
       if (!isPublic(fb, pubB) || !isPublic(fm, pubM)) return false;
     }
     return changed && direct;
