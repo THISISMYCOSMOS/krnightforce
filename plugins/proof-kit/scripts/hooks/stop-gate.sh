@@ -281,8 +281,6 @@ fi
 
 mkdir -p "$STATE/build" "$STATE/reports"
 touch "$STATE/checked"
-# Specs no contract resolves to, for the contracts judged without a spec while one exists.
-ORPHANS=$(awk -F'\t' '$1 == "O" { printf "%s%s%s", (n++ ? ", " : ""), $2, ($3 != "" ? " (its contract field: \"" $3 "\")" : " (no contract field)") }' "$STATE/specs.tsv")
 # Each contract keeps its result per content (the contract and the spec beside it, as in
 # checked): reports/<key>/<hash>.rank (5 failure, 4 not tested, 3 untestable inputs, 2 no
 # failure but notices to check, 1 clean) and <hash>.json (none when it was not tested), the
@@ -353,16 +351,6 @@ while IFS= read -r s; do
 		keep_pending "$PEND/$(contract_key "$s").spec" "${NOTICES:n0}"
 		printf '%s\n' "$key" >>"$STATE/checked"
 		continue
-	fi
-	# A spec that judges no contract while contracts are judged without one: the user's promise
-	# is not applied to them. Said by the spec's own check, since those contracts may have been
-	# checked before the spec existed and are not checked again for it.
-	orphan=$(awk -F'\t' -v s="$s" '$1 == "O" && $2 == s { print ($3 != "" ? "its contract field: \"" $3 "\"" : "no contract field") }' "$STATE/specs.tsv")
-	bare=$(awk -F'\t' '$1 == "C" && $3 == "" { printf "%s%s", (n++ ? ", " : ""), $2 }' "$STATE/specs.tsv")
-	if [ -n "$orphan" ] && [ -n "$bare" ]; then
-		keep_pending "$PEND/$(contract_key "$s").problems" "- $s judges no contract ($orphan), so these contracts are judged without a spec: $bare. Without the user's spec every direct disclose() passes."$'\n'"  Next: move the spec beside the contract it is for, or set its \"contract\" field to that contract's path; the check runs again at the next stop."$'\n'
-	else
-		rm -f "$PEND/$(contract_key "$s").problems"
 	fi
 	# shellcheck disable=SC2016 # the template literals are JavaScript, not shell
 	added=$(git show "HEAD:./$s" 2>/dev/null | node -e '
@@ -441,7 +429,7 @@ finish_item() {
 	printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
 }
 while IFS= read -r f; do
-	[ -n "$f" ] || continue
+	[ -n "$f" ] && [ -f "$f" ] || continue
 	# The contract and its spec: a changed spec makes the contract new again.
 	spec=$(spec_of "$f")
 	hash=$(sha "$f" "$spec")
@@ -528,16 +516,6 @@ const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).summar
 process.stdout.write(`${s.failures} failure(s), ${s.untestable} untestable input(s)`);' "$STATE/report.json")
 		PROBLEMS+="- $f: $counts"$'\n'
 		[ -z "$guide" ] || PROBLEMS+="$(printf '%s\n' "$guide" | sed 's/^/  /')"$'\n'
-		;;
-	esac
-	# Judged without a spec while the project has one that judges no contract: the user's
-	# promise was not applied, and without it every direct disclose() passes.
-	case "$code" in
-	0 | 1 | 3)
-		if [ -z "$spec" ] && [ -n "$ORPHANS" ]; then
-			PROBLEMS+="- $f: judged without a spec, though the project has one that judges no contract: $ORPHANS. Without the user's spec every direct disclose() passes, so this run is not a pass."$'\n'
-			PROBLEMS+="  Next: move that spec beside this contract, or set its \"contract\" field to \"$f\"; the check runs again at the next stop."$'\n'
-		fi
 		;;
 	*)
 		PROBLEMS+="- $f: the engine could not run, so it was not tested (exit $code: $(head -n 1 "$STATE/attack.err"))"$'\n'
@@ -627,6 +605,26 @@ for m in "$PEND"/*.spec "$PEND"/*.notices "$PEND"/*.problems; do
 	*) NOTICES+="$(cat "$m")"$'\n' ;;
 	esac
 done
+# A spec that judges no contract while contracts are judged without one: the user's promise was
+# not applied to them, and without it every direct disclose() passes. Worked out from the table
+# of this run (not kept pending), so it goes once the spec judges a contract or the contracts get
+# a spec; said once per set of those files and their contents (a reattempt does not record it).
+ORPHAN_KEY=""
+bare=$(awk -F'\t' '$1 == "C" && $3 == "" { print $2 }' "$STATE/specs.tsv")
+if [ -n "$bare" ] && grep -q '^O' "$STATE/specs.tsv"; then
+	ORPHAN_KEY="orphans $({ awk -F'\t' '$1 == "O" { print $2 }' "$STATE/specs.tsv"; printf '%s\n' "$bare"; } | while IFS= read -r p; do printf '%s %s\n' "$(sha "$p")" "$p"; done | sha /dev/stdin)"
+	if grep -qxF "$ORPHAN_KEY" "$STATE/checked"; then
+		ORPHAN_KEY=""
+	else
+		list=$(printf '%s\n' "$bare" | awk '{ if (NR <= 5) printf "%s%s", (NR > 1 ? ", " : ""), $0 } END { if (NR > 5) printf " and %d more", NR - 5 }')
+		while IFS=$'\t' read -r kind s field; do
+			[ "$kind" = O ] || continue
+			if [ -n "$field" ]; then why="its contract field: \"$field\""; else why="no contract field"; fi
+			PROBLEMS+="- $s judges no contract ($why), so these contracts are judged without a spec: $list. Without the user's spec every direct disclose() passes, so their runs are not a pass."$'\n'
+			PROBLEMS+="  Next: move the spec beside the contract it is for, or set its \"contract\" field to that contract's path; the check runs again at the next stop."$'\n'
+		done <"$STATE/specs.tsv"
+	fi
+fi
 [ -z "$MAPS" ] || MAPS="The plan map was redrawn with these results (an open page reloads by itself):"$'\n'"$MAPS"
 # A reattempt is never blocked: Claude is already continuing because this hook blocked, and a
 # second block could loop. The map already shows this check; the user is told now, and the
@@ -656,5 +654,6 @@ elif [ -n "$NOTICES" ]; then
 		"proof-kit: changed contracts have no failure. Read these before relying on that:
 ${NOTICES}${MAPS}"
 fi
+if [ -n "$ORPHAN_KEY" ]; then printf '%s\n' "$ORPHAN_KEY" >>"$STATE/checked"; fi
 rm -f "$PEND"/*
 exit 0

@@ -293,6 +293,47 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(await stop()).toEqual({});
 	}, 120_000);
 
+	it("does not check a deleted contract that a deleted spec judged", async () => {
+		// Codex review of PR 27: the last run's table still listed the deleted contract.
+		mkdirSync(join(project, "src"));
+		mkdirSync(join(project, "plan"));
+		copyFileSync(join(sources, "member-holed.compact"), join(project, "src", "member-holed.compact"));
+		writeFileSync(
+			join(project, "plan", "privacy-spec.json"),
+			JSON.stringify({ contract: "src/member-holed.compact", hidden: [] }),
+		);
+		expect((await stop()).decision).toBe("block");
+		git("add", "-A");
+		git("commit", "-q", "-m", "x");
+		rmSync(join(project, "src", "member-holed.compact"));
+		rmSync(join(project, "plan", "privacy-spec.json"));
+		const r = await stop();
+		expect(r.decision).toBeUndefined();
+		expect(JSON.stringify(r)).not.toContain("does not compile");
+	}, 120_000);
+
+	it("drops a spec-not-applied warning once the spec judges the contract it names", async () => {
+		// Codex review of PR 27: a reattempt's warning stayed pending after the contract the spec
+		// names was written, though neither the spec nor the other contract changed.
+		aliasContracts({ a: "owner-fixed", b: "owner-fixed" });
+		const clean = readFileSync(join(sources, "owner-fixed.compact"), "utf8");
+		mkdirSync(join(project, "plan"));
+		writeFileSync(
+			join(project, "plan", "privacy-spec.json"),
+			JSON.stringify({ contract: "b.compact", hidden: [] }),
+		);
+		writeFileSync(join(project, "a.compact"), clean);
+		const warned = await stop({ stop_hook_active: true });
+		expect(warned.decision).toBeUndefined();
+		expect(warned.systemMessage).toContain(
+			'plan/privacy-spec.json judges no contract (its contract field: "b.compact")',
+		);
+		writeFileSync(join(project, "b.compact"), clean);
+		const r = await stop();
+		expect(r.decision).toBeUndefined();
+		expect(JSON.stringify(r)).not.toContain("judges no contract");
+	}, 120_000);
+
 	it("keeps the results on the map when the spec is saved again unchanged", async () => {
 		// FAQ 12/12: the map hook drew every value back to 실행 전, and nothing changed in git,
 		// so the Stop hook never put the results back.
@@ -389,9 +430,9 @@ describe.skipIf(!bash)("Stop hook", () => {
 		const r = JSON.parse(run.stdout);
 		expect(r.decision).toBe("block");
 		expect(r.reason).toContain(
-			"contracts/branch_unread.compact: judged without a spec, though the project has one that judges no contract: plan/privacy-spec.json (no contract field)",
+			"plan/privacy-spec.json judges no contract (no contract field), so these contracts are judged without a spec: contracts/branch_unread.compact",
 		);
-		expect(r.reason).toContain('set its "contract" field to "contracts/branch_unread.compact"');
+		expect(r.reason).toContain('set its "contract" field to that contract\'s path');
 		// Once the spec names the contract, it is judged with it.
 		writeFileSync(
 			join(project, "plan", "privacy-spec.json"),
