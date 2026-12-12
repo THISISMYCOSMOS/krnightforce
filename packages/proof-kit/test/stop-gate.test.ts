@@ -257,6 +257,42 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(await stop()).toEqual({});
 	}, 120_000);
 
+	it("drops what a reattempt left pending once the contract is put back to checked contents", async () => {
+		// Codex review of PR 27: the reattempt's problem stayed pending, and a contract put back to
+		// contents checked before skipped the check, so the next stop blocked with the old problem.
+		writeFileSync(
+			join(bin, "fake-compactc"),
+			'#!/usr/bin/env bash\nif grep -q BROKEN "$2"; then echo "error: syntax" >&2; exit 1; fi\ncp -r "$FAKE_BUILDS/owner-fixed/." "$3/"\n',
+			{ mode: 0o755 },
+		);
+		const clean = readFileSync(join(sources, "owner-fixed.compact"), "utf8");
+		writeFileSync(join(project, "a-x.compact"), clean);
+		expect((await stop()).decision).toBeUndefined();
+		writeFileSync(join(project, "a-x.compact"), `${clean}\n// BROKEN\n`);
+		const broken = await stop({ stop_hook_active: true });
+		expect(broken.systemMessage).toContain("a-x.compact: does not compile");
+		writeFileSync(join(project, "a-x.compact"), clean);
+		const back = await stop();
+		expect(back.decision).toBeUndefined();
+		expect(JSON.stringify(back)).not.toContain("does not compile");
+	}, 120_000);
+
+	it("blocks once when a spec that judges no contract appears beside contracts checked without one", async () => {
+		// Codex review of PR 27: a contract checked before the spec existed keeps its contents, so
+		// only the spec's own check can say the spec was not applied.
+		mkdirSync(join(project, "src"));
+		copyFileSync(join(sources, "owner-fixed.compact"), join(project, "src", "owner-fixed.compact"));
+		expect((await stop()).decision).toBeUndefined();
+		mkdirSync(join(project, "plan"));
+		writeFileSync(join(project, "plan", "privacy-spec.json"), JSON.stringify({ hidden: [] }));
+		const r = await stop();
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain(
+			"plan/privacy-spec.json judges no contract (no contract field), so these contracts are judged without a spec: src/owner-fixed.compact",
+		);
+		expect(await stop()).toEqual({});
+	}, 120_000);
+
 	it("keeps the results on the map when the spec is saved again unchanged", async () => {
 		// FAQ 12/12: the map hook drew every value back to 실행 전, and nothing changed in git,
 		// so the Stop hook never put the results back.

@@ -354,6 +354,16 @@ while IFS= read -r s; do
 		printf '%s\n' "$key" >>"$STATE/checked"
 		continue
 	fi
+	# A spec that judges no contract while contracts are judged without one: the user's promise
+	# is not applied to them. Said by the spec's own check, since those contracts may have been
+	# checked before the spec existed and are not checked again for it.
+	orphan=$(awk -F'\t' -v s="$s" '$1 == "O" && $2 == s { print ($3 != "" ? "its contract field: \"" $3 "\"" : "no contract field") }' "$STATE/specs.tsv")
+	bare=$(awk -F'\t' '$1 == "C" && $3 == "" { printf "%s%s", (n++ ? ", " : ""), $2 }' "$STATE/specs.tsv")
+	if [ -n "$orphan" ] && [ -n "$bare" ]; then
+		keep_pending "$PEND/$(contract_key "$s").problems" "- $s judges no contract ($orphan), so these contracts are judged without a spec: $bare. Without the user's spec every direct disclose() passes."$'\n'"  Next: move the spec beside the contract it is for, or set its \"contract\" field to that contract's path; the check runs again at the next stop."$'\n'
+	else
+		rm -f "$PEND/$(contract_key "$s").problems"
+	fi
 	# shellcheck disable=SC2016 # the template literals are JavaScript, not shell
 	added=$(git show "HEAD:./$s" 2>/dev/null | node -e '
 const fs = require("fs");
@@ -423,6 +433,9 @@ finish_item() {
 	fi
 	keep_pending "$PEND/$ckey.problems" "${PROBLEMS:p0}"
 	keep_pending "$PEND/$ckey.notices" "${NOTICES:n0}"
+	# The contents they are about: a contract changed since (put back to contents checked
+	# before, which are not checked again) drops them before they are shown.
+	printf '%s\t%s\n' "$hash" "$f" >"$PEND/$ckey.hash"
 	drop_unrun "$f"
 	if [ -n "$unrun_now" ]; then note_unrun "$hash $f"; fi
 	printf '%s %s\n' "$hash" "$f" >>"$STATE/checked"
@@ -595,8 +608,16 @@ if [ -s "$STATE/maps.specs" ]; then
 fi
 rm -f "$STATE/maps.want"
 
-# The messages: this run's and those a run cut short left unshown (a spec or contract checked
-# again in this run has replaced its own).
+# The messages: this run's and those a run cut short or a reattempt left unshown (a spec or
+# contract checked again in this run has replaced its own). Those of a contract whose contents
+# changed since are dropped: they are about contents that are no longer there.
+for m in "$PEND"/*.hash; do
+	[ -f "$m" ] || continue
+	IFS=$'\t' read -r was path <"$m" || true
+	if [ "$(sha "$path" "$(spec_of "$path")")" != "$was" ]; then
+		rm -f "${m%.hash}.problems" "${m%.hash}.notices"
+	fi
+done
 PROBLEMS=""
 NOTICES=""
 for m in "$PEND"/*.spec "$PEND"/*.notices "$PEND"/*.problems; do
