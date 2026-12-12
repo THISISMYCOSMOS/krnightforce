@@ -139,7 +139,7 @@ Proof Kit은 이 문제들을 기획 단계에서 돕습니다. 기획 대화에
 
 </details>
 
-[midnight-expert](https://github.com/midnightntwrk/midnight-expert)(Midnight Foundation의 공식 Claude Code 플러그인 모음)의 `/audit-compact`는 코드를 읽고 위험 가능성을 짚습니다. Proof Kit은 그 전 단계인 기획과, 비공개 값이 실제로 어디에 남는지를 맡습니다. 사칭과 권한은 midnight-expert 범위로 두었습니다.
+[midnight-expert](https://github.com/midnightntwrk/midnight-expert)(Midnight Foundation의 공식 Claude Code 플러그인 모음)의 `/audit-compact`는 LLM 검토자가 위협 목록에 따라 코드를 읽고, Critical·High 지적은 midnight-verify로 넘겨 대상 계약이나 작은 시험 계약을 실행하거나 소스를 조사해 확인합니다(2026-12-10 커밋 cbb5607 기준). 그 위협 목록에는 노출·연결 항목도 있어 영역이 겹칩니다. Proof Kit은 그 전 단계인 기획과, 프라이버시 명세를 기준으로 LLM 없이 계약을 실행해 비공개 값이 실제로 어디에 남는지를 맡습니다. 사칭과 권한은 midnight-expert 범위로 두었습니다.
 
 ## 시작하기
 
@@ -559,7 +559,7 @@ J1과 J3는 여전히 불통과입니다. 12/11에 찾은 구멍은 모두 이�
 | A3 연결 | 공개 값을 보고 두 행동이 같은 사용자의 것임을 알아낼 수 있는지 확인합니다 | 계획 |
 | A4 차분·집계, A6 재조합 | 집계 전후를 비교하거나 공개 항목을 조합해 특정인을 식별할 수 있는지 확인합니다 | 계획 |
 
-사칭, 잘못된 witness를 넣는 그 밖의 경우, 호출자가 전달하는 시각 값은 midnight-expert가 실행해 검사하므로 Proof Kit의 범위에서 제외했습니다.
+사칭, 잘못된 witness를 넣는 그 밖의 경우, 호출자가 전달하는 시각 값은 midnight-expert의 `/audit-compact` 검토 범위로 두고 Proof Kit의 범위에서 제외했습니다. midnight-expert가 이런 결함을 실제로 잡는지는 측정하지 않았습니다.
 
 ### 판정 규칙
 
