@@ -16,6 +16,7 @@
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { constants } from "node:os";
 import { resolve } from "node:path";
 import { type Report, attack } from "./attack.js";
 import { corpusMarkdown, runCorpus, runScenarios, scenarioMarkdown } from "./bench.js";
@@ -332,8 +333,8 @@ async function compareMain(args: string[]): Promise<number> {
 /**
  * The engine runs with one garbage-collector thread. By default Node collects on helper
  * threads, and around the thousands of short circuit runs of an attack they used more CPU
- * than the attack itself: on 70 contracts, CPU time fell from 135 s to 80 s with one thread,
- * and wall time did not grow. The flag only works when Node starts, so an engine started
+ * than the attack itself: on the repository's 70 test contracts, CPU time fell by about 40%
+ * with one thread, and wall time did not grow. The flag only works when Node starts, so an engine started
  * without it starts itself again with it, and passes on the exit code and the signals (the
  * hooks pass the flag, so they start one process). Results do not depend on it.
  * PROOFKIT_PARALLEL_GC=1 keeps Node's default.
@@ -343,7 +344,19 @@ const RELAUNCHED = "PROOFKIT_ONE_GC_THREAD_CHILD";
 
 /** Exit code of the engine started again with one GC thread, or null to run here. */
 function relaunched(): Promise<number | null> {
-	if (process.execArgv.includes(ONE_GC_THREAD) || process.env.PROOFKIT_PARALLEL_GC === "1")
+	const v = process.versions as Record<string, string | undefined>;
+	if (
+		process.execArgv.includes(ONE_GC_THREAD) ||
+		process.env.PROOFKIT_PARALLEL_GC === "1" ||
+		// `bench` attacks in child processes, which get the flag themselves (bench.ts).
+		process.argv[2] === "bench" ||
+		// A debugger attached to this process should see the attack, not a launcher.
+		process.execArgv.some((a) => a.startsWith("--inspect")) ||
+		// Another runtime as execPath may not take the V8 flag.
+		process.release?.name !== "node" ||
+		v.bun !== undefined ||
+		v.deno !== undefined
+	)
 		return Promise.resolve(null);
 	return new Promise((done) => {
 		let child: ChildProcess;
@@ -378,8 +391,12 @@ function relaunched(): Promise<number | null> {
 		});
 		child.on("exit", (code, signal) => {
 			for (const s of signals) process.off(s, pass);
-			if (signal) process.kill(process.pid, signal);
-			else done(code ?? 2);
+			if (signal) {
+				process.kill(process.pid, signal);
+				// The signal may be ignored here (a background job ignores SIGINT): never exit 0
+				// for an attack that was stopped.
+				done(128 + (constants.signals[signal] ?? 0));
+			} else done(code ?? 2);
 		});
 	});
 }

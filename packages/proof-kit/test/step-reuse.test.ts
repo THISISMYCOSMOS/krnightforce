@@ -20,6 +20,7 @@
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Report, Runner, attack, loadCompiled } from "../src/index.js";
+import { chooseSetup } from "../src/setup.js";
 
 const fixture = (name: string) =>
 	fileURLToPath(new URL(`./fixtures/managed/${name}`, import.meta.url));
@@ -54,6 +55,34 @@ describe("setup-call step reuse", () => {
 			expect(on.steps).toBeLessThanOrEqual(off.steps);
 		}, 60_000);
 	}
+
+	it("a reused step is kept like a run one: the next same call marks nothing", async () => {
+		// A, then B twice (B differs only by a split key no call reads). Without reuse the
+		// second B finds its step in the exact cache and marks no witness in the observation
+		// before it; with reuse it must do the same.
+		const marks: string[][] = [];
+		for (const reuse of [false, true]) {
+			Runner.reuseSteps = reuse;
+			const c = await loadCompiled(fixture("setup"));
+			const setup = await chooseSetup(c, 1);
+			const target = c.circuits.find((x) => x.name === "isAdult");
+			const prefix = setup.prefixes.get("isAdult") ?? [];
+			expect(target && prefix.length > 0).toBe(true);
+			if (!target) return;
+			const args = setup.args.get("isAdult") ?? prefix[0].args;
+			const B = {
+				witnesses: {},
+				args,
+				split: { key: "unread", value: 1n, at: "first" as const, setup: true },
+			};
+			await setup.runner.observeCall(target, { witnesses: {}, args }, prefix);
+			const o2 = await setup.runner.observeCall(target, B, prefix);
+			expect(o2.ok).toBe(true);
+			await setup.runner.observeCall(target, B, prefix);
+			marks.push([...o2.calledInCircuit]);
+		}
+		expect(marks[1]).toEqual(marks[0]);
+	}, 60_000);
 
 	it("setup_chain: runs far fewer setup calls", async () => {
 		const off = await run("setup_chain", false);

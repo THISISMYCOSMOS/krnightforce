@@ -624,6 +624,7 @@ export class Runner {
 				ctorWitnesses: null,
 				steps: new Map(),
 				byReads: new Map(),
+				byReadsCount: 0,
 				probes: new Map(),
 			};
 			shared.set(c, cache);
@@ -1043,7 +1044,13 @@ export class Runner {
 					// Running the call would have marked the witnesses it read as read in
 					// `calledInCircuit` (still the previous observation's set at this point);
 					// a reused step marks them the same way, so every result stays as if it ran.
-					if (hit) for (const n of hit.called ?? []) this.calledInCircuit.add(n);
+					if (hit) {
+						for (const n of hit.called ?? []) this.calledInCircuit.add(n);
+						// ...and is kept under this key as a run step would be, so the exact cache
+						// fills and clears at the same moments as when every step ran.
+						if (this.cache.steps.size >= Runner.CACHE_LIMIT) this.cache.steps.clear();
+						this.cache.steps.set(stateKey, hit);
+					}
 				}
 				if (hit) step = hit;
 				else {
@@ -1091,9 +1098,15 @@ export class Runner {
 					if (this.cache.steps.size >= Runner.CACHE_LIMIT) this.cache.steps.clear();
 					this.cache.steps.set(stateKey, step);
 					if (!this.rec) {
-						if (this.cache.byReads.size >= Runner.CACHE_LIMIT) this.cache.byReads.clear();
+						// At most CACHE_LIMIT steps in all, as for the exact cache (each holds a
+						// ledger state); clearing only costs reruns, never a different result.
+						if (this.cache.byReadsCount >= Runner.CACHE_LIMIT) {
+							this.cache.byReads.clear();
+							this.cache.byReadsCount = 0;
+						}
 						const list = this.cache.byReads.get(readsKey) ?? [];
 						if (list.length >= Runner.READS_PER_KEY) list.shift();
+						else this.cache.byReadsCount++;
 						list.push(step);
 						this.cache.byReads.set(readsKey, list);
 					}
@@ -1363,6 +1376,8 @@ interface Shared {
 	 * value for every witness read it made (`Runner.reusableStep`).
 	 */
 	byReads: Map<string, Step[]>;
+	/** Steps held in `byReads`. */
+	byReadsCount: number;
 	probes: Map<string, unknown[]>;
 }
 

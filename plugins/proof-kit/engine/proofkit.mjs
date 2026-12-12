@@ -4,6 +4,7 @@
 // src/cli.ts
 import { spawn as spawn2 } from "node:child_process";
 import { readFileSync as readFileSync6, writeFileSync as writeFileSync2 } from "node:fs";
+import { constants } from "node:os";
 import { resolve as resolve5 } from "node:path";
 
 // src/attack.ts
@@ -399,7 +400,7 @@ function baseLeafValue(leaf, name, _rnd) {
       return { bytes: new Uint8Array(32).fill(17) };
   }
 }
-function samples(leaf, name, base, constants, rnd) {
+function samples(leaf, name, base, constants2, rnd) {
   const t = leaf.type;
   const out = [base];
   const push = (v) => {
@@ -418,7 +419,7 @@ function samples(leaf, name, base, constants, rnd) {
         const [lo, hi] = leaf.range;
         cand.unshift(lo, hi, lo + (hi - lo) / 2n, lo + 1n, hi - 1n);
       }
-      for (const c of constants) cand.push(c - 1n, c, c + 1n);
+      for (const c of constants2) cand.push(c - 1n, c, c + 1n);
       for (let i = 0; i < 4; i++)
         cand.push(BigInt(Math.floor(rnd() * Number(t.max < 2n ** 48n ? t.max : 2n ** 48n))));
       for (const c of cand) if (c >= 0n && c <= t.max) push(c);
@@ -430,7 +431,7 @@ function samples(leaf, name, base, constants, rnd) {
         const [lo, hi] = leaf.range;
         cand.unshift(lo, hi, lo + (hi - lo) / 2n, lo + 1n, hi - 1n);
       }
-      for (const c of constants) cand.push(c - 1n, c, c + 1n);
+      for (const c of constants2) cand.push(c - 1n, c, c + 1n);
       for (let i = 0; i < 4; i++) cand.push(BigInt(Math.floor(rnd() * 2 ** 48)) + 2n ** 50n);
       for (const c of cand) if (c >= 0n) push(c);
       break;
@@ -825,6 +826,7 @@ var Runner = class _Runner {
         ctorWitnesses: null,
         steps: /* @__PURE__ */ new Map(),
         byReads: /* @__PURE__ */ new Map(),
+        byReadsCount: 0,
         probes: /* @__PURE__ */ new Map()
       };
       shared.set(c, cache);
@@ -1226,7 +1228,11 @@ var Runner = class _Runner {
         let hit = this.rec ? void 0 : this.cache.steps.get(stateKey);
         if (!hit && !this.rec && _Runner.reuseSteps) {
           hit = this.reusableStep(readsKey, s);
-          if (hit) for (const n of hit.called ?? []) this.calledInCircuit.add(n);
+          if (hit) {
+            for (const n of hit.called ?? []) this.calledInCircuit.add(n);
+            if (this.cache.steps.size >= _Runner.CACHE_LIMIT) this.cache.steps.clear();
+            this.cache.steps.set(stateKey, hit);
+          }
         }
         if (hit) step = hit;
         else {
@@ -1274,9 +1280,13 @@ var Runner = class _Runner {
           if (this.cache.steps.size >= _Runner.CACHE_LIMIT) this.cache.steps.clear();
           this.cache.steps.set(stateKey, step);
           if (!this.rec) {
-            if (this.cache.byReads.size >= _Runner.CACHE_LIMIT) this.cache.byReads.clear();
+            if (this.cache.byReadsCount >= _Runner.CACHE_LIMIT) {
+              this.cache.byReads.clear();
+              this.cache.byReadsCount = 0;
+            }
             const list = this.cache.byReads.get(readsKey) ?? [];
             if (list.length >= _Runner.READS_PER_KEY) list.shift();
+            else this.cache.byReadsCount++;
             list.push(step);
             this.cache.byReads.set(readsKey, list);
           }
@@ -2431,10 +2441,10 @@ async function attack(c, options = {}) {
     ranges: opts.spec?.ranges
   });
   const runner = setup.runner;
-  const constants = sourceConstants(c.sourceFile);
+  const constants2 = sourceConstants(c.sourceFile);
   const units = [];
   const wanted = (name) => opts.circuits.length === 0 || opts.circuits.includes(name);
-  if (wanted(CTOR)) units.push(await attackUnit(c, runner, null, constants, opts, []));
+  if (wanted(CTOR)) units.push(await attackUnit(c, runner, null, constants2, opts, []));
   for (const circuit of c.circuits) {
     if (wanted(circuit.name))
       units.push(
@@ -2442,7 +2452,7 @@ async function attack(c, options = {}) {
           c,
           runner,
           circuit,
-          constants,
+          constants2,
           opts,
           setup.prefixes.get(circuit.name) ?? [],
           setup.args.get(circuit.name)
@@ -2506,7 +2516,7 @@ async function attack(c, options = {}) {
     }
   };
 }
-async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) {
+async function attackUnit(c, runner, circuit, constants2, opts, prefix, argBase) {
   const t0 = performance.now();
   const runs0 = runner.runs;
   const name = circuit?.name ?? CTOR;
@@ -2611,7 +2621,7 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
     const passed = [];
     if (!fixable) {
       const b = leafValue(base, h);
-      const all = samples(h.leaf, h.label, b, constants, prng(unitSeed(opts.seed, h.id))).filter(
+      const all = samples(h.leaf, h.label, b, constants2, prng(unitSeed(opts.seed, h.id))).filter(
         (v) => !same(v, b)
       );
       const n = all.length;
@@ -2626,9 +2636,9 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
           b - 1n,
           b + 1n,
           b + 2n,
-          ...constants.flatMap((k) => [b + k - 1n, b + k, b + k + 1n, b - k])
+          ...constants2.flatMap((k) => [b + k - 1n, b + k, b + k + 1n, b - k])
         ] : [];
-        const raw = [...near, ...constants.flatMap((k) => [k - 1n, k, k + 1n]), ...range ?? []];
+        const raw = [...near, ...constants2.flatMap((k) => [k - 1n, k, k + 1n]), ...range ?? []];
         for (const v of raw) if (v >= 0n && (max === null || v <= max)) edges.push(v);
       }
       const tries = [];
@@ -2687,7 +2697,7 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
       counted,
       maskRuns,
       hidden,
-      constants,
+      constants2,
       opts,
       rnd,
       circuit === null,
@@ -2801,7 +2811,7 @@ async function attackUnit(c, runner, circuit, constants, opts, prefix, argBase) 
         (a) => observe(a),
         bMasks,
         bHidden,
-        constants,
+        constants2,
         opts,
         rnd,
         false,
@@ -3162,7 +3172,7 @@ function capped(limit) {
 function skeleton(spec) {
   return spec.type.kind === "vector" ? [] : {};
 }
-async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants, opts, rnd, isConstructor, unit, setupWritten, extraSamples = [], publishedBy = []) {
+async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants2, opts, rnd, isConstructor, unit, setupWritten, extraSamples = [], publishedBy = []) {
   const report = {
     input: h.id,
     type: typeToString(h.leaf.type),
@@ -3178,7 +3188,7 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
   }
   const baseValue = leafValue(base, h);
   const runOf = (v, label2) => same(v, baseValue) ? { label: label2, a: base, mode: "vary" } : { label: label2, a: withLeaf(base, h, v) };
-  const values = samples(h.leaf, h.label, baseValue, constants, rnd);
+  const values = samples(h.leaf, h.label, baseValue, constants2, rnd);
   for (const v of extraSamples) if (!values.some((x) => same(x, v))) values.push(v);
   const obs = [{ v: baseValue, o: baseObs }];
   let capDrops = 0;
@@ -3221,7 +3231,7 @@ async function attackLeaf(h, base, baseObs, observe, maskRuns, hidden, constants
       const kind = { kind: "EXPOSED", where: "value" };
       if (opts.spec && covers(opts.spec.spec, unit, m.id, kind)) continue;
       const mb = leafValue(base, m);
-      const alts = m.entropy === "secret" ? [altSecret(m.leaf, mb, r2)] : samples(m.leaf, m.label, mb, constants, r2).filter((v) => !same(v, mb)).slice(0, 3);
+      const alts = m.entropy === "secret" ? [altSecret(m.leaf, mb, r2)] : samples(m.leaf, m.label, mb, constants2, r2).filter((v) => !same(v, mb)).slice(0, 3);
       for (const v of alts) {
         if (same(v, mb)) continue;
         const o = await observe(withLeaf(base, m, v));
@@ -4000,6 +4010,7 @@ function cliArgs() {
   const bundled = !fromSrc && !here.endsWith("bench.js");
   const cli = bundled ? here : join3(here, "..", fromSrc ? "cli.ts" : "cli.js");
   const args = [...process.execArgv];
+  if (!args.includes("--single-threaded-gc")) args.unshift("--single-threaded-gc");
   if (fromSrc && !args.some((a) => a.includes("tsx"))) {
     args.push("--import", pathToFileURL2(createRequire2(import.meta.url).resolve("tsx/esm")).href);
   }
@@ -5019,7 +5030,11 @@ ${USAGE}
 var ONE_GC_THREAD = "--single-threaded-gc";
 var RELAUNCHED = "PROOFKIT_ONE_GC_THREAD_CHILD";
 function relaunched() {
-  if (process.execArgv.includes(ONE_GC_THREAD) || process.env.PROOFKIT_PARALLEL_GC === "1")
+  const v = process.versions;
+  if (process.execArgv.includes(ONE_GC_THREAD) || process.env.PROOFKIT_PARALLEL_GC === "1" || // `bench` attacks in child processes, which get the flag themselves (bench.ts).
+  process.argv[2] === "bench" || // A debugger attached to this process should see the attack, not a launcher.
+  process.execArgv.some((a) => a.startsWith("--inspect")) || // Another runtime as execPath may not take the V8 flag.
+  process.release?.name !== "node" || v.bun !== void 0 || v.deno !== void 0)
     return Promise.resolve(null);
   return new Promise((done) => {
     let child;
@@ -5053,8 +5068,10 @@ function relaunched() {
     });
     child.on("exit", (code, signal) => {
       for (const s of signals) process.off(s, pass);
-      if (signal) process.kill(process.pid, signal);
-      else done(code ?? 2);
+      if (signal) {
+        process.kill(process.pid, signal);
+        done(128 + (constants.signals[signal] ?? 0));
+      } else done(code ?? 2);
     });
   });
 }

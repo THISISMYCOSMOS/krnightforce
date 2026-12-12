@@ -446,6 +446,9 @@ function cliArgs(): string[] {
 	const bundled = !fromSrc && !here.endsWith("bench.js");
 	const cli = bundled ? here : join(here, "..", fromSrc ? "cli.ts" : "cli.js");
 	const args = [...process.execArgv];
+	// One GC thread, as the CLI would start itself with (see cli.ts): given here, the child
+	// is one process, so the timeout's SIGKILL stops the attack itself.
+	if (!args.includes("--single-threaded-gc")) args.unshift("--single-threaded-gc");
 	if (fromSrc && !args.some((a) => a.includes("tsx"))) {
 		args.push("--import", pathToFileURL(createRequire(import.meta.url).resolve("tsx/esm")).href);
 	}
