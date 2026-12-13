@@ -6,7 +6,7 @@ Midnight Proof Kit은 Claude와 함께 Midnight 앱을 기획할 때 **어떤 �
 
 그림 왼쪽은 실제 대화를 요약한 내용입니다. 오른쪽은 그 대화에서 저장한 명세와 실행 결과를 바탕으로 `plugins/proof-kit/scripts/plan-map.mjs`가 그린 지도입니다. [세 장면으로 보기](#세-장면으로-보기)
 
-> 개발 중인 플러그인입니다(0.0.7). 클라우드 작업 환경에서 Claude Code와 동일한 입력으로 플러그인 스크립트를 실행해 지도 자동 갱신과 Stop 훅을 확인했습니다. 사용자 PC의 실제 Claude Code 대화에서는 아직 확인하지 못했습니다. 처음 사용한다면 [시작하기](#시작하기)를 따라 해 보세요.
+> 개발 중인 플러그인입니다(0.0.7). 2026-12-13에 사용자 PC(Windows의 WSL)에서 실제 Claude Code 대화로 지도 자동 갱신과 Stop 훅의 자동 컴파일·실행을 확인했습니다. 처음 사용한다면 [시작하기](#시작하기)를 따라 해 보세요.
 
 **목차** · [왜 만들었나](#왜-만들었나) · [세 장면으로 보기](#세-장면으로-보기) · [기획 대화가 묻는 것](#기획-대화가-묻는-것) · [지도 읽는 법](#지도-읽는-법) · [실행 확인](#실행-확인) · [시작하기](#시작하기) · [측정 결과](#측정-결과) · [한계와 범위 밖](#한계와-범위-밖) · [참고](#참고)
 
@@ -175,7 +175,7 @@ Midnight Foundation 공식 Claude Code 플러그인 모음인 [midnight-expert](
 | Compact 컴파일러 | **0.36.0** | `compact compile --version` (직접 받은 경우 `compactc --version`) | 필요 없음 |
 | `@midnight-ntwrk/compact-runtime` | **0.21.0**, 프로젝트마다 설치 | `npm ls @midnight-ntwrk/compact-runtime` | 필요 없음 |
 
-**Windows에서는 WSL을 사용하세요.** 훅 스크립트는 Bash에서 실행되므로 Claude Code도 WSL 안에서 실행해야 합니다. Windows 기본 셸에서는 Stop 훅이 검사를 건너뜁니다. WSL이 없다면 관리자 권한으로 PowerShell을 열고 `wsl --install`을 실행해 Ubuntu를 설치합니다. 아래 명령은 모두 WSL의 Ubuntu 터미널에서 입력하고 Node, 컴파일러, Claude Code도 그 안에서 설치하세요. `which node`의 결과가 `/mnt/c/`로 시작하면 Windows에 설치된 Node를 사용 중이므로 WSL 안에 다시 설치합니다. [Microsoft 안내](https://learn.microsoft.com/ko-kr/windows/wsl/install)
+**Windows에서는 WSL을 사용하세요.** 훅 스크립트는 Bash에서 실행되므로 Claude Code도 WSL 안에서 실행해야 합니다. Windows 기본 셸이나 Windows용 Claude 앱(데스크톱 Claude Code)에서는 훅과 검사 스크립트가 스스로 멈춥니다. WSL이 없다면 관리자 권한으로 PowerShell을 열고 `wsl --install`을 실행해 Ubuntu를 설치합니다. 아래 명령은 모두 WSL의 Ubuntu 터미널에서 입력하고 Node, 컴파일러, Claude Code도 그 안에서 설치하세요. `which node`나 `which claude`의 결과가 `/mnt/c/`로 시작하면 Windows에 설치된 프로그램을 사용 중이므로 WSL 안에 다시 설치합니다. [Microsoft 안내](https://learn.microsoft.com/ko-kr/windows/wsl/install)
 
 **Node 22.** `node --version`의 결과가 v22보다 낮거나 명령을 찾을 수 없으면 nvm으로 설치합니다.
 
@@ -186,7 +186,13 @@ nvm install 22
 node --version   # v22.x
 ```
 
-**Claude Code.** 공식 설치 안내를 따릅니다. WSL을 사용하는 경우 WSL 터미널에서 설치하세요. [공식 설치 안내](https://code.claude.com/docs/en/setup)
+**Claude Code.** 공식 설치 안내를 따릅니다. WSL을 사용하는 경우 WSL 터미널에서 리눅스용 Claude Code를 설치하세요. [공식 설치 안내](https://code.claude.com/docs/en/setup)
+
+```bash
+curl -fsSL https://claude.ai/install.sh | bash
+```
+
+WSL에서 처음 `claude`를 실행하면 로그인 주소가 나오지만 브라우저가 자동으로 열리지 않을 수 있습니다. 이때는 터미널의 주소를 드래그해 `Ctrl+Shift+C`로 복사하고 브라우저 주소창에 붙여 넣습니다. 로그인 후 브라우저에 나온 코드를 복사해 터미널에 `Ctrl+Shift+V`로 붙여 넣습니다.
 
 **Compact 컴파일러 0.36.0.** 공식 설치 스크립트로 `compact` 명령을 설치한 뒤 버전을 지정해 컴파일러를 받습니다.
 
@@ -431,11 +437,20 @@ proof-kit: 1 changed contract(s) were not checked: the project has no @midnight-
 
 `/plugin update proof@krnightforce`가 `already at the latest version`이라고 표시하는데 변경 사항이 보이지 않으면, 먼저 `/plugin marketplace update krnightforce`를 실행했는지 확인합니다. 마켓플레이스를 갱신해야 새 버전을 확인할 수 있습니다. 갱신 후 Claude Code를 다시 시작해야 변경 사항이 적용됩니다. 0.0.1에는 런타임 버전 안내나 Merkle 경로 표시 등 0.0.2 이후 변경 사항이 포함되어 있지 않습니다.
 
+갱신해도 0.0.1에 머문다면 마켓플레이스가 옛 브랜치에 묶여 있는 경우입니다. `claude plugin marketplace list`의 출처에 `#feat/setup-merkle-time` 같은 브랜치 이름이 붙어 있으면 마켓플레이스를 지우고 main 기준으로 다시 등록합니다.
+
+```bash
+claude plugin marketplace remove krnightforce
+claude plugin marketplace add THISISMYCOSMOS/krnightforce
+claude plugin install proof@krnightforce
+claude plugin list   # Version: 0.0.7
+```
+
 #### 훅이 안 돎
 
 첫 답변이 끝난 뒤 `privacy-map.html`이 생성되지 않거나, 다음 답변 후에도 파일의 수정 시각(`ls -l contract`)이 그대로라면 아래 항목을 확인하세요.
 
-- Windows의 PowerShell이나 명령 프롬프트에서 Claude Code를 열었다면 WSL 터미널에서 다시 엽니다.
+- Windows의 PowerShell이나 명령 프롬프트, Windows용 Claude 앱에서 Claude Code를 열었다면 WSL 터미널에서 리눅스용 Claude Code로 다시 엽니다. WSL 안에 Node도 있어야 합니다.
 - `claude plugin list`에서 `proof@krnightforce`가 `√ enabled`로 표시되는지 확인합니다. 플러그인 설치 또는 갱신 후 Claude Code를 다시 시작했는지도 확인하세요.
 - 지도 갱신 훅은 Claude가 `privacy-spec.json`을 저장할 때만 실행됩니다. 편집기에서 명세를 직접 고치면 지도가 자동으로 갱신되지 않습니다.
 - Stop 훅은 Git에서 변경된 것으로 표시된 `.compact` 파일만 검사합니다. 커밋 후 변경되지 않은 계약은 다시 검사하지 않으며, 같은 내용은 한 번만 검사합니다. 직접 다시 검사하려면 `/proof:attack`을 실행합니다.
@@ -446,7 +461,7 @@ proof-kit: 1 changed contract(s) were not checked: the project has no @midnight-
 
 아래 항목은 설치와 실습을 안내할 때 확인한 범위입니다. 엔진 판정 자체의 제약은 [한계와 범위 밖](#한계와-범위-밖)에 있습니다.
 
-- **사용자 PC의 실제 Claude Code 대화에서 훅이 실행되는지는 아직 확인하지 못했습니다.** 클라우드 환경의 Claude Code가 로그인되어 있지 않아 E2E에서는 설치와 갱신만 실제 `claude plugin` 명령으로 실행했습니다. 대화는 Claude 역할의 서브에이전트가 진행했고, 훅은 설치된 플러그인의 실제 스크립트에 Claude Code와 동일한 입력을 전달해 확인했습니다. 첫 사용자 테스트에서는 4-4와 4-8에서 파일과 화면이 바뀌는지 확인해 주세요.
+- 2026-12-11 E2E에서는 클라우드 환경의 Claude Code가 로그인되어 있지 않아 설치와 갱신만 실제 `claude plugin` 명령으로 실행했습니다. 대화는 Claude 역할의 서브에이전트가 진행했고, 훅은 설치된 플러그인의 실제 스크립트에 Claude Code와 동일한 입력을 전달해 확인했습니다. 2026-12-13에는 사용자 PC의 WSL에서 리눅스용 Claude Code와 플러그인 0.0.7로 실제 대화를 진행해 지도 자동 갱신, Stop 훅의 자동 컴파일·실행, `/proof:attack`을 확인했습니다. Windows용 Claude 앱에서는 훅과 검사 스크립트가 멈춥니다.
 - Windows 명령(`wsl --install`, `explorer.exe .`), 브라우저를 여는 명령, Claude Code 화면의 `/plugin` 명령은 클라우드 환경에서 실행해 보지 못했습니다. 같은 작업을 하는 터미널 명령(`claude plugin …`)은 확인했습니다.
 - 클라우드 환경의 네트워크 제한으로 `compact update 0.36.0`의 다운로드를 끝까지 확인하지 못했습니다. 설치 스크립트, 버전 목록(`compact list`), 다운로드 후 기본 컴파일러로 지정하는 단계와 `compact compile --version` 출력은 확인했습니다. 릴리스 파일을 직접 받는 방법은 처음부터 끝까지 확인했습니다.
 - 한 번에 질문을 하나만 하기 때문에 같은 횟수의 대화에서 일반 Claude보다 적은 항목을 다룹니다. [측정 결과](#측정-결과)
@@ -602,7 +617,7 @@ J1과 J3는 재측정에서도 통과하지 못했습니다. 12/11에 찾은 결
 - 기준 실행이 들어가지 않은 분기에서만 witness를 읽는다면, 입력을 바꾼 실행 중 그 분기에 들어간 실행을 골라 검사합니다(A1, A2, A5). 어느 실행도 해당 분기에 닿지 않으면 미시험으로 표시하고 종료 코드 3을 반환합니다. 예를 들어 정해진 암호를 입력해야 열리는 분기가 이에 해당합니다. 이 처리는 회로 분기에만 적용되며 생성자에는 적용하지 않습니다. 해당 witness에는 T2와 T4도 실행하지 않습니다. 컴파일 결과의 구조를 읽지 못하면 기준 실행에서 읽은 값만 검사하고, 읽지 않은 비공개 값은 지도와 Stop 훅에 표시합니다.
 - 역산(A2) 출력의 “recovered the hidden value 37”에서 37은 엔진이 넣은 기준값입니다. `range`가 있으면 그 범위 안의 값을 기준으로 사용합니다. 이 결과는 장부의 값을 후보 대입만으로 재현할 수 있다는 뜻입니다. 실제 서비스의 값 범위가 대입 한도보다 넓은지는 확인하지 않습니다. 대입한 후보가 기준값에 닿지 않거나, 입력 이름으로 엔트로피를 가정했고 회로가 테스트용 값을 거절하면 역산을 미시험으로 표시합니다.
 - `export`가 생성한 테스트 파일의 머리말에는 코드를 수정하면 테스트를 통과한다고 적혀 있습니다. 수정 후 통과를 확인한 것은 T4이며, T2는 아직 확인하지 않았습니다. 수정 후에도 T2 테스트가 실패하면 다시 내보냅니다.
-- Stop 훅은 Windows 기본 셸에서는 동작하지 않습니다.
+- Stop 훅은 Windows 기본 셸과 Windows용 Claude 앱에서는 동작하지 않습니다. WSL 안의 리눅스용 Claude Code에서 실행합니다.
 - Stop 훅은 계약마다 명세 하나를 찾아 엔진에 `--spec`으로 전달합니다. 계약과 같은 폴더의 `<계약 이름>.privacy-spec.json`, 같은 폴더의 `privacy-spec.json`, 다른 폴더에서 `contract` 항목이 해당 계약을 가리키는 명세 순으로 찾습니다. `contract`는 프로젝트 루트 또는 명세 폴더 기준 경로로 해석합니다. 해당 경로에 파일이 없으면 같은 이름의 계약 파일을 찾습니다. 어느 계약도 가리키지 않는 명세가 있고 명세 없이 판정한 계약도 있다면, 사용자 약속이 그 판정에 반영되지 않은 상태입니다. 이때 Stop 훅은 종료를 막고 명세를 옮기거나 `contract` 항목을 수정하라고 알립니다.
 - 지도는 명세마다 하나입니다. 같은 명세를 쓰는 계약 중 가장 주의가 필요한 계약의 현재 결과를 표시합니다. 우선순위는 실패, 회로 테스트 불가, 미시험 입력, 실패는 없으나 확인할 알림이 있음, 이상 없음 순입니다. 이전에 확인한 코드로 되돌리면 당시 결과를 표시합니다. Stop 훅 알림에 해당 계약의 이름이 나옵니다.
 
@@ -676,7 +691,7 @@ cd packages/proof-kit && npm install && COMPACTC=<compactc 경로> npm run fixtu
 
 Proof Kit is a Claude Code plugin for planning Midnight apps. While you plan with Claude (`/proof:spec`), it draws a map of where each value sits: only on the user's device, proved as a condition only, or public on chain. Claude asks one question per reply, centred on four Midnight-specific ones (where each value sits, whether a sentence holds as one circuit, what happens to hidden values on leave/loss/reissue, who gains from the hiding and which promises conflict), plus confirmation questions. Every time the spec is saved, a hook redraws the map with a script (no AI call, same layout for the same spec) and an open page reloads. Once contract code exists, the engine runs the compiled contract locally with varied inputs and marks values that differ from the plan in red on the same map. Verdicts come only from execution, never from an LLM; a pass means "not reproduced by this attack list", not "safe".
 
-Measured as is, with model users and model graders, no human test yet. Reading the service flow from the map alone: new map 39/41, plain Claude drawing 41/41 (ceiling, no difference). Finding a leaking value and spotting changes after a fix: tie with a plain Claude drawing (3/3, 6/6, pilot). Ten planning scenarios: must-catch points 54/68 vs plain Claude 55/68, traps 0 vs 3, unspoken worries drawn out 2.9 vs 3.9, flow read from the final picture 0.74 vs 0.93; the pre-registered key criteria failed. A two-topic comparison on an earlier build (3fa11c2, draft before review): readers preferred plain Claude 6 of 6 times. After changing the skill (caaed11), six new scenarios: one question per reply against 3.58, unspoken worries 7.0 vs 7.33 (counted as equal), must-catch points 0.61 vs 0.86 (lost), traps 0 vs 0; by the pre-registered rule the fix failed. Engine blind set S0: 5 of 6 testable holes found (4 of 5 after removing one set-description error), 13 failures on fixed versions, so the criterion failed. The engine fixed after S0 (commit 3f036cb, PR 8, not merged into main yet, so the plugin's bundled engine does not have those fixes) was measured on new sealed sets on December 11: S1, the pre-registered measurement, found 2 of 4 testable holes (one counted strictly as missed); S2–S10, an additional measurement, found 31 of 47; 33 of 51 combined. Fixed versions still had 9 and 25 failures, so J1 and J3 failed; in S2–S10, 8 of 72 contracts took over 10 seconds (max 84.6 s). Of the 16 holes missed in S2–S10, 9 match engine limits already disclosed in 한계와 범위 밖. Records: bench/blind-s1-record/ and bench/blind-s2-s10-record/. Not a recall estimate. Live redraw was checked by running the plugin's scripts in a cloud container, not yet in a real Claude Code session on a user's PC. Engine gaps reproduced in an external code review (Dec 11) are listed in the Korean section 한계와 범위 밖; the engine is frozen for the pre-registered measurements, so only the Stop hook and the map now report them. Install inside Claude Code: `/plugin marketplace add THISISMYCOSMOS/krnightforce`, then `/plugin install proof@krnightforce`. Execution checks need Compact compiler 0.36.0 (`compact update 0.36.0`; plain `compact update` installs 0.37.0, whose output needs runtime 0.22.0) and `npm install @midnight-ntwrk/compact-runtime@0.21.0` in the project (a plain install brings 0.22.0, which rejects 0.36.0 output). On Windows, run Claude Code inside WSL. The step-by-step guide (Korean) is the section 시작하기, and a script for user tests is in [docs/user-test.md](docs/user-test.md).
+Measured as is, with model users and model graders, no human test yet. Reading the service flow from the map alone: new map 39/41, plain Claude drawing 41/41 (ceiling, no difference). Finding a leaking value and spotting changes after a fix: tie with a plain Claude drawing (3/3, 6/6, pilot). Ten planning scenarios: must-catch points 54/68 vs plain Claude 55/68, traps 0 vs 3, unspoken worries drawn out 2.9 vs 3.9, flow read from the final picture 0.74 vs 0.93; the pre-registered key criteria failed. A two-topic comparison on an earlier build (3fa11c2, draft before review): readers preferred plain Claude 6 of 6 times. After changing the skill (caaed11), six new scenarios: one question per reply against 3.58, unspoken worries 7.0 vs 7.33 (counted as equal), must-catch points 0.61 vs 0.86 (lost), traps 0 vs 0; by the pre-registered rule the fix failed. Engine blind set S0: 5 of 6 testable holes found (4 of 5 after removing one set-description error), 13 failures on fixed versions, so the criterion failed. The engine fixed after S0 (commit 3f036cb, PR 8, not merged into main yet, so the plugin's bundled engine does not have those fixes) was measured on new sealed sets on December 11: S1, the pre-registered measurement, found 2 of 4 testable holes (one counted strictly as missed); S2–S10, an additional measurement, found 31 of 47; 33 of 51 combined. Fixed versions still had 9 and 25 failures, so J1 and J3 failed; in S2–S10, 8 of 72 contracts took over 10 seconds (max 84.6 s). Of the 16 holes missed in S2–S10, 9 match engine limits already disclosed in 한계와 범위 밖. Records: bench/blind-s1-record/ and bench/blind-s2-s10-record/. Not a recall estimate. Live redraw and the Stop hook's automatic compile-and-run were checked in a real Claude Code session on a user's PC (WSL, Dec 13); the Windows Claude app does not run the hooks. Engine gaps reproduced in an external code review (Dec 11) are listed in the Korean section 한계와 범위 밖; the engine is frozen for the pre-registered measurements, so only the Stop hook and the map now report them. Install inside Claude Code: `/plugin marketplace add THISISMYCOSMOS/krnightforce`, then `/plugin install proof@krnightforce`. Execution checks need Compact compiler 0.36.0 (`compact update 0.36.0`; plain `compact update` installs 0.37.0, whose output needs runtime 0.22.0) and `npm install @midnight-ntwrk/compact-runtime@0.21.0` in the project (a plain install brings 0.22.0, which rejects 0.36.0 output). On Windows, run the Linux Claude Code inside WSL (`curl -fsSL https://claude.ai/install.sh | bash`), with Node installed in WSL. If an update leaves the plugin at 0.0.1, the marketplace is pinned to an old branch: remove it and add `THISISMYCOSMOS/krnightforce` again. The step-by-step guide (Korean) is the section 시작하기, and a script for user tests is in [docs/user-test.md](docs/user-test.md).
 
 ## License
 
