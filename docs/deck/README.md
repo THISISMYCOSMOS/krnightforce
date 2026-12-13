@@ -2,7 +2,8 @@
 
 KR Nightforce 2기 활동 마무리 발표 덱(2026-12-13 최종, 17장)입니다.
 
-- `midnight-proof-kit-deck.pptx`, `midnight-proof-kit-deck.pdf`: 발표 메모 포함
+- `midnight-proof-kit-deck.pptx`: 발표 메모 포함. 화면에서 옮긴 설명(재측정이 블라인드가 아니라는 점, 지도 화면 날짜 등)은 메모의 `[화면에서 옮긴 설명]`에 있습니다.
+- `midnight-proof-kit-deck.pdf`: 슬라이드만 있고 발표 메모는 없습니다. 메모는 PPTX에서 보세요.
 - `DESIGN-RULES.md`: 덱 디자인 규칙
 - `src/`: 생성 스크립트(pptxgenjs)와 그림. 발표 PC에는 Pretendard와 Outfit 글꼴이 있어야 합니다.
 
