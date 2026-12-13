@@ -155,13 +155,13 @@ function caption(s, t) { s.addNotes('\n\n[화면에서 옮긴 설명] ' + t.repl
   const s = pres.addSlide({ masterName: 'bg-cover' });
   txt(s, 'DEMO', { x: L, y: 0.55, w: CW, h: 0.35, fontFace: OUT, fontSize: S14, bold: true, color: TINT, charSpacing: 3, valign: 'middle', align: 'center' });
   txt(s, '판매자 배지 데모', { x: L, y: 0.95, w: CW, h: 0.85, fontSize: S40, bold: true, valign: 'middle', align: 'center' });
-  txt(s, '녹화 영상 3분', { x: L, y: 2.15, w: CW, h: 0.45, align: 'center' });
-  const lines = ['앱 설명을 입력하면 명세 초안과 지도 생성', '질문에 답하며 공개 범위 결정, 지도 갱신', '기존 명세와 부딪히는 요청은 지도에 충돌로 표시', '거래 건수 공개 줄을 넣고 실행 → 지도에 빨간 칸'];
-  lines.forEach((t, i) => {
-    const y = 2.85 + i * 0.95;
-    srow(s, y - 0.25, '0' + (i + 1), t, null, true, OUT);
-  });
-  s.addNotes('녹화 영상 3분. 판매자 배지 앱을 기획 대화부터 실행 확인까지 보여 줍니다. 마지막 장면에서는 계약에 일부러 거래 건수를 공개하는 줄을 넣고 다시 실행합니다. 화면의 네 줄은 영상을 볼 수 없는 독자를 위한 요약입니다.');
+  txt(s, '녹화 영상 2분 · 영어 내레이션', { x: L, y: 2.15, w: CW, h: 0.45, align: 'center' });
+  const lines = ['앱을 한 줄로 설명하면 명세와 지도 생성', '계약이 명세와 다르면 지도에 빨간 칸', '계약을 고치면 다시 검사해 약속과 다른 값 0개'];
+  lines.forEach((t, i) => srow(s, 2.75 + i * 0.95, '0' + (i + 1), t, null, true, OUT));
+  rule(s, 2.97, 5.75, 7.4, false);
+  txt(s, '전체 영상', { x: L, y: 5.95, w: CW, h: 0.3, fontSize: S14, color: TINT, bold: true, align: 'center' });
+  txt(s, [{ text: 'github.com/THISISMYCOSMOS/krnightforce · README 맨 위', options: { hyperlink: { url: 'https://github.com/THISISMYCOSMOS/krnightforce/blob/main/docs/media/proofkit-demo.mp4' }, color: WH } }], { x: L, y: 6.3, w: CW, h: 0.45, align: 'center' });
+  s.addNotes('녹화 영상 2분(영어 내레이션·자막). 판매자 배지 앱을 한 줄 설명에서 시작해, 계약이 명세와 다르게 거래 횟수를 공개하면 Stop 훅이 실행해 지도에 빨간 칸이 생기고, 계약을 고치면 다시 검사해 약속과 다른 값이 없어지는 흐름입니다. 영상: https://github.com/THISISMYCOSMOS/krnightforce/blob/main/docs/media/proofkit-demo.mp4');
 }
 
 // 8 map before
