@@ -15,7 +15,9 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import {
+	appendFileSync,
 	copyFileSync,
+	cpSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -179,6 +181,31 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(first.reason).toMatch(/Means: .+\n\s+Next: .+Membership in a group/);
 		// The same content is not reported twice, so the hook never loops on a known result.
 		expect(await stop()).toEqual({});
+	}, 120_000);
+
+	it("checks every contract checked before again once the plugin's engine changed", async () => {
+		addContract("member-holed");
+		expect((await stop()).decision).toBe("block");
+		git("add", "-A");
+		git("commit", "-q", "-m", "x");
+		expect(await stop()).toEqual({});
+		// A plugin update brings another engine: the committed contract's old verdict no longer
+		// applies, so it is checked again and said again, once.
+		const plugin = join(project, ".fakebin", "plugin");
+		cpSync(fileURLToPath(new URL("../../../plugins/proof-kit/", import.meta.url)), plugin, {
+			recursive: true,
+		});
+		appendFileSync(join(plugin, "engine", "proofkit.mjs"), "\n// another engine\n");
+		const updated = async () => {
+			const r = await runHook({}, { CLAUDE_PLUGIN_ROOT: slash(plugin) });
+			expect(r.status, r.stderr).toBe(0);
+			return r.stdout.trim() ? JSON.parse(r.stdout) : {};
+		};
+		const r = await updated();
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain("member-holed.compact: 1 failure(s)");
+		expect(r.reason).toContain("The plugin's engine changed since the last check");
+		expect(await updated()).toEqual({});
 	}, 120_000);
 
 	it("blocks when a changed contract has an untestable input and no failure", async () => {
@@ -742,7 +769,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 		// result is gone must not drop out of the map, so a clean one beside it covers it.
 		aliasContracts({ "a-x": "member-holed", "b-y": "owner-fixed" });
 		copyFileSync(join(sources, "member-holed.compact"), join(project, "a-x.compact"));
-		writeFileSync(join(project, "privacy-spec.json"), JSON.stringify({ hidden: [] }));
+		writeFileSync(join(project, "privacy-spec.json"), JSON.stringify({ version: 1, hidden: [] }));
 		expect((await stop()).reason).toContain("a-x.compact: 1 failure(s)");
 		rmSync(join(project, ".proofkit-cache", "stop-gate", "reports"), { recursive: true });
 		copyFileSync(join(sources, "owner-fixed.compact"), join(project, "b-y.compact"));

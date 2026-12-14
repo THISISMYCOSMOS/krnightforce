@@ -221,13 +221,20 @@ const h = require("crypto").createHash("sha256");
 for (const f of process.argv.slice(1)) if (fs.existsSync(f)) h.update(fs.readFileSync(f));
 process.stdout.write(h.digest("hex"));' "$@"
 }
+# The hash a result is kept under: the contract, its spec and the engine that judged them, so
+# a plugin update that changes the engine never shows a verdict the old engine gave.
+# spec-for.mjs (contractHash) hashes the same files in the same order.
+ENGINE_FILE="$PK_PLUGIN_ROOT/engine/proofkit.mjs"
+chash() {
+	sha "$1" "$2" "$ENGINE_FILE"
+}
 
 # What a spec's map is drawn from: every contract the spec judges, each with the spec, by
 # content. Kept in maps.shown when the map is drawn, compared at the next stop.
 shown_key() {
 	local spec="$1" c
 	while IFS= read -r c; do
-		if [ -f "$c" ]; then printf '%s %s\n' "$(sha "$c" "$spec")" "$c"; fi
+		if [ -f "$c" ]; then printf '%s %s\n' "$(chash "$c" "$spec")" "$c"; fi
 	done < <(contracts_of "$spec") | sha /dev/stdin
 }
 
@@ -238,7 +245,7 @@ skip_notice() {
 	[ -n "$contracts" ] || exit 0
 	mkdir -p "$STATE"
 	touch "$STATE/checked"
-	key="skip $(printf '%s\n' "$contracts" | while IFS= read -r f; do sha "$f" "$(spec_of "$f")"; echo " $f"; done | sha /dev/stdin)"
+	key="skip $(printf '%s\n' "$contracts" | while IFS= read -r f; do chash "$f" "$(spec_of "$f")"; echo " $f"; done | sha /dev/stdin)"
 	grep -qxF "$key" "$STATE/checked" && exit 0
 	printf '%s\n' "$key" >>"$STATE/checked"
 	local n
@@ -380,6 +387,11 @@ process.stdin.on("data", (d) => (old += d)).on("end", () => {
 	if [ -n "$added" ]; then
 		NOTICES+="- $s changed and allows more (new mayReveal lines; a spec line can hide a failure, so check each has the user's reason):"$'\n'"$added"$'\n'
 	fi
+	# The spec format: one without it is read as version 1 (the engine's rules today), so a
+	# later engine can tell which rules the user agreed to. Said once per spec content.
+	if node -e 'try { process.exit(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version === undefined ? 0 : 1); } catch { process.exit(1); }' "$s"; then
+		NOTICES+="- $s has no \"version\" field, so it was read as version 1 (this engine's rules). Add \"version\": 1 at its top once the user confirms the spec still says what they want; a later engine with new attacks (linking, A3) reads fields such as unlinkable by the version."$'\n'
+	fi
 	keep_pending "$PEND/$(contract_key "$s").spec" "${NOTICES:n0}"
 	printf '%s\n' "$key" >>"$STATE/checked"
 done <<<"$SPECS"
@@ -420,6 +432,22 @@ if [ -s "$STATE/unrun" ]; then
 		mv "$STATE/checked.new" "$STATE/checked"
 	done <"$STATE/unrun"
 fi
+# A plugin update that changed the engine: every contract checked before, committed or not,
+# is checked again, since its kept verdict came from the old engine (new attacks, fixed
+# misses). A project checked by a version that kept no engine record counts as changed.
+ENGINE_NOW=$(sha "$ENGINE_FILE")
+ENGINE_CHANGED=""
+if [ -s "$STATE/checked" ] && [ "$(cat "$STATE/engine" 2>/dev/null)" != "$ENGINE_NOW" ]; then
+	while IFS= read -r line; do
+		h=${line%% *}
+		f=${line#* }
+		if [ ${#h} -eq 64 ] && [ "$f" != "$line" ] && [ -f "$f" ]; then
+			CONTRACTS+=$'\n'"$f"
+			ENGINE_CHANGED=1
+		fi
+	done <"$STATE/checked"
+fi
+printf '%s\n' "$ENGINE_NOW" >"$STATE/engine.now"
 CONTRACTS=$(printf '%s\n' "$CONTRACTS" | grep . | sort -u || true)
 # Without git, last-run marks what was checked; it moves only once every file was, so a
 # run cut short leaves the remaining files changed for the next stop.
@@ -445,7 +473,7 @@ while IFS= read -r f; do
 	[ -n "$f" ] && [ -f "$f" ] || continue
 	# The contract and its spec: a changed spec makes the contract new again.
 	spec=$(spec_of "$f")
-	hash=$(sha "$f" "$spec")
+	hash=$(chash "$f" "$spec")
 	ckey=$(contract_key "$f")
 	# Checked before: its result is not said again. When the map needs its kept result and
 	# that is gone (only the last 8 contents are kept), it is run again quietly to rebuild it.
@@ -547,6 +575,8 @@ process.stdout.write(`${s.failures} failure(s), ${s.untestable} untestable input
 	finish_item
 done <<<"$CONTRACTS"
 mv "$STATE/run-start" "$STATE/last-run"
+# Recorded only once every contract was checked, so a run cut short checks the rest next time.
+mv "$STATE/engine.now" "$STATE/engine"
 
 # One map per spec: of the contracts it judges, the latest result of the one that most needs
 # attention (highest rank, first on a tie), so a clean contract never covers a failure.
@@ -559,7 +589,7 @@ if [ -s "$STATE/maps.specs" ]; then
 		names=""
 		while IFS= read -r c; do
 			[ -n "$c" ] && [ -f "$c" ] || continue
-			kept="$STATE/reports/$(contract_key "$c")/$(sha "$c" "$spec_file")"
+			kept="$STATE/reports/$(contract_key "$c")/$(chash "$c" "$spec_file")"
 			[ -f "$kept.rank" ] || continue
 			rank=$(head -n 1 "$kept.rank")
 			names+="${names:+, }$c"
@@ -607,7 +637,7 @@ rm -f "$STATE/maps.want"
 for m in "$PEND"/*.hash; do
 	[ -f "$m" ] || continue
 	IFS=$'\t' read -r was path <"$m" || true
-	if [ "$(sha "$path" "$(spec_of "$path")")" != "$was" ]; then
+	if [ "$(chash "$path" "$(spec_of "$path")")" != "$was" ]; then
 		rm -f "${m%.hash}.problems" "${m%.hash}.notices"
 	fi
 done
@@ -620,6 +650,9 @@ for m in "$PEND"/*.spec "$PEND"/*.notices "$PEND"/*.problems; do
 	*) NOTICES+="$(cat "$m")"$'\n' ;;
 	esac
 done
+if [ -n "$ENGINE_CHANGED" ]; then
+	NOTICES+="- The plugin's engine changed since the last check, so every contract checked before was checked again with it; earlier verdicts no longer apply."$'\n'
+fi
 # A spec that judges no contract while contracts are judged without one: the user's promise was
 # not applied to them, and without it every direct disclose() passes. Worked out from the table
 # of this run (not kept pending), so it goes once the spec judges a contract or the contracts get

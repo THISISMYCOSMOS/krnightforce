@@ -29,7 +29,7 @@
  * which the Stop hook reports instead of passing.
  *
  * A contract's kept result (reports/<key>/<hash>) is keyed by its path and by the contents of
- * the contract and its spec, as the Stop hook records them.
+ * the contract, its spec and the plugin's engine, as the Stop hook records them.
  *
  *   node spec-for.mjs <project-root>
  * prints one line per contract, "C<TAB>contract<TAB>spec" (spec empty when none), then one per
@@ -138,13 +138,19 @@ export function contractKey(contract) {
 		.replace(/ /g, "_w");
 }
 
-/** The Stop hook's hash of a contract with its spec (the files that exist, in that order). */
-export function contentHash(root, ...files) {
+const ENGINE = fileURLToPath(new URL("../../engine/proofkit.mjs", import.meta.url));
+
+/**
+ * The hash a contract's result is kept under (the Stop hook's chash): the contract, its spec
+ * and the engine that judged them, so a result of another engine is never shown.
+ */
+export function contractHash(root, contract, spec) {
 	const h = createHash("sha256");
-	for (const f of files) {
+	for (const f of [contract, spec]) {
 		const p = join(root, f);
 		if (f && existsSync(p)) h.update(readFileSync(p));
 	}
+	if (existsSync(ENGINE)) h.update(readFileSync(ENGINE));
 	return h.digest("hex");
 }
 
@@ -160,7 +166,7 @@ export function keptResult(root, spec) {
 	let best = null;
 	const missing = [];
 	for (const c of contracts) {
-		const kept = join(reports, contractKey(c), contentHash(root, c, spec));
+		const kept = join(reports, contractKey(c), contractHash(root, c, spec));
 		let rank = 0;
 		try {
 			rank = Number.parseInt(readFileSync(`${kept}.rank`, "utf8"), 10) || 0;

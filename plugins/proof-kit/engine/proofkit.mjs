@@ -2225,9 +2225,20 @@ function inOrder(prefix) {
 // src/spec.ts
 import { existsSync as existsSync2, readFileSync as readFileSync2 } from "node:fs";
 import { dirname, join as join2, resolve as resolve2 } from "node:path";
+var SPEC_VERSION = 1;
 function loadSpec(path) {
   const abs = resolve2(path);
   const spec = JSON.parse(readFileSync2(abs, "utf8"));
+  const versionAssumed = spec.version === void 0;
+  const version = versionAssumed ? SPEC_VERSION : spec.version;
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1) {
+    throw new Error(`${abs}: version must be a whole number from 1 (got ${JSON.stringify(spec.version)})`);
+  }
+  if (version > SPEC_VERSION) {
+    throw new Error(
+      `${abs}: spec version ${version} is newer than this engine reads (${SPEC_VERSION}); update the proof plugin`
+    );
+  }
   for (const m of spec.mayReveal ?? []) {
     if (!["value", "fact", "path"].includes(m.kind)) {
       throw new Error(`${abs}: mayReveal kind must be value, fact or path (got ${m.kind})`);
@@ -2241,7 +2252,7 @@ function loadSpec(path) {
     const m = /^\s*(\d+)\s*\.\.\s*(\d+)\s*$/.exec(h.range ?? "");
     if (m) ranges.set(h.input, [BigInt(m[1]), BigInt(m[2])]);
   }
-  return { path: abs, spec, ranges };
+  return { path: abs, spec, version, versionAssumed, ranges };
 }
 function findSpec(sourceFile) {
   if (!sourceFile) return null;
