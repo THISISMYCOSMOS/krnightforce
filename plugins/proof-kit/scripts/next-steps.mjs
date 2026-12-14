@@ -154,6 +154,16 @@ export const GUIDE = {
 			next: "--spec <경로>로 명세 파일을 지정하거나, 계약 파일 옆에 privacy-spec.json을 두고 다시 실행하세요.",
 		},
 	},
+	"note-spec-version": {
+		meaning:
+			'privacy-spec.json has no "version" field, so it was read as version 1, the rules of this engine. A later engine with new attacks (linking, A3) may read fields such as unlinkable differently; the version says which rules the user agreed to.',
+		next: 'Add "version": 1 at the top of privacy-spec.json after the user confirms the spec still says what they want.',
+		ko: {
+			meaning:
+				"privacy-spec.json에 version 칸이 없어 현재 엔진 규칙(버전 1)으로 읽었습니다. 이후 엔진에 연결 공격(A3) 같은 새 검사가 추가되면 unlinkable 같은 항목을 다르게 판정할 수 있습니다. version은 사용자가 어떤 규칙에 동의했는지 기록합니다.",
+			next: '명세 내용이 지금도 맞는지 사용자와 확인한 뒤, privacy-spec.json 맨 위에 "version": 1을 추가하세요.',
+		},
+	},
 	"untestable-circuit": {
 		meaning:
 			"{circuit} could not be run from the engine's setup, so nothing in it was tested. This is not a pass.",
@@ -417,6 +427,8 @@ export function classify(report, { spec } = {}) {
 	const items = [];
 	const add = (row, circuit, input, extra = {}) => items.push({ row, circuit, input, ...extra });
 	if (report.units && !report.spec) add("no-spec", null, null);
+	if (report.spec && specData && specData.version === undefined)
+		add("note-spec-version", null, null);
 	const allowed = specEntries(specData);
 	for (const u of report.units ?? []) {
 		if (u.status === "untestable") {

@@ -4,6 +4,7 @@ The leakage description of one contract: what it may reveal. The attack engine r
 
 ```json
 {
+  "version": 1,
   "contract": "src/claims.compact",
   "hidden": [
     { "input": "witness:holder_age", "range": "0..120", "why": "personal data", "shareWith": "pharmacy" }
@@ -37,6 +38,7 @@ The leakage description of one contract: what it may reveal. The attack engine r
   }
   ```
 - `assumed` (optional, on a `hidden` or `mayReveal` entry; not read by the engine): `true` when you set this place by your recommendation and the user has not confirmed it. Write the reason in `why`, in the user's language. The map tags the value `추천으로 정함` and shows the reason and how to change it. Remove the flag when the user confirms or changes the place.
+- `version`: the spec format, `1` for now. Always write it first. A spec without it is read as version 1 and the Stop hook asks for it (`note-spec-version`); a spec with a higher version than the engine reads stops the run (exit 2) until the plugin is updated.
 - `input`: `witness:<name>` or `arg:<name>`; struct fields as `witness:<name>.<field>`.
 - `range`: `lo..hi` for numbers, or `Boolean`. Used by the recovery attack.
 - `mayReveal.kind`: `value` (the value itself), `fact` (only the condition in `fact`), or `path` (which ledger cell or branch the input selects, A5).

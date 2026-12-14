@@ -18,6 +18,11 @@ import { dirname, join, resolve } from "node:path";
 
 /** The leakage description (docs/design-guide.md chapter 2): what a contract may reveal. */
 export interface PrivacySpec {
+	/**
+	 * The spec format, so a later engine can tell which rules a spec was written for. A
+	 * spec without it is read as version 1, the only one so far (`SPEC_VERSION`).
+	 */
+	version?: number;
 	contract?: string;
 	/**
 	 * `shareWith`: the one party (an insurer, an office) that gets the opening (value +
@@ -37,9 +42,15 @@ export interface PrivacySpec {
 	vouchedBy?: { input: string; by: string; how?: string }[];
 }
 
+/** The spec format this engine reads. */
+export const SPEC_VERSION = 1;
+
 export interface LoadedSpec {
 	path: string;
 	spec: PrivacySpec;
+	/** The spec's `version`, or `SPEC_VERSION` when it has none (`versionAssumed`). */
+	version?: number;
+	versionAssumed?: boolean;
 	/** Inclusive numeric ranges from `hidden[].range`, by input id. */
 	ranges: Map<string, [bigint, bigint]>;
 }
@@ -47,6 +58,16 @@ export interface LoadedSpec {
 export function loadSpec(path: string): LoadedSpec {
 	const abs = resolve(path);
 	const spec = JSON.parse(readFileSync(abs, "utf8")) as PrivacySpec;
+	const versionAssumed = spec.version === undefined;
+	const version = versionAssumed ? SPEC_VERSION : spec.version;
+	if (typeof version !== "number" || !Number.isInteger(version) || version < 1) {
+		throw new Error(`${abs}: version must be a whole number from 1 (got ${JSON.stringify(spec.version)})`);
+	}
+	if (version > SPEC_VERSION) {
+		throw new Error(
+			`${abs}: spec version ${version} is newer than this engine reads (${SPEC_VERSION}); update the proof plugin`,
+		);
+	}
 	for (const m of spec.mayReveal ?? []) {
 		if (!["value", "fact", "path"].includes(m.kind)) {
 			throw new Error(`${abs}: mayReveal kind must be value, fact or path (got ${m.kind})`);
@@ -60,7 +81,7 @@ export function loadSpec(path: string): LoadedSpec {
 		const m = /^\s*(\d+)\s*\.\.\s*(\d+)\s*$/.exec(h.range ?? "");
 		if (m) ranges.set(h.input, [BigInt(m[1]), BigInt(m[2])]);
 	}
-	return { path: abs, spec, ranges };
+	return { path: abs, spec, version, versionAssumed, ranges };
 }
 
 /** `privacy-spec.json` next to the contract source, if there is one. */
