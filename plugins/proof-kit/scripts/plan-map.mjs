@@ -277,6 +277,9 @@ export function checkers(spec, v) {
 			if (!values.has(x.input)) values.set(x.input, { x, at: [] });
 			values.get(x.input).at.push(PLACE_KO[pl.id] ?? pl.id);
 		}
+	// A value only the code has still has a run result (it can fail with no spec at all), so it
+	// is listed too: otherwise the red count here and in the headline would disagree.
+	for (const x of v.unlisted ?? []) if (!values.has(x.input)) values.set(x.input, { x, at: ["약속에 없음"] });
 	for (const { x, at } of values.values()) {
 		const text = String(x.result?.text ?? "").split(" · ").join(", ");
 		if (x.result?.st === "untested")
@@ -289,7 +292,16 @@ export function checkers(spec, v) {
 				next: "midnight-expert의 /audit-compact로 계약을 검토하세요.",
 				basis: `${AUDIT} · threat-catalog 9·10·16번, privacy-review`,
 			});
-		else pk.push({ id: x.input, name: x.label, sub: at.join(", "), state: text, st: x.result?.st });
+		else
+			pk.push({
+				id: x.input,
+				// The input the result belongs to: a parent and its leaf can share one difference.
+				rid: x.result?.id ?? x.input,
+				name: x.label,
+				sub: at.join(", "),
+				state: text,
+				st: x.result?.st,
+			});
 	}
 	for (const u of spec?.unlinkable ?? []) {
 		const acts = (u.actions ?? []).map(String);
@@ -1100,7 +1112,7 @@ function item(x){const p=x.row&&x.row.startsWith("fail-")?plain(x):null;if(p||(x
 function whoItem(x){return '<div class="it"><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.sub?' <span class="sub">'+e(x.sub)+'</span>':'')+(x.state?'<br>'+e(x.state):'')+'</span><span class="chev">›</span></button><div class="idet"><dl><dt>설명</dt><dd>'+e(x.why)+'</dd>'+(x.next?'<dt>다음 행동</dt><dd>'+e(x.next)+'</dd>':'')+'<dt>근거</dt><dd class="m">'+e(x.basis)+'</dd></dl></div></div>'}
 function whoLine(v){const w=v.who||{pk:[],mx:[],none:[]};return '확인 주체 · Proof Kit '+(v.pending?'실행 전 ':'실행 결과 ')+w.pk.length+'건 · midnight-expert 검토 영역 '+w.mx.length+'건 · 확인 도구 없음 '+w.none.length+'건'}
 function whoSection(v){
- const w=v.who||{pk:[],mx:[],none:[]},c=v.counts,bad=w.pk.filter(x=>x.st==="diff").length;
+ const w=v.who||{pk:[],mx:[],none:[]},c=v.counts,bad=new Set(w.pk.filter(x=>x.st==="diff").map(x=>x.rid)).size;
  let r='<section id="who"><div class="sh"><h2>약속별 확인 주체</h2></div>';
  // Proof Kit's own rows repeat the board, so they stay folded; the two other groups are the gaps.
  r+='<details class="fold"><summary>Proof Kit '+(v.pending?'실행 전 ':'실행 결과 ')+w.pk.length+'건'+(bad?' <span class="n">약속과 다름 '+bad+'건</span>':'')+'</summary><p class="sub">'+(c?'로컬 런타임에서 실행 '+c.runs+'회. ':'')+'증명 생성과 체인 제출 단계는 실행하지 않습니다.</p><ul>'+w.pk.map(x=>'<li><b>'+e(x.name)+'</b> · '+e(x.sub)+' · '+(x.st==="diff"?'<span class="n">'+e(x.state)+'</span>':e(x.state))+'</li>').join("")+'</ul></details>';
@@ -1144,7 +1156,7 @@ function board(v){
 }
 function valueDet(x,v){
  const ask="「"+x.label+"」의 위치를 바꾸고 싶어. 어떤 선택지가 있고, 각각 뭐가 달라지는지 알려 줘.";
- return '<h3>'+e(x.label)+'</h3><dl><dt>위치</dt><dd>'+e(x.all&&x.all.size>1?[...x.all].map(p=>PLACE[p]).join(", "):PLACE[x.place])+(x.share?' · '+e(x.share)+'에게도 공유':'')+'</dd>'+(x.why?'<dt>'+(x.assumed?'추천 이유':'이유')+'</dt><dd>'+e(x.why)+'</dd>':'')+(x.assumed?'<dt>정한 방식</dt><dd>추천안 적용</dd>':'')+(x.clash?'<dt>충돌</dt><dd>충돌 해결 중</dd>':'')+(x.place==="code"?'<dt>명세</dt><dd>코드에만 있는 값입니다.</dd>':'')+(x.place==="fact"?'<dt>조건</dt><dd><code>'+e(x.facts.join(", "))+'</code></dd>':'')+(!v.pending&&x.result&&x.result.st!=="none"?'<dt>실행 결과</dt><dd>'+e(stampText(x.result.text))+'</dd>':'')+(["device","fact","public"].includes(x.place)?'<dt>확인 주체</dt><dd>'+(x.result&&x.result.st==="untested"?'midnight-expert 검토 영역 (/audit-compact)':v.pending?'Proof Kit (실행 전)':'Proof Kit 실행')+'</dd>':'')+'<dt>코드 이름</dt><dd><code>'+e(x.input)+'</code></dd>'+(x.place!=="code"?'<dt>위치 변경 요청</dt><dd><button class="copy" data-copy="'+e(ask)+'">'+e(ask)+' (복사)</button></dd>':'')+'</dl>';
+ return '<h3>'+e(x.label)+'</h3><dl><dt>위치</dt><dd>'+e(x.all&&x.all.size>1?[...x.all].map(p=>PLACE[p]).join(", "):PLACE[x.place])+(x.share?' · '+e(x.share)+'에게도 공유':'')+'</dd>'+(x.why?'<dt>'+(x.assumed?'추천 이유':'이유')+'</dt><dd>'+e(x.why)+'</dd>':'')+(x.assumed?'<dt>정한 방식</dt><dd>추천안 적용</dd>':'')+(x.clash?'<dt>충돌</dt><dd>충돌 해결 중</dd>':'')+(x.place==="code"?'<dt>명세</dt><dd>코드에만 있는 값입니다.</dd>':'')+(x.place==="fact"?'<dt>조건</dt><dd><code>'+e(x.facts.join(", "))+'</code></dd>':'')+(!v.pending&&x.result&&x.result.st!=="none"?'<dt>실행 결과</dt><dd>'+e(stampText(x.result.text))+'</dd>':'')+(x.place!=="none"?'<dt>확인 주체</dt><dd>'+(x.result&&x.result.st==="untested"?'midnight-expert 검토 영역 (/audit-compact)':v.pending?'Proof Kit (실행 전)':'Proof Kit 실행')+'</dd>':'')+'<dt>코드 이름</dt><dd><code>'+e(x.input)+'</code></dd>'+(x.place!=="code"?'<dt>위치 변경 요청</dt><dd><button class="copy" data-copy="'+e(ask)+'">'+e(ask)+' (복사)</button></dd>':'')+'</dl>';
 }
 function diffDet(x,v,i){
  const d=(i>=0&&v.diffs[i])||diffOf(v,x)||{};const pl=plain(d,x.label);const factOnly=x.place==="fact"&&/^fail-(exposed|recoverable|partial)/.test(d.row||"");if(pl&&factOnly)pl.next="「"+x.label+"」 값은 체인에 쓰지 말고, 약속한 조건("+x.facts.join(", ")+")이 맞는지만 공개하세요. 값을 장부에 쓰는 줄을 지우면 됩니다.";const fix="체인 기록에서 「"+x.label+"」 값이 드러났어. "+(factOnly?"약속대로 조건만 증명하도록 고쳐 줘.":"약속대로 숨기도록 고쳐 줘.");
