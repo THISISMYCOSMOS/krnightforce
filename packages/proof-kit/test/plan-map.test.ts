@@ -45,7 +45,7 @@ type View = {
 	clues?: { name: string; step: string }[];
 	who?: Record<
 		"pk" | "mx" | "none",
-		{ name: string; sub: string; state: string; why?: string; basis?: string }[]
+		{ name: string; sub: string; state: string; st?: string; why?: string; basis?: string }[]
 	>;
 	untested: { name: string }[];
 	quiet: string[];
@@ -479,6 +479,45 @@ describe("plan map", () => {
 		expect(p.pk.map((x) => x.state)).toEqual(["실행 전", "실행 전", "실행 전"]);
 		expect(p.mx.map((x) => x.name)).toEqual(["사칭·권한"]);
 		expect(p.none).toHaveLength(3);
+	});
+
+	it("lists a failing value the spec does not place, so the red counts agree", () => {
+		const report = {
+			units: [
+				{
+					circuit: "join",
+					status: "tested",
+					inputs: [
+						{
+							input: "witness:pin",
+							status: "tested",
+							findings: [{ kind: "EXPOSED", where: "value", onChain: true, failure: true }],
+						},
+						{
+							input: "witness:nick",
+							status: "tested",
+							findings: [{ kind: "MASKED", where: "value", onChain: true }],
+						},
+					],
+				},
+			],
+			summary: { failures: 1, untestable: 0, runs: 2 },
+		};
+		// No spec at all: every value is the code's own, and the failure is still Proof Kit's result.
+		const bare = planMap.view(null, report, "A").who as NonNullable<View["who"]>;
+		expect(bare.pk.map((x) => [x.name, x.sub, x.st])).toEqual([
+			["pin", "약속에 없음", "diff"],
+			["nick", "약속에 없음", "ok"],
+		]);
+		// A spec that places one value: the other one is listed after it, not dropped.
+		const s = { hidden: [{ input: "witness:nick" }] };
+		const placed = planMap.view(s, report, "A").who as NonNullable<View["who"]>;
+		expect(placed.pk.map((x) => [x.name, x.sub])).toEqual([
+			["nick", "비공개"],
+			["pin", "약속에 없음"],
+		]);
+		const html = planMap.render(null, [planMap.view(null, report, "A")]);
+		expect(html).toContain('"sub":"약속에 없음"');
 	});
 
 	it("marks a place set by recommendation, and a promised value the code no longer has", () => {
