@@ -22,6 +22,8 @@
  *      condition only, public on chain), each with the run result beside it.
  *   2. Where the run differs from the promise, with what it means and the next step.
  *   3. What was not tested, always shown, so "no differences" never reads as "safe".
+ *   4. Who checks each promise: Proof Kit's run, midnight-expert's review (an area only; its
+ *      results are not read), or neither tool.
  *
  * Two reports (for example a holed and a fixed version, or two designs) can be switched.
  * With the spec and no report (right after /proof:spec) the page shows the promises only,
@@ -241,7 +243,121 @@ export function view(spec, report, title, source = null) {
 		off: f.off,
 		c: f.circuit,
 	}));
+	v.who = checkers(spec, v);
 	return v;
+}
+
+// midnight-expert as read on 2026-12-15 at commit 2ad0192 (2026-12-14). /audit-compact
+// (compact-core) has an LLM reviewer walk compact-security/references/threat-catalog.md, which
+// pulls the privacy items from compact-review/references/privacy-review.md, and confirms
+// Critical/High findings through midnight-verify. It looks for code patterns and never reads
+// privacy-spec.json. Proof Kit does not know whether it ran or what it found, so the map names
+// only the area such a review covers, never that anything was checked there.
+const MX = "midnight-expert 2ad0192";
+const AUDIT = `${MX} compact-core /audit-compact`;
+const PLACE_KO = { device: "비공개", fact: "조건만 증명", public: "공개" };
+
+/**
+ * Who checks each promise, in three groups:
+ *   pk   · Proof Kit ran the contract and the result is on the map (or will be, before a run).
+ *   mx   · Proof Kit did not check it, and midnight-expert's /audit-compact, when someone runs it,
+ *          reviews that kind of code. Nothing of it is read here: an area, not a result.
+ *   none · Neither tool checks it.
+ * The promises are the values the spec places, the spec lines no attack reads (unlinkable,
+ * vouchedBy, acceptedLeakage), and three that hold for every contract (marked so): who may call
+ * each step, the proof server, and wallet and fee records.
+ */
+export function checkers(spec, v) {
+	const pk = [];
+	const mx = [];
+	const none = [];
+	const values = new Map();
+	for (const pl of v.places ?? [])
+		for (const x of pl.values) {
+			if (!values.has(x.input)) values.set(x.input, { x, at: [] });
+			values.get(x.input).at.push(PLACE_KO[pl.id] ?? pl.id);
+		}
+	for (const { x, at } of values.values()) {
+		const text = String(x.result?.text ?? "").split(" · ").join(", ");
+		if (x.result?.st === "untested")
+			mx.push({
+				id: x.input,
+				name: x.label,
+				sub: at.join(", "),
+				state: `Proof Kit ${text}`,
+				why: "Proof Kit이 이 값을 실행으로 확인하지 못했습니다. 비공개 값이 체인에 드러나는지는 /audit-compact의 개인정보 검토 항목입니다.",
+				next: "midnight-expert의 /audit-compact로 계약을 검토하세요.",
+				basis: `${AUDIT} · threat-catalog 9·10·16번, privacy-review`,
+			});
+		else pk.push({ id: x.input, name: x.label, sub: at.join(", "), state: text, st: x.result?.st });
+	}
+	for (const u of spec?.unlinkable ?? []) {
+		const acts = (u.actions ?? []).map(String);
+		const hits = (v.clues ?? []).filter((c) => (c.circ ?? []).some((k) => acts.includes(k))).length;
+		mx.push({
+			name: acts.map((a) => stepOf(spec, a)).join(" ↔ "),
+			sub: "서로 연결되면 안 되는 동작",
+			state: hits ? `Proof Kit 단서 ${hits}건, 연결 시험 없음` : "Proof Kit 연결 시험 없음",
+			why: `${u.why ? `${u.why}. ` : ""}Proof Kit의 연결 공격(A3)은 아직 없습니다. 솔트 재사용, 커밋과 nullifier의 같은 도메인처럼 두 동작을 잇는 코드는 /audit-compact의 검토 항목입니다.`,
+			next: "midnight-expert의 /audit-compact로 계약을 검토하세요.",
+			basis: `${AUDIT} · threat-catalog 10번, privacy-review "Same domain for commit + nullifier"`,
+		});
+	}
+	for (const b of spec?.vouchedBy ?? []) {
+		// T2 and T4 test only whether a witness is bound to itself or to the caller's secret, not
+		// whether its value is true, but a failure there is still Proof Kit's own finding.
+		const bound = (v.diffs ?? []).filter(
+			(d) =>
+				(d.id === b.input || String(d.id ?? "").startsWith(`${b.input}.`)) &&
+				["fail-split-read", "fail-foreign-path"].includes(d.row),
+		).length;
+		mx.push({
+			id: b.input,
+			name: labelOf(spec, b.input),
+			sub: `값을 보증하는 주체 · ${b.by}`,
+			state: `${bound ? `Proof Kit 약속과 다름 ${bound}건, ` : "Proof Kit "}보증 확인 시험 없음`,
+			why: `${b.how ? `보증 방법 · ${b.how}. ` : ""}회로가 보증을 확인하지 않으면 사용자가 거짓 값을 넣을 수 있습니다. 확인 없이 믿은 witness 값은 /audit-compact의 검토 항목입니다. 보증 주체가 현실에서 정직한지는 두 도구 모두 확인하지 않습니다.`,
+			next: "midnight-expert의 /audit-compact로 계약을 검토하세요.",
+			basis: `${AUDIT} · threat-catalog 2번, witness-trust-boundary`,
+		});
+	}
+	const onChain = (spec?.story?.steps ?? []).filter((s) => s.circuit);
+	mx.push({
+		name: "사칭·권한",
+		sub: "호출 권한 확인 · 모든 계약 공통",
+		state: "",
+		why: `Proof Kit 엔진은 호출자의 신원을 확인하지 않습니다. 단계마다 호출 권한을 확인하는 코드가 있는지는 /audit-compact의 검토 항목입니다. 명세에 적은 수행자와 맞는지는 검토하지 않습니다.${onChain.length ? ` 체인에서 실행하는 단계 ${onChain.length}개 · ${onChain.map((s) => `${stepName(s.does)}(${s.actor || "수행자 미지정"})`).join(", ")}` : ""}`,
+		next: "midnight-expert의 /audit-compact로 계약을 검토하세요.",
+		basis: `${AUDIT} · threat-catalog 1·3·4·5·20번`,
+	});
+	for (const a of spec?.acceptedLeakage ?? [])
+		none.push({
+			name: String(a),
+			sub: "감수하기로 한 노출",
+			state: "",
+			why: "Proof Kit과 midnight-expert 모두 명세의 이 문장을 읽지 않습니다.",
+			next: "실제 노출이 이 문장보다 넓지 않은지 값별 실행 결과와 비교하세요.",
+			basis: "Proof Kit 엔진은 acceptedLeakage를 읽지 않음",
+		});
+	none.push(
+		{
+			name: "증명 서버",
+			sub: "비공개 값이 전달되는 곳 · 모든 계약 공통",
+			state: "",
+			why: "외부 증명 서버에서 증명을 만들면 비공개 값이 그 서버로 전달됩니다. 보호 여부는 서버의 신뢰 실행 환경(TEE)에 달려 있습니다. Proof Kit은 로컬 런타임에서만 실행하고, midnight-expert의 proof-server는 설정·API 참고 자료입니다.",
+			next: "",
+			basis: `${MX} plugins/proof-server (설정·API 참고 자료)`,
+		},
+		{
+			name: "지갑·수수료 기록",
+			sub: "거래끼리 이어지는지 · 모든 계약 공통",
+			state: "",
+			why: "수수료 주소, 비차폐 토큰, 네트워크 메타데이터가 거래를 서로 잇는지는 Proof Kit 범위 밖입니다. midnight-expert의 midnight-wallet은 SDK 참고 자료와 시험용 지갑 관리입니다.",
+			next: "",
+			basis: `${MX} plugins/midnight-wallet (거래 연결 검사 없음)`,
+		},
+	);
+	return { pk, mx, none };
 }
 
 function runView(spec, report, title) {
@@ -323,10 +439,9 @@ function runView(spec, report, title) {
 		// difference: a contract with no failure must not show a red count.
 		diffs: items.filter((it) => it.row?.startsWith("fail-")).map(detail),
 		clues: items.filter((it) => it.row === "link-clue").map(detail),
-		notes: specNotes(spec),
 		untested: items
 			.filter((it) => it.row === null || /^(untestable|note-|unchecked|verifier)/.test(it.row))
-			// Spec lines no attack reads are grouped under their own words (notes), not
+			// Spec lines no attack reads are listed under who checks them (checkers), not
 			// repeated one row each under an engine key.
 			.filter(
 				(it) =>
@@ -636,33 +751,6 @@ export function undecided(spec) {
 	return Object.keys(spec?.story?.labels ?? {}).filter((input) => !has(input));
 }
 
-/**
- * The parts of the spec no attack reads, in the user's words: what they accepted, which
- * actions must not be linkable, and who vouches for each value.
- */
-export function specNotes(spec) {
-	const groups = [
-		{
-			title: "감수하기로 한 노출",
-			items: (spec?.acceptedLeakage ?? []).map(String),
-		},
-		{
-			title: "서로 연결되면 안 되는 동작",
-			items: (spec?.unlinkable ?? []).map(
-				(u) =>
-					`${(u.actions ?? []).map((a) => stepOf(spec, a)).join(" ↔ ")}${u.why ? `: ${u.why}` : ""}`,
-			),
-		},
-		{
-			title: "값을 보증하는 주체",
-			items: (spec?.vouchedBy ?? []).map(
-				(v) => `${labelOf(spec, v.input)}: ${v.by}${v.how ? ` (${v.how})` : ""}`,
-			),
-		},
-	];
-	return groups.filter((g) => g.items.length > 0);
-}
-
 function pendingView(spec, title, source) {
 	const spec2 = promises(spec);
 	const open = undecided(spec);
@@ -707,7 +795,6 @@ function pendingView(spec, title, source) {
 		checks: [],
 		diffs: [],
 		clues: [],
-		notes: specNotes(spec),
 		untested: [],
 		counts: null,
 		engine: null,
@@ -950,7 +1037,7 @@ section{margin-top:56px}
 .need{font-size:14px}
 .life{display:grid;grid-template-columns:96px 1fr;gap:8px;margin:10px 0 0;color:var(--sub)}
 .head{font-size:14px;font-weight:600;margin:18px 0 4px;color:#fff}
-.head .n,.cols .n{color:var(--red)}
+.head .n,.cols .n,.fold .n{color:var(--red)}
 .it{border-bottom:1px solid var(--line)}
 .it>button{display:grid;grid-template-columns:1fr 16px;gap:16px;width:100%;padding:14px 0}
 .it .nm{font-weight:500;color:#fff}
@@ -978,7 +1065,7 @@ section{margin-top:56px}
 <main>
 <div class="top"><div class="brand"><svg class="mn" width="81" height="18" role="img" aria-label="Midnight" viewBox="0 0 116 26" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12.5089 0.5C5.59981 0.5 0 6.09581 0 13C0 19.9042 5.59981 25.5 12.5089 25.5C19.4181 25.5 25.0179 19.9042 25.0179 13C25.0179 6.09581 19.4181 0.5 12.5089 0.5ZM12.5089 23.1945C6.88273 23.1945 2.30715 18.6204 2.30715 13C2.30715 7.37957 6.88273 2.8055 12.5089 2.8055C18.1351 2.8055 22.7107 7.37957 22.7107 13C22.7107 18.6204 18.1334 23.1945 12.5089 23.1945Z" fill="currentColor"/><path d="M13.6827 11.8271H11.3351V14.1731H13.6827V11.8271Z" fill="currentColor"/><path d="M13.6827 8.12158H11.3351V10.4675H13.6827V8.12158Z" fill="currentColor"/><path d="M13.6827 4.41797H11.3351V6.76392H13.6827V4.41797Z" fill="currentColor"/><path d="M46.7076 8.01937C46.0424 7.67117 45.3015 7.49883 44.4832 7.49883C43.6649 7.49883 42.8958 7.67645 42.2235 8.03168C41.671 8.3236 41.2046 8.71753 40.8245 9.20817C40.4725 8.7017 40.0237 8.30074 39.4782 8.00706C38.8447 7.66765 38.1407 7.49707 37.3699 7.49707C36.5516 7.49707 35.8212 7.67117 35.1789 8.01761C34.8164 8.21281 34.4978 8.4555 34.2163 8.73863V7.72744H31.2721V18.8909H34.2163V12.291C34.2163 11.8425 34.3166 11.4609 34.5172 11.1444C34.7178 10.8278 34.98 10.5851 35.3056 10.4146C35.6294 10.2457 36.0008 10.1596 36.4178 10.1596C37.0355 10.1596 37.5529 10.3442 37.97 10.7153C38.3871 11.0863 38.5965 11.6104 38.5965 12.291V18.8909H41.5407V12.291C41.5407 11.8425 41.641 11.4609 41.8417 11.1444C42.0423 10.8278 42.308 10.5851 42.6406 10.4146C42.9732 10.2457 43.3393 10.1596 43.7423 10.1596C44.3441 10.1596 44.8545 10.3442 45.2716 10.7153C45.6887 11.0863 45.8981 11.6104 45.8981 12.291V18.8909H48.8652V11.8038C48.8652 10.8929 48.6716 10.1209 48.2862 9.48778C47.899 8.8547 47.3746 8.36405 46.7094 8.01761L46.7076 8.01937Z" fill="currentColor"/><path d="M53.1864 7.73145H50.2422V18.8949H53.1864V7.73145Z" fill="currentColor"/><path d="M62.8879 8.74419C62.5887 8.44875 62.2455 8.19903 61.8566 7.99679C61.216 7.66442 60.4857 7.49911 59.6656 7.49911C58.6308 7.49911 57.7034 7.7541 56.8851 8.26409C56.0667 8.77408 55.4209 9.46521 54.9492 10.3375C54.4776 11.2097 54.2418 12.2104 54.2418 13.3376C54.2418 14.4649 54.4776 15.418 54.9492 16.2903C55.4209 17.1625 56.065 17.8536 56.8851 18.3636C57.7034 18.8736 58.6308 19.1286 59.6656 19.1286C60.4681 19.1286 61.1984 18.9545 61.8566 18.6081C62.2596 18.3953 62.6098 18.135 62.9108 17.829V18.8965H65.8303V2.17236H62.8861V8.74419H62.8879ZM61.6824 15.9983C61.2495 16.2604 60.7391 16.3923 60.1531 16.3923C59.597 16.3923 59.0989 16.2656 58.659 16.0106C58.219 15.7557 57.8741 15.3934 57.6277 14.9221C57.3796 14.4508 57.2564 13.9144 57.2564 13.313C57.2564 12.7115 57.3796 12.1594 57.6277 11.7039C57.8741 11.2484 58.219 10.8861 58.659 10.6153C59.0989 10.3445 59.6058 10.2108 60.1777 10.2108C60.7497 10.2108 61.2512 10.3463 61.6842 10.6153C62.1171 10.8861 62.4567 11.2484 62.7031 11.7039C62.9495 12.1594 63.0744 12.6957 63.0744 13.313C63.0744 13.9302 62.9512 14.4473 62.7031 14.9115C62.455 15.374 62.1153 15.7381 61.6842 16.0001L61.6824 15.9983Z" fill="currentColor"/><path d="M75.6433 8.11277C74.9939 7.70302 74.2601 7.49902 73.4417 7.49902C72.6234 7.49902 71.835 7.68367 71.1698 8.05474C70.7914 8.26576 70.4606 8.52428 70.1737 8.82675V7.73116H67.2295V18.8946H70.1737V12.4793C70.1737 12.0309 70.274 11.6299 70.4746 11.2747C70.6753 10.9195 70.9498 10.6451 71.2982 10.4517C71.6467 10.2582 72.0427 10.1615 72.4914 10.1615C73.1549 10.1615 73.7039 10.3778 74.1369 10.8104C74.5698 11.243 74.7862 11.7988 74.7862 12.4776V18.8929H77.7305V11.8286C77.7305 11.0883 77.5457 10.3849 77.1743 9.72187C76.803 9.05888 76.2944 8.52076 75.645 8.11277H75.6433Z" fill="currentColor"/><path d="M82.0285 7.73145H79.0843V18.8949H82.0285V7.73145Z" fill="currentColor"/><path d="M91.7314 8.71264C91.4445 8.43303 91.1084 8.19386 90.723 7.99865C90.0666 7.66628 89.3204 7.50098 88.4862 7.50098C87.4972 7.50098 86.6014 7.74366 85.7972 8.23079C84.9929 8.71792 84.3629 9.37738 83.9089 10.211C83.4531 11.0445 83.2243 11.9871 83.2243 13.037C83.2243 14.0869 83.4513 15.033 83.9089 15.8736C84.3647 16.7159 84.9947 17.3825 85.7972 17.8766C86.5997 18.3708 87.5042 18.617 88.5091 18.617C89.3274 18.617 90.0613 18.4517 90.7107 18.1193C91.089 17.9259 91.4199 17.6867 91.7067 17.4071V18.3866C91.7067 19.236 91.4322 19.9043 90.8831 20.3896C90.334 20.8768 89.5738 21.1194 88.6006 21.1194C87.8439 21.1194 87.1945 20.984 86.6542 20.7132C86.114 20.4424 85.6265 20.0449 85.1936 19.5209L83.3158 21.3973C83.8561 22.1693 84.5794 22.7672 85.4822 23.1928C86.3867 23.6166 87.4409 23.8294 88.6464 23.8294C89.8519 23.8294 90.8602 23.6008 91.763 23.1453C92.6676 22.6899 93.3733 22.0532 93.8836 21.2337C94.394 20.416 94.6492 19.4576 94.6492 18.362V7.73135H91.7296V8.71264H91.7314ZM90.5611 15.5482C90.1352 15.7874 89.6372 15.907 89.067 15.907C88.4968 15.907 88.0199 15.7839 87.5957 15.5359C87.1699 15.2897 86.839 14.9486 86.5997 14.5177C86.3603 14.0851 86.2407 13.5997 86.2407 13.0581C86.2407 12.4866 86.3603 11.9889 86.5997 11.5633C86.839 11.1395 87.1716 10.8036 87.5957 10.5556C88.0199 10.3094 88.5197 10.1846 89.0916 10.1846C89.6636 10.1846 90.1387 10.3077 90.5628 10.5556C90.9869 10.8036 91.316 11.1395 91.5483 11.5633C91.7806 11.9889 91.8968 12.4866 91.8968 13.0581C91.8968 13.6296 91.7806 14.108 91.5483 14.5406C91.316 14.9732 90.9887 15.3091 90.5628 15.5482H90.5611Z" fill="currentColor"/><path d="M104.333 8.04427C103.676 7.682 102.923 7.49911 102.073 7.49911C101.223 7.49911 100.47 7.68376 99.8135 8.05482C99.4492 8.26057 99.1307 8.51029 98.8509 8.80397V2.17236H95.9066V18.8947H98.8509V12.4794C98.8509 12.031 98.9512 11.63 99.1518 11.2748C99.3524 10.9195 99.627 10.6452 99.9754 10.4518C100.324 10.2583 100.72 10.1616 101.169 10.1616C101.832 10.1616 102.381 10.3779 102.814 10.8105C103.247 11.2431 103.463 11.7988 103.463 12.4776V18.893H106.408V11.8287C106.408 10.9793 106.226 10.2267 105.864 9.57071C105.501 8.91476 104.991 8.40477 104.335 8.04251L104.333 8.04427Z" fill="currentColor"/><path d="M115.494 7.73114H112.875V3.07617H109.931V7.73114H107.289V10.3022H109.931V18.8946H112.875V10.3022H115.494V7.73114Z" fill="currentColor"/><path d="M51.7018 5.85478C52.6232 5.85478 53.3702 5.10838 53.3702 4.18764C53.3702 3.26691 52.6232 2.52051 51.7018 2.52051C50.7804 2.52051 50.0335 3.26691 50.0335 4.18764C50.0335 5.10838 50.7804 5.85478 51.7018 5.85478Z" fill="currentColor"/><path d="M80.5554 5.85478C81.4768 5.85478 82.2238 5.10838 82.2238 4.18764C82.2238 3.26691 81.4768 2.52051 80.5554 2.52051C79.634 2.52051 78.8871 3.26691 78.8871 4.18764C78.8871 5.10838 79.634 5.85478 80.5554 5.85478Z" fill="currentColor"/></svg><span class="sep" aria-hidden="true"></span><h1 id="name"></h1></div><ol class="phase" id="phase"></ol></div>
 <p class="status" id="status"></p>
-<p class="lead"><span id="lead"></span><br><span class="scope" id="scope">범위 밖 · 사칭·권한 검사(midnight-expert /audit-compact), 증명 서버·지갑·배포 단계</span></p>
+<p class="lead"><span id="lead"></span><br><span class="scope" id="scope"></span></p>
 <p class="news" id="news"></p>
 <div id="body"></div>
 ${firstBox}
@@ -1009,6 +1096,18 @@ function plain(x,label){const t=PLAIN[x.row];return t?{real:t[0].split("{v}").jo
 function more(x){return '<details class="more"><summary>자세히</summary><dl><dt>엔진 설명</dt><dd>'+e(x.meaning)+'</dd>'+(x.next?'<dt>엔진 조치</dt><dd>'+e(x.next)+'</dd>':'')+'<dt>판정 근거</dt><dd class="m">'+e(x.evidence)+'</dd></dl></details>'}
 function item(x){const p=x.row&&x.row.startsWith("fail-")?plain(x):null;if(p||(x.row&&x.row.startsWith("fail-")))return '<div class="it" id="d-'+e(x.id)+'"><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.step&&x.step!==x.name?' <span class="sub">'+e(x.step)+'</span>':'')+'<br>'+e(p?p.real:LEAK[x.row]||"약속과 다르게 노출됨")+'</span><span class="chev">›</span></button><div class="idet"><dl>'+(p?'<dt>다음 행동</dt><dd>'+e(p.next)+'</dd>':'')+'</dl>'+more(x)+'</div></div>';
  return '<div class="it"'+(x.id?' id="d-'+e(x.id)+'"':'')+'><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.step&&x.step!==x.name?' <span class="sub">'+e(x.step)+'</span>':'')+'</span><span class="chev">›</span></button><div class="idet"><dl><dt>설명</dt><dd>'+e(x.meaning)+'</dd>'+(x.next?'<dt>다음 행동</dt><dd>'+e(x.next)+'</dd>':'')+'<dt>판정 근거</dt><dd class="m">'+e(x.evidence)+'</dd></dl></div></div>'}
+// One promise and who checks it. The reason and the source sit under the fold.
+function whoItem(x){return '<div class="it"><button aria-expanded="false"><span><span class="nm">'+e(x.name)+'</span>'+(x.sub?' <span class="sub">'+e(x.sub)+'</span>':'')+(x.state?'<br>'+e(x.state):'')+'</span><span class="chev">›</span></button><div class="idet"><dl><dt>설명</dt><dd>'+e(x.why)+'</dd>'+(x.next?'<dt>다음 행동</dt><dd>'+e(x.next)+'</dd>':'')+'<dt>근거</dt><dd class="m">'+e(x.basis)+'</dd></dl></div></div>'}
+function whoLine(v){const w=v.who||{pk:[],mx:[],none:[]};return '확인 주체 · Proof Kit '+(v.pending?'실행 전 ':'실행 결과 ')+w.pk.length+'건 · midnight-expert 검토 영역 '+w.mx.length+'건 · 확인 도구 없음 '+w.none.length+'건'}
+function whoSection(v){
+ const w=v.who||{pk:[],mx:[],none:[]},c=v.counts,bad=w.pk.filter(x=>x.st==="diff").length;
+ let r='<section id="who"><div class="sh"><h2>약속별 확인 주체</h2></div>';
+ // Proof Kit's own rows repeat the board, so they stay folded; the two other groups are the gaps.
+ r+='<details class="fold"><summary>Proof Kit '+(v.pending?'실행 전 ':'실행 결과 ')+w.pk.length+'건'+(bad?' <span class="n">약속과 다름 '+bad+'건</span>':'')+'</summary><p class="sub">'+(c?'로컬 런타임에서 실행 '+c.runs+'회. ':'')+'증명 생성과 체인 제출 단계는 실행하지 않습니다.</p><ul>'+w.pk.map(x=>'<li><b>'+e(x.name)+'</b> · '+e(x.sub)+' · '+(x.st==="diff"?'<span class="n">'+e(x.state)+'</span>':e(x.state))+'</li>').join("")+'</ul></details>';
+ r+='<p class="head">midnight-expert 검토 영역 '+w.mx.length+'건</p><p class="sub">/audit-compact를 실행하면 위협 목록에 따라 검토하는 영역입니다. midnight-expert는 이 명세를 읽지 않으며, 실행 여부와 결과는 이 지도에 나오지 않습니다.</p>'+w.mx.map(whoItem).join("");
+ r+='<p class="head">확인 도구 없음 '+w.none.length+'건</p><p class="sub">Proof Kit과 midnight-expert 모두 이 약속과 대조하지 않는 항목입니다.</p>'+w.none.map(whoItem).join("");
+ return r+'</section>';
+}
 function stampText(t){return String(t).split(" · ").join(", ")}
 const OPS={">=":"이상","<=":"이하","!=":"아님","==":"같음",">":"초과","<":"미만"};
 function sayFact(code,label,input){const parts=String(code||"").split(/\\s*(&&|\\|\\|)\\s*/);if(parts.length>1)return parts.map((x,i)=>i%2?(x==="&&"?" 그리고 ":" 또는 "):sayOne(x,label,input)).join("");return sayOne(code,label,input)}
@@ -1045,7 +1144,7 @@ function board(v){
 }
 function valueDet(x,v){
  const ask="「"+x.label+"」의 위치를 바꾸고 싶어. 어떤 선택지가 있고, 각각 뭐가 달라지는지 알려 줘.";
- return '<h3>'+e(x.label)+'</h3><dl><dt>위치</dt><dd>'+e(x.all&&x.all.size>1?[...x.all].map(p=>PLACE[p]).join(", "):PLACE[x.place])+(x.share?' · '+e(x.share)+'에게도 공유':'')+'</dd>'+(x.why?'<dt>'+(x.assumed?'추천 이유':'이유')+'</dt><dd>'+e(x.why)+'</dd>':'')+(x.assumed?'<dt>정한 방식</dt><dd>추천안 적용</dd>':'')+(x.clash?'<dt>충돌</dt><dd>충돌 해결 중</dd>':'')+(x.place==="code"?'<dt>명세</dt><dd>코드에만 있는 값입니다.</dd>':'')+(x.place==="fact"?'<dt>조건</dt><dd><code>'+e(x.facts.join(", "))+'</code></dd>':'')+(!v.pending&&x.result&&x.result.st!=="none"?'<dt>실행 결과</dt><dd>'+e(stampText(x.result.text))+'</dd>':'')+'<dt>코드 이름</dt><dd><code>'+e(x.input)+'</code></dd>'+(x.place!=="code"?'<dt>위치 변경 요청</dt><dd><button class="copy" data-copy="'+e(ask)+'">'+e(ask)+' (복사)</button></dd>':'')+'</dl>';
+ return '<h3>'+e(x.label)+'</h3><dl><dt>위치</dt><dd>'+e(x.all&&x.all.size>1?[...x.all].map(p=>PLACE[p]).join(", "):PLACE[x.place])+(x.share?' · '+e(x.share)+'에게도 공유':'')+'</dd>'+(x.why?'<dt>'+(x.assumed?'추천 이유':'이유')+'</dt><dd>'+e(x.why)+'</dd>':'')+(x.assumed?'<dt>정한 방식</dt><dd>추천안 적용</dd>':'')+(x.clash?'<dt>충돌</dt><dd>충돌 해결 중</dd>':'')+(x.place==="code"?'<dt>명세</dt><dd>코드에만 있는 값입니다.</dd>':'')+(x.place==="fact"?'<dt>조건</dt><dd><code>'+e(x.facts.join(", "))+'</code></dd>':'')+(!v.pending&&x.result&&x.result.st!=="none"?'<dt>실행 결과</dt><dd>'+e(stampText(x.result.text))+'</dd>':'')+(["device","fact","public"].includes(x.place)?'<dt>확인 주체</dt><dd>'+(x.result&&x.result.st==="untested"?'midnight-expert 검토 영역 (/audit-compact)':v.pending?'Proof Kit (실행 전)':'Proof Kit 실행')+'</dd>':'')+'<dt>코드 이름</dt><dd><code>'+e(x.input)+'</code></dd>'+(x.place!=="code"?'<dt>위치 변경 요청</dt><dd><button class="copy" data-copy="'+e(ask)+'">'+e(ask)+' (복사)</button></dd>':'')+'</dl>';
 }
 function diffDet(x,v,i){
  const d=(i>=0&&v.diffs[i])||diffOf(v,x)||{};const pl=plain(d,x.label);const factOnly=x.place==="fact"&&/^fail-(exposed|recoverable|partial)/.test(d.row||"");if(pl&&factOnly)pl.next="「"+x.label+"」 값은 체인에 쓰지 말고, 약속한 조건("+x.facts.join(", ")+")이 맞는지만 공개하세요. 값을 장부에 쓰는 줄을 지우면 됩니다.";const fix="체인 기록에서 「"+x.label+"」 값이 드러났어. "+(factOnly?"약속대로 조건만 증명하도록 고쳐 줘.":"약속대로 숨기도록 고쳐 줘.");
@@ -1111,6 +1210,7 @@ function draw(){
  else{const k=new Set(v.diffs.map(d=>d.id)).size;st=k?'<span class="n">약속과 다르게 처리된 값 '+k+'개</span>':'테스트한 범위에서 약속과 다른 값이 없었습니다.'}
  if(ck.clash)st='해결할 충돌 '+ck.clash+'건. '+st;
  document.getElementById("status").innerHTML=st;
+ document.getElementById("scope").textContent=whoLine(v);
  document.getElementById("lead").textContent=v.pending?"아직 실행하지 않았습니다. 단계별로 내 기기에 남는 값과 파란 선을 넘어 체인에 남는 값을 볼 수 있습니다.":"실행 "+c.runs+"회"+(c.untestable?" · 테스트 안 함 "+c.untestable+"건":"")+". 단계별로 내 기기에 남은 값과 파란 선을 넘어 체인에 남은 값을 볼 수 있습니다.";
  const seg=V.length>1?'<div class="seg" role="group" aria-label="버전">'+V.map((w,i)=>'<button data-v="'+i+'" aria-pressed="'+(i===cur)+'">'+e(w.title)+'</button>').join("")+'</div>':'';
  let h=seg+'<ol class="board" aria-label="단계마다 숨김과 공개"><li class="cols"><div></div><div class="zone"><div class="h"><b>비공개 '+hid+'개</b><small>내 기기와 증명 내부</small></div><div class="line"></div><div class="p"><b>공개 '+pub+'개'+(has("fact")?' · 조건 '+has("fact")+'개':'')+(v.diffs&&v.diffs.length?' · <span class="n">약속과 다름 '+new Set(v.diffs.map(d=>d.id)).size+'개</span>':'')+'</b><small>누구나 볼 수 있는 체인 기록</small></div></div></li>';
@@ -1127,17 +1227,14 @@ function draw(){
   r+=v.diffs.length?'<p class="head"><span class="n">'+v.diffs.length+'건</span></p>'+v.diffs.map(item).join(""):'<p class="head">테스트한 범위에서 약속과 다른 값이 없었습니다.</p>';
   if(v.clues.length) r+='<p class="head">동작을 연결할 수 있는 단서 '+v.clues.length+'건</p><p class="sub">참고 항목입니다. 명세에서 서로 연결되면 안 된다고 정한 동작에 같은 값을 쓰면 같은 기록이 남습니다. 실제로 두 동작을 연결할 수 있는지는 테스트하지 않았습니다.</p>'+v.clues.map(item).join("");
   if(v.checks.length) r+='<p class="head">명세가 허용한 공개 '+v.checks.length+'건</p><p class="sub">명세에서 허용한 내용과 실제로 체인에 남은 기록을 비교해 보세요.</p>'+v.checks.map(item).join("");
-  r+='</section><section><div class="sh"><h2>테스트하지 않은 항목</h2></div>';
-  r+='<p>테스트 안 함 '+c.untestable+'건 · 복원 시도 없음 '+c.assumed+'건'+(c.unshown?' · 가려졌는지 미확인 '+c.unshown+'건':'')+' · 엔진에서 확인하지 않은 명세 항목 '+c.unchecked+'건</p><p class="sub">결과는 실행 '+c.runs+'회의 테스트 범위에만 해당합니다. 테스트 대상은 A1 노출, A2 복원, A5 경로, T2 나눠 읽기, T4 다른 사람의 경로입니다. 사칭·권한 검사와 증명 서버·지갑·배포 단계는 테스트 범위 밖입니다(사칭·권한은 midnight-expert /audit-compact).</p>';
+  r+='</section>'+whoSection(v)+'<section><div class="sh"><h2>테스트하지 않은 항목</h2></div>';
+  r+='<p>테스트 안 함 '+c.untestable+'건 · 복원 시도 없음 '+c.assumed+'건'+(c.unshown?' · 가려졌는지 미확인 '+c.unshown+'건':'')+' · 엔진에서 확인하지 않은 명세 항목 '+c.unchecked+'건</p><p class="sub">결과는 실행 '+c.runs+'회의 테스트 범위에만 해당합니다. 테스트 대상은 A1 노출, A2 복원, A5 경로, T2 나눠 읽기, T4 다른 사람의 경로입니다.</p>';
   if(ck.typed||ck.asked) r+='<p class="sub">기획 점검 항목(문장 유형 '+ck.typed+'개, 수명 주기)은 실행 테스트 범위 밖입니다.'+[ck.open?'미결정 '+ck.open+'건':'',ck.unhandled?'미처리 '+ck.unhandled+'건':''].filter(Boolean).map((t,i)=>(i?' · ':' ')+t).join('')+'</p>';
   r+=v.untested.map(item).join("");
   r+='</section>';
  }
- if(v.notes&&v.notes.length){
-  r+='<section><div class="sh"><h2>명세에 적어 둔 약속</h2><span class="sub">실행 테스트 범위 밖</span></div>';
-  r+=v.notes.map(g=>'<details class="fold"><summary>'+e(g.title)+' '+g.items.length+'개</summary><ul>'+g.items.map(t=>'<li>'+e(t)+'</li>').join("")+'</ul></details>').join("");
-  r+='</section>';
- }
+ // Before a run the promises and who will check them are all there is below the plan.
+ else r+=whoSection(v);
  const R=document.getElementById("rest");R.innerHTML=r;
  R.querySelectorAll(".it>button").forEach(x=>x.onclick=()=>{const it=x.parentElement,o=!it.hasAttribute("open");it.toggleAttribute("open",o);x.setAttribute("aria-expanded",o)});
  b.querySelectorAll(".seg button").forEach(x=>x.onclick=()=>{const k=+x.dataset.v;if(k===cur)return;b.classList.add("out");setTimeout(()=>{cur=k;draw();b.classList.remove("out")},150)});

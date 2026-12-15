@@ -43,7 +43,10 @@ type View = {
 	unlisted: Value[];
 	diffs: { name: string; step: string; meaning: string; next: string }[];
 	clues?: { name: string; step: string }[];
-	notes?: { title: string; items: string[] }[];
+	who?: Record<
+		"pk" | "mx" | "none",
+		{ name: string; sub: string; state: string; why?: string; basis?: string }[]
+	>;
 	untested: { name: string }[];
 	quiet: string[];
 	noSpec: string | null;
@@ -402,16 +405,80 @@ describe("plan map", () => {
 		expect(v.diffs).toEqual([]);
 		expect(v.clues).toHaveLength(1);
 		expect(v.clues?.[0].step).toBe("시즌 입장");
-		// The spec lines no attack reads are grouped in the user's words, not one row each.
-		expect(v.notes?.map((g) => [g.title, g.items.length])).toEqual([
-			["감수하기로 한 노출", 1],
-			["서로 연결되면 안 되는 동작", 1],
-			["값을 보증하는 주체", 1],
+		// The spec lines no attack reads are listed under who checks them, in the user's words.
+		expect(v.who?.mx.map((x) => [x.name, x.sub])).toEqual([
+			["시즌 입장 ↔ 시즌 입장", "서로 연결되면 안 되는 동작"],
+			["패스 비밀", "값을 보증하는 주체 · 발급자"],
+			["사칭·권한", "호출 권한 확인 · 모든 계약 공통"],
 		]);
-		expect(v.notes?.[1].items[0]).toBe("시즌 입장 ↔ 시즌 입장: 한 회원의 두 번 입장");
+		// The clue is counted on its pair, but linking itself was not tested.
+		expect(v.who?.mx[0].state).toBe("Proof Kit 단서 1건, 연결 시험 없음");
+		expect(v.who?.mx[1].state).toBe("Proof Kit 보증 확인 시험 없음");
+		expect(v.who?.none[0]).toMatchObject({ name: "입장이 언제 일어났는지", sub: "감수하기로 한 노출" });
 		const html = planMap.render(s, [v]);
 		expect(html).toContain("동작을 연결할 수 있는 단서");
 		expect(html).toContain("참고 항목입니다");
+	});
+
+	it("names who checks each promise, and never calls a review area checked", () => {
+		const s = {
+			hidden: [{ input: "witness:pin" }, { input: "witness:nick" }],
+			mayReveal: [{ circuit: "join", input: "arg:club", kind: "value" }],
+			acceptedLeakage: ["가입 시각"],
+			story: {
+				labels: { "witness:pin": "PIN", "witness:nick": "별명", "arg:club": "모임" },
+				steps: [
+					{ actor: "회원", does: "모임 가입, 회원만", circuit: "join" },
+					{ actor: "회원", does: "물건 직거래" },
+				],
+			},
+		};
+		const report = {
+			units: [
+				{
+					circuit: "join",
+					status: "tested",
+					inputs: [
+						{
+							input: "witness:pin",
+							status: "tested",
+							findings: [{ kind: "MASKED", where: "value", onChain: true }],
+						},
+						{
+							input: "arg:club",
+							status: "tested",
+							findings: [{ kind: "EXPOSED", where: "value", onChain: true, disclosure: "spec" }],
+						},
+					],
+				},
+			],
+			summary: { failures: 0, untestable: 0, runs: 4 },
+		};
+		const v = planMap.view(s, report, "A");
+		const who = v.who as NonNullable<View["who"]>;
+		// Run and seen: Proof Kit. Declared but not read in this run: not Proof Kit's to claim.
+		expect(who.pk.map((x) => [x.name, x.state])).toEqual([
+			["PIN", "가린 값만 기록됨"],
+			["모임", "명세대로 공개"],
+		]);
+		expect(who.mx.map((x) => x.name)).toEqual(["별명", "사칭·권한"]);
+		expect(who.mx[0].state).toBe("Proof Kit 테스트 안 함 (이번 실행에서 안 읽힘)");
+		// Only steps on chain are named for the caller check; the off-chain trade is not. The
+		// review looks for an authorization check in code, not for the spec's actors.
+		expect(who.mx[1].why).toContain("명세에 적은 수행자와 맞는지는 검토하지 않습니다");
+		expect(who.mx[1].why).toContain("모임 가입(회원)");
+		expect(who.mx[1].why).not.toContain("물건 직거래");
+		expect(who.none.map((x) => x.name)).toEqual(["가입 시각", "증명 서버", "지갑·수수료 기록"]);
+		// A review area is never reported as a result.
+		for (const x of [...who.mx, ...who.none]) expect(`${x.state} ${x.why}`).not.toMatch(/확인됨|통과/);
+		const html = planMap.render(s, [v]);
+		expect(html).toContain("약속별 확인 주체");
+		expect(html).toContain("실행 여부와 결과는 이 지도에 나오지 않습니다");
+		// Before a run every placed value waits for Proof Kit, and the gaps are already listed.
+		const p = planMap.view(s, null, "A").who as NonNullable<View["who"]>;
+		expect(p.pk.map((x) => x.state)).toEqual(["실행 전", "실행 전", "실행 전"]);
+		expect(p.mx.map((x) => x.name)).toEqual(["사칭·권한"]);
+		expect(p.none).toHaveLength(3);
 	});
 
 	it("marks a place set by recommendation, and a promised value the code no longer has", () => {
@@ -714,6 +781,10 @@ describe("plan map", () => {
 				expect(d.meaning).toContain("두 번 이상 읽습니다");
 				expect(d.next).toContain("Read a secret witness once");
 			}
+			// A split read on a vouched value is Proof Kit's own finding on that promise.
+			const vouch = (v: View) => v.who?.mx.find((x) => x.sub.startsWith("값을 보증하는 주체"));
+			expect(vouch(holed)?.state).toBe("Proof Kit 약속과 다름 1건, 보증 확인 시험 없음");
+			expect(vouch(fixed)?.state).toBe("Proof Kit 보증 확인 시험 없음");
 			// (4) the fixed version has no difference, and the untested line is still there
 			expect(fixed.diffs).toEqual([]);
 			const html = planMap.render(spec, [holed, fixed]);
