@@ -60,17 +60,19 @@ The CLI takes `--spec <file>`; without it, `privacy-spec.json` next to the contr
 
 For each `hidden` entry with `shareWith` in the leakage description, the report has a `verifierChecks` entry: `ok` with the circuits where a finding on that input has `onChain: true` and kind `MASKED` or `TAG` (a nonce-masked or hashed value of it lands on chain, so the named party can check the opening it gets off chain), or `missing` when there is none. Struct fields count for their parent input. These come from findings only, never from the source.
 
-A `missing` check is not a privacy failure: it does not change `failure`, `summary.failures` or the exit code. It is counted in `summary.verifierMissing` and printed as `verifier check: <input> → <party>: MISSING`. On the map, the input node shows `verifier: <party>` (`검증자: <party>` with `PROOFKIT_LANG=ko`).
+A `missing` check is not a privacy failure: it does not change `failure`, `summary.failures` or the exit code. It is counted in `summary.verifierMissing` and printed as `verifier check: <input> → <party>: MISSING`. On the map, the input node shows `verifier: <party>` (its Korean twin with `PROOFKIT_LANG=ko`).
 
 ## Map colors
 
+The labels below are the English ones; with `PROOFKIT_LANG=ko` the map uses their twins in the `ko` table of `scripts/labels.mjs`.
+
 | Color | Kinds |
 | --- | --- |
-| `hidden` (Korean `숨김`) | no difference in any sample |
-| `proof only` (`증명만`) | `MASKED`, `TAG` (except a `TAG` with `evidence.entropyAssumed`) |
-| `public` (`공개`) | `disclosure` is `"spec"` or `"declared"` |
-| `at risk` (`위험`) | failures |
-| `not tested`, gray (`시험 못 함`) | untestable, or a `TAG` with `evidence.entropyAssumed` (recovery not tried) |
+| `hidden` | no difference in any sample |
+| `proof only` | `MASKED`, `TAG` (except a `TAG` with `evidence.entropyAssumed`) |
+| `public` | `disclosure` is `"spec"` or `"declared"` |
+| `at risk` | failures |
+| `not tested`, gray | untestable, or a `TAG` with `evidence.entropyAssumed` (recovery not tried) |
 
 ## Scope
 

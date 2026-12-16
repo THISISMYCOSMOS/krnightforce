@@ -107,6 +107,8 @@ function runHook(
 				COMPACTC: `${slash(bin)}/fake-compactc`,
 				FAKE_BUILDS: builds,
 				CLAUDE_PROJECT_DIR: slash(project),
+				// A slow runner must not trip the per-stop time budget; its own test sets it.
+				PROOFKIT_STOP_BUDGET: "600",
 				...extraEnv,
 			},
 		});
@@ -373,6 +375,45 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(rest.reason?.match(/a\d\.compact: 1 failure/g)).toHaveLength(3);
 		expect(existsSync(join(project, ".proofkit-cache", "stop-gate", "last-run"))).toBe(true);
 		expect(await stop()).toEqual({});
+	}, 120_000);
+
+	it("starts no new contract once the stop's time budget is spent, and says which wait", async () => {
+		aliasContracts({ b1: "member-holed", b2: "member-holed", b3: "member-holed" });
+		addSpec();
+		for (const n of ["b1", "b2", "b3"])
+			copyFileSync(join(sources, "member-holed.compact"), join(project, `${n}.compact`));
+		// A budget of 0 s is spent before the loop starts: the first contract still runs.
+		const spent = { PROOFKIT_STOP_BUDGET: "0" };
+		const first = JSON.parse((await runHook({}, spent)).stdout);
+		expect(first.reason?.match(/b\d\.compact: 1 failure/g)).toEqual(["b1.compact: 1 failure"]);
+		expect(first.reason).toContain(
+			"2 more contract(s) with a spec were not checked in this stop (no new contract is started after 0 s, so the stop ends inside its 30 s timeout; PROOFKIT_STOP_BUDGET sets it): b2.compact, b3.compact. They are checked at the next stop",
+		);
+		expect(first.reason).not.toContain("at most 3 per stop");
+		const second = JSON.parse((await runHook({}, spent)).stdout);
+		expect(second.reason?.match(/b\d\.compact: 1 failure/g)).toEqual(["b2.compact: 1 failure"]);
+		expect(second.reason).toContain("1 more contract(s) with a spec were not checked");
+		// With the default budget the rest goes in one stop.
+		const rest = await runHook({}, { PROOFKIT_STOP_BUDGET: "" });
+		const r = JSON.parse(rest.stdout);
+		expect(r.reason?.match(/b\d\.compact: 1 failure/g)).toEqual(["b3.compact: 1 failure"]);
+		expect(r.reason).not.toContain("were not checked in this stop");
+		expect(await stop()).toEqual({});
+	}, 120_000);
+
+	it("on a native Windows shell says WSL in one line and does nothing else", async () => {
+		addSpec();
+		addContract("member-holed");
+		for (const shell of ["MINGW64_NT-10.0", "MSYS_NT-10.0", "CYGWIN_NT-10.0"]) {
+			writeFileSync(join(bin, "uname"), `#!/usr/bin/env bash\necho ${shell}\n`, { mode: 0o755 });
+			const r = await runHook({});
+			expect(r.status).toBe(0);
+			expect(r.stdout).toBe("");
+			expect(r.stderr.trim()).toBe(
+				"proof-kit: native Windows is not supported; run Claude Code inside WSL.",
+			);
+		}
+		expect(existsSync(join(project, ".proofkit-cache"))).toBe(false);
 	}, 120_000);
 
 	it("lets a clean contract, a committed contract and a reattempt through", async () => {
@@ -739,7 +780,8 @@ describe.skipIf(!bash)("Stop hook", () => {
 		// Results, not the plan-only page, and it can reload an open page.
 		expect(page).not.toContain('"pending":true');
 		expect(page).toContain('"failures":');
-		expect(existsSync(join(project, "privacy-map.html.live.js"))).toBe(true);
+		expect(existsSync(join(project, ".proofkit-cache", "privacy-map.html.live.js"))).toBe(true);
+		expect(existsSync(join(project, "privacy-map.html.live.js"))).toBe(false);
 	}, 120_000);
 
 	it("never lets a clean contract's map cover a failure beside the same spec", async () => {
@@ -1065,6 +1107,22 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(r.decision).toBe("block");
 		expect(r.reason).toContain("내 계약/member-holed.compact: 1 failure(s)");
 		expect(r.reason).not.toContain("was deleted");
+	}, 120_000);
+
+	it("treats contract names with a leading dash, quotes or $() as names, never as options or code", async () => {
+		aliasContracts({ "-lead": "member-holed" });
+		addSpec();
+		copyFileSync(join(sources, "member-holed.compact"), join(project, "-lead.compact"));
+		copyFileSync(
+			join(sources, "member-holed.compact"),
+			join(project, "a $(touch pwned) 'q'.compact"),
+		);
+		const r = await stop();
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain("- -lead.compact: 1 failure(s)");
+		// The fake compiler knows no build for the other name, so it reads as not compiled.
+		expect(r.reason).toContain("- a $(touch pwned) 'q'.compact: does not compile");
+		expect(existsSync(join(project, "pwned"))).toBe(false);
 	}, 120_000);
 
 	it("stops checking the contracts whose spec was deleted, and says so once", async () => {

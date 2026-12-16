@@ -45,7 +45,7 @@ describe("spec version", () => {
 
 	it("refuses a version newer than the engine reads, or one that is not a whole number", () => {
 		expect(() => loadSpec(write("two.json", { version: SPEC_VERSION + 1 }))).toThrow(
-			/newer than this engine reads.*update the proof plugin/,
+			/newer than this engine reads.*update the proof-kit plugin/,
 		);
 		expect(() => loadSpec(write("str.json", { version: "1" }))).toThrow(/whole number/);
 		expect(() => loadSpec(write("zero.json", { version: 0 }))).toThrow(/whole number/);

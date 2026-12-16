@@ -119,6 +119,32 @@ describe.skipIf(!unix)("the map hook outside a Midnight project", () => {
 		expect(JSON.parse(r.stdout).hookSpecificOutput.additionalContext).toContain("was drawn at");
 		expect(readFileSync(join(root, "privacy-map.html"), "utf8")).toContain("not run yet");
 	});
+
+	it("on a native Windows shell it says WSL in one line and draws nothing", async () => {
+		writeFileSync(join(root, "privacy-spec.json"), JSON.stringify({ hidden: [] }));
+		// A uname that answers like Git Bash (MSYS2) does.
+		const bin = mkdtempSync(join(tmpdir(), "proofkit-uname-"));
+		for (const shell of ["MINGW64_NT-10.0", "MSYS_NT-10.0", "CYGWIN_NT-10.0"]) {
+			writeFileSync(join(bin, "uname"), `#!/bin/sh\necho ${shell}\n`, { mode: 0o755 });
+			const r = await run(
+				"bash",
+				[mapGate],
+				{
+					cwd: root,
+					tool_name: "Write",
+					tool_input: { file_path: join(root, "privacy-spec.json") },
+				},
+				{ CLAUDE_PROJECT_DIR: root, PATH: `${bin}:${process.env.PATH}` },
+			);
+			expect(r.status).toBe(0);
+			expect(r.stdout).toBe("");
+			expect(r.stderr.trim().split("\n")).toEqual([
+				"proof-kit: native Windows is not supported; run Claude Code inside WSL.",
+			]);
+		}
+		expect(existsSync(join(root, "privacy-map.html"))).toBe(false);
+		rmSync(bin, { recursive: true, force: true });
+	});
 });
 
 describe.skipIf(!unix || !coreDir)("the Midnight project gate matches compact-core's", () => {

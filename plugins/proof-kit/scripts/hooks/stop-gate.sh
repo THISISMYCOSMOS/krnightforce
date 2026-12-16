@@ -60,10 +60,13 @@ set -euo pipefail
 # Outside a Midnight project (pk_is_midnight_project, the same test as compact-core's Stop
 # hook) it exits 0 before reading anything else or writing .proofkit-cache.
 #
-# Time: hooks.json gives it 60 s. A stop with no changed contract takes well under a second; a
-# changed contract takes one compile (about 1 s) and one engine run (1 to 9 s for the test
-# scenarios on a 4-core machine), one contract after another, and at most PROOFKIT_STOP_MAX (3)
-# of them run in one stop. A run cut short by the timeout loses nothing: each contract is
+# Time: hooks.json gives it 30 s, the most any upstream hook is given. A stop with no changed
+# contract takes well under a second; a changed contract takes one compile (about 1 s) and one
+# engine run (1 to 9 s for the test scenarios on a 4-core machine), one contract after another.
+# Two limits keep a stop inside the timeout: at most PROOFKIT_STOP_MAX (3) contracts per stop,
+# and no new contract is started once PROOFKIT_STOP_BUDGET (20) seconds have passed since the
+# hook started (the first one always runs). The contracts left over are named in the message
+# and taken at the next stop. A run cut short by the timeout loses nothing: each contract is
 # recorded only once checked, and the next stop picks up the rest.
 #
 # Next to compact-core: both Stop hooks run side by side and neither reads the other's state.
@@ -93,7 +96,7 @@ process.stdin.on("data", (d) => (t += d)).on("end", () => {
 	let v;
 	try { v = JSON.parse(t)[process.argv[1]]; } catch {}
 	process.stdout.write(v == null ? "" : String(v));
-});' "$1"
+});' -- "$1"
 }
 
 # Claude Code sets CLAUDE_PROJECT_DIR for hooks; the input's cwd is read only without it.
@@ -227,6 +230,8 @@ low() {
 
 compile() {
 	local src="$1" out="$2"
+	# A contract named like an option (-x.compact) must reach the compiler as a path.
+	case "$src" in -*) src="./$src" ;; esac
 	mkdir -p "$out"
 	if [ -n "${COMPACTC:-}" ]; then
 		low "$COMPACTC" --skip-zk "$src" "$out"
@@ -265,7 +270,7 @@ sha() {
 const fs = require("fs");
 const h = require("crypto").createHash("sha256");
 for (const f of process.argv.slice(1)) if (fs.existsSync(f)) h.update(fs.readFileSync(f));
-process.stdout.write(h.digest("hex"));' "$@"
+process.stdout.write(h.digest("hex"));' -- "$@"
 }
 # The hash a result is kept under: the contract, its spec and the engine that judged them, so
 # a plugin update that changes the engine never shows a verdict the old engine gave.
@@ -296,7 +301,7 @@ skip_notice() {
 	printf '%s\n' "$key" >>"$STATE/checked"
 	local n
 	n=$(printf '%s\n' "$contracts" | grep -c .)
-	node -e 'process.stdout.write(JSON.stringify({ systemMessage: process.argv[1] }))' \
+	node -e 'process.stdout.write(JSON.stringify({ systemMessage: process.argv[1] }))' -- \
 		"proof-kit: $n changed contract(s) with a privacy spec were not checked: $why"
 	exit 0
 }
@@ -429,13 +434,13 @@ process.stdin.on("data", (d) => (old += d)).on("end", () => {
 	let now = [];
 	try { now = (JSON.parse(fs.readFileSync(process.argv[1], "utf8")).mayReveal ?? []).map(line); } catch { process.stdout.write("  (the file is not valid JSON)\n"); return; }
 	for (const l of now) if (!before.includes(l)) process.stdout.write(`  + ${l}\n`);
-});' "$s" || true)
+});' -- "$s" || true)
 	if [ -n "$added" ]; then
 		NOTICES+="- $s changed and allows more (new mayReveal lines; a spec line can hide a failure, so check each has the user's reason):"$'\n'"$added"$'\n'
 	fi
 	# The spec format: one without it is read as version 1 (the engine's rules today), so a
 	# later engine can tell which rules the user agreed to. Said once per spec content.
-	if node -e 'try { process.exit(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version === undefined ? 0 : 1); } catch { process.exit(1); }' "$s"; then
+	if node -e 'try { process.exit(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version === undefined ? 0 : 1); } catch { process.exit(1); }' -- "$s"; then
 		NOTICES+="- $s has no \"version\" field, so it was read as version 1 (this engine's rules). Add \"version\": 1 at its top once the user confirms the spec still says what they want, so a later engine can tell which rules they agreed to."$'\n'
 	fi
 	keep_pending "$PEND/$(contract_key "$s").spec" "${NOTICES:n0}"
@@ -499,8 +504,16 @@ MAX=${PROOFKIT_STOP_MAX:-3}
 case "$MAX" in
 '' | *[!0-9]* | 0) MAX=3 ;;
 esac
+# And no new contract once BUDGET seconds have passed since the hook started (bash's SECONDS),
+# so the last one still ends inside the 30 s timeout; the first contract always runs.
+BUDGET=${PROOFKIT_STOP_BUDGET:-20}
+case "$BUDGET" in
+'' | *[!0-9]*) BUDGET=20 ;;
+esac
 RAN=0
 DEFERRED=""
+DEFER_CAP=""
+DEFER_TIME=""
 # Without git, last-run marks what was checked; it moves only once every file was, so a
 # run cut short leaves the remaining files changed for the next stop.
 touch "$STATE/run-start"
@@ -544,6 +557,12 @@ while IFS= read -r f; do
 	fi
 	if [ "$RAN" -ge "$MAX" ]; then
 		DEFERRED+="$f"$'\n'
+		DEFER_CAP=1
+		continue
+	fi
+	if [ "$RAN" -gt 0 ] && [ "$SECONDS" -ge "$BUDGET" ]; then
+		DEFERRED+="$f"$'\n'
+		DEFER_TIME=1
 		continue
 	fi
 	RAN=$((RAN + 1))
@@ -613,7 +632,7 @@ while IFS= read -r f; do
 		# shellcheck disable=SC2016 # the template literal is JavaScript, not shell
 		counts=$(node -e '
 const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).summary;
-process.stdout.write(`${s.failures} failure(s), ${s.untestable} untestable input(s)`);' "$STATE/report.json")
+process.stdout.write(`${s.failures} failure(s), ${s.untestable} untestable input(s)`);' -- "$STATE/report.json")
 		PROBLEMS+="- $f: $counts"$'\n'
 		[ -z "$guide" ] || PROBLEMS+="$(printf '%s\n' "$guide" | sed 's/^/  /')"$'\n'
 		;;
@@ -666,9 +685,10 @@ if [ -s "$STATE/maps.specs" ]; then
 		map_file=$(map_of "$spec_file")
 		rep="$pick_kept.json"
 		drawn=""
-		# The stamp beside the map is a hash of what it shows: a map that came out the same is
-		# not listed again.
-		before=$(cat "$map_file.live.js" 2>/dev/null || true)
+		# The map's reload stamp (plan-map.mjs --live: .proofkit-cache/<map>.live.js in the map's
+		# folder) is a hash of what it shows: a map that came out the same is not listed again.
+		live_file="$(dirname "$map_file")/.proofkit-cache/$(basename "$map_file").live.js"
+		before=$(cat "$live_file" 2>/dev/null || true)
 		if [ ! -f "$rep" ]; then
 			if node "$PK_PLUGIN_ROOT/scripts/plan-map.mjs" --spec "$spec_file" --live \
 				--out "$map_file" >/dev/null 2>&1; then
@@ -683,7 +703,7 @@ if [ -s "$STATE/maps.specs" ]; then
 			{ awk -F'\t' -v d="$spec_file" '$1 != d' "$STATE/maps.shown" 2>/dev/null || true; printf '%s\t%s\n' "$spec_file" "$key"; } >"$STATE/maps.shown.new"
 			mv "$STATE/maps.shown.new" "$STATE/maps.shown"
 		fi
-		if [ -n "$drawn" ] && [ "$(cat "$map_file.live.js" 2>/dev/null || true)" != "$before" ]; then
+		if [ -n "$drawn" ] && [ "$(cat "$live_file" 2>/dev/null || true)" != "$before" ]; then
 			case "$names" in
 			*", "*) drawn+="; one map per spec, showing the contract that most needs attention among $names" ;;
 			esac
@@ -719,7 +739,12 @@ fi
 if [ -n "$DEFERRED" ]; then
 	n=$(printf '%s' "$DEFERRED" | grep -c .)
 	list=$(printf '%s' "$DEFERRED" | awk '{ if (NR <= 5) printf "%s%s", (NR > 1 ? ", " : ""), $0 } END { if (NR > 5) printf " and %d more", NR - 5 }')
-	NOTICES+="- $n more contract(s) with a spec were not checked in this stop (at most $MAX per stop; PROOFKIT_STOP_MAX sets it): $list. They are checked at the next stop; /proof-kit:attack checks one now."$'\n'
+	why=""
+	if [ -n "$DEFER_CAP" ]; then why="at most $MAX per stop; PROOFKIT_STOP_MAX sets it"; fi
+	if [ -n "$DEFER_TIME" ]; then
+		why+="${why:+; }no new contract is started after ${BUDGET} s, so the stop ends inside its 30 s timeout; PROOFKIT_STOP_BUDGET sets it"
+	fi
+	NOTICES+="- $n more contract(s) with a spec were not checked in this stop ($why): $list. They are checked at the next stop; /proof-kit:attack checks one now."$'\n'
 fi
 # A spec that judges no contract while contracts have none: the user's promise was not applied
 # to them, and this hook checks no contract without a spec. Said to the user (it never blocks:
@@ -750,11 +775,11 @@ if [ -n "$REATTEMPT" ]; then
 	rm -f "$PEND"/*.spec "$PEND"/*.notices
 	if [ -n "$PROBLEMS" ]; then
 		[ -z "$NOTICES" ] || PROBLEMS+="Also:"$'\n'"$NOTICES"
-		node -e 'process.stdout.write(JSON.stringify({ systemMessage: process.argv[1] }))' \
+		node -e 'process.stdout.write(JSON.stringify({ systemMessage: process.argv[1] }))' -- \
 			"proof-kit: checked again after the fix and still not clean (Claude is told at the next stop):
 ${PROBLEMS}${MAPS}"
 	elif [ -n "$NOTICES" ]; then
-		node -e 'process.stdout.write(JSON.stringify({ systemMessage: process.argv[1] }))' \
+		node -e 'process.stdout.write(JSON.stringify({ systemMessage: process.argv[1] }))' -- \
 			"proof-kit: checked again after the fix: no failure. Read these before relying on that:
 ${NOTICES}${MAPS}"
 	fi
@@ -766,9 +791,9 @@ if [ -n "$PROBLEMS" ]; then
 	REASON="proof-kit: changed contracts are not clean.
 ${PROBLEMS}Tell the user, in their words, what each item above means for their app and its next step (Means / Next). Fix the failures, or tell the user why they stay. An untestable input was not checked, so it is not a pass; say so instead of calling the contract safe. /proof-kit:attack gives the full report.
 After you change a contract, compile it yourself in its own Bash call (compact compile --skip-zk <file> <out-dir>, or compactc) so you see the compiler output: this hook compiles in the background, which does not show in the transcript, and a compile check that reads the transcript (compact-core's Stop hook, when installed) counts only a compile you ran."
-	node -e 'process.stdout.write(JSON.stringify({ decision: "block", reason: process.argv[1] }))' "$REASON"
+	node -e 'process.stdout.write(JSON.stringify({ decision: "block", reason: process.argv[1] }))' -- "$REASON"
 elif [ -n "$NOTICES" ]; then
-	node -e 'process.stdout.write(JSON.stringify({ systemMessage: process.argv[1] }))' \
+	node -e 'process.stdout.write(JSON.stringify({ systemMessage: process.argv[1] }))' -- \
 		"proof-kit: changed contracts have no failure. Read these before relying on that:
 ${NOTICES}${MAPS}"
 fi

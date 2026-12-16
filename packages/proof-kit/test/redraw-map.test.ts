@@ -69,7 +69,7 @@ describe("redraw-map hook", () => {
 		expect(first.additionalContext).toContain("2 plan step(s), 0 value(s) with a place");
 		const before = readFileSync(map, "utf8");
 		expect(before).toContain("no place yet");
-		const stamp = readFileSync(`${map}.live.js`, "utf8");
+		const stamp = readFileSync(join(dir, ".proofkit-cache", "privacy-map.html.live.js"), "utf8");
 
 		writeFileSync(file, JSON.stringify(spec));
 		// A relative path is resolved against the hook's cwd field.
@@ -80,7 +80,9 @@ describe("redraw-map hook", () => {
 		expect(second.additionalContext).toContain("4 value(s) with a place");
 		expect(second.additionalContext).not.toContain("open this file");
 		expect(readFileSync(map, "utf8")).not.toBe(before);
-		expect(readFileSync(`${map}.live.js`, "utf8")).not.toBe(stamp);
+		expect(readFileSync(join(dir, ".proofkit-cache", "privacy-map.html.live.js"), "utf8")).not.toBe(
+			stamp,
+		);
 	});
 
 	it("stays silent for every other file", async () => {

@@ -37,16 +37,18 @@
  * every agreed step of /proof-kit:spec.
  *
  * With --live the page reloads itself when the file is written again: a small stamp file
- * (<out>.live.js) is written beside it and the open page asks for it every two seconds.
- * A page opened from disk cannot read files, but it can load a script, so no server is needed.
+ * (.proofkit-cache/<out name>.live.js, in the folder of the page) is written with it and the
+ * open page asks for it every two seconds. A page opened from disk cannot read files, but it
+ * can load a script, so no server is needed. The stamp lives in the cache folder, which
+ * carries its own .gitignore, so only the page itself shows in the user's git status.
  *
  *   node plan-map.mjs --spec privacy-spec.json [report.json [report-b.json]]
  *        [--title <a> [--title <b>]] [--out privacy-map.html] [--live]
  */
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { basename } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { fmt, josa, labels } from "./labels.mjs";
 import {
@@ -1233,6 +1235,23 @@ addEventListener("hashchange",()=>{const t=document.getElementById(decodeURIComp
 `;
 }
 
+/** The stamp script a --live page loads, relative to the page. */
+export function liveSrc(out) {
+	return `.proofkit-cache/${basename(out)}.live.js`;
+}
+
+/**
+ * Where the stamp of a --live page is written: .proofkit-cache/ in the page's folder, created
+ * with a .gitignore of its own so the stamp never shows in the user's git status.
+ */
+export function livePathFor(out) {
+	const cache = join(dirname(out), ".proofkit-cache");
+	mkdirSync(cache, { recursive: true });
+	const ignore = join(cache, ".gitignore");
+	if (!existsSync(ignore)) writeFileSync(ignore, "*\n");
+	return join(cache, `${basename(out)}.live.js`);
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
 	const args = process.argv.slice(2);
 	let specPath;
@@ -1272,9 +1291,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
 			.update(JSON.stringify([spec?.story ?? null, views]))
 			.digest("hex")
 			.slice(0, 16);
-		writeFileSync(out, render(spec, views, { stamp, src: `${basename(out)}.live.js` }));
+		writeFileSync(out, render(spec, views, { stamp, src: liveSrc(out) }));
 		writeFileSync(
-			`${out}.live.js`,
+			livePathFor(out),
 			`window.__pkLive&&window.__pkLive(${JSON.stringify(stamp)});\n`,
 		);
 	} else writeFileSync(out, render(spec, views));

@@ -18,7 +18,7 @@ The map shows each hidden input, the circuits that use it, and what each circuit
 
 ## Language
 
-The map is drawn in English by default. With `PROOFKIT_LANG=ko` in Claude Code's environment (for example `"env": { "PROOFKIT_LANG": "ko" }` in `.claude/settings.json`) the plan map, the engine map and the hooks' redraws are in Korean; every label comes from one table (`scripts/labels.mjs`, and the engine's `src/labels.ts`). Reply in the user's language, but quote each label exactly as the map shows it (the English term below by default), so the user can find it on the page. Offer `PROOFKIT_LANG=ko` once to a user who writes in Korean; do not set it yourself.
+The map is drawn in English by default. With `PROOFKIT_LANG=ko` in Claude Code's environment (for example `"env": { "PROOFKIT_LANG": "ko" }` in `.claude/settings.json`) the plan map, the engine map and the hooks' redraws are in Korean (hook messages to Claude stay English); every label comes from one table (`scripts/labels.mjs`, and the engine's `src/labels.ts`). Reply in the user's language, but quote each label exactly as the map shows it (the English term below by default), so the user can find it on the page. Offer `PROOFKIT_LANG=ko` once to a user who writes in Korean; do not set it yourself.
 
 ## Pitfalls (read first)
 
@@ -53,7 +53,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-map.mjs" --spec privacy-spec.json [repo
   [--title "holed" --title "fixed"] --out privacy-map.html [--live]
 ```
 
-`--live` writes `privacy-map.html.live.js` beside the page; the open page asks for it every two seconds and reloads when the map was rewritten. Both files are generated: they can be left out of git.
+`--live` writes a small stamp script, `.proofkit-cache/privacy-map.html.live.js` in the page's folder; the open page asks for it every two seconds and reloads when the map was rewritten. The cache folder has its own `.gitignore`, so only the page shows in git status. The page is the user's to keep: it can be committed or left out of git.
 
 ## Engine detail map (Mermaid)
 

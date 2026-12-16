@@ -190,13 +190,18 @@ describe("plan map", () => {
 		const draft = { contract: "pass.compact", story: spec.story };
 		const v = planMap.view(draft, null, "A", "privacy-spec.json");
 		expect(v.progress).toEqual({ steps: 2, placed: 0, undecided: 4 });
-		expect(v.undecided?.map((x) => x.label)).toEqual(["발급자 비밀", "생년", "패스 비밀", "시즌"]);
+		expect(v.undecided?.map((x) => x.label)).toEqual([
+			"issuer secret",
+			"birth year",
+			"pass secret",
+			"season",
+		]);
 		expect(new Set(v.undecided?.map((x) => x.result.text))).toEqual(new Set(["no place yet"]));
 		// After the user agreed to one item: it moves to its place, the rest stay open.
 		const next = { ...draft, hidden: [{ input: "witness:birth_year" }] };
 		const v2 = planMap.view(next, null, "A", "privacy-spec.json");
 		expect(v2.progress).toEqual({ steps: 2, placed: 1, undecided: 3 });
-		expect(place(v2, "device")).toEqual(["생년"]);
+		expect(place(v2, "device")).toEqual(["birth year"]);
 		expect(planMap.undecided(next)).not.toContain("witness:birth_year");
 		// The finished spec leaves nothing open.
 		expect(planMap.undecided(spec)).toEqual([]);
@@ -384,10 +389,10 @@ describe("plan map", () => {
 		// attack failed, so the page must not say anything differs from the promise.
 		const s = {
 			hidden: [{ input: "witness:pass_secret" }],
-			unlinkable: [{ actions: ["redeem", "redeem"], why: "한 회원의 두 번 입장" }],
-			acceptedLeakage: ["입장이 언제 일어났는지"],
-			vouchedBy: [{ input: "witness:pass_secret", by: "발급자" }],
-			story: { labels: { "witness:pass_secret": "패스 비밀" }, steps: spec.story.steps },
+			unlinkable: [{ actions: ["redeem", "redeem"], why: "two entries by one member" }],
+			acceptedLeakage: ["when an entry happened"],
+			vouchedBy: [{ input: "witness:pass_secret", by: "issuer" }],
+			story: { labels: { "witness:pass_secret": "pass secret" }, steps: spec.story.steps },
 		};
 		const report = {
 			units: [
@@ -408,18 +413,18 @@ describe("plan map", () => {
 		const v = planMap.view(s, report, "A");
 		expect(v.diffs).toEqual([]);
 		expect(v.clues).toHaveLength(1);
-		expect(v.clues?.[0].step).toBe("시즌 입장");
+		expect(v.clues?.[0].step).toBe("enter a season");
 		// The spec lines no attack reads are listed under who checks them, in the user's words.
 		expect(v.who?.mx.map((x) => [x.name, x.sub])).toEqual([
-			["시즌 입장 ↔ 시즌 입장", "actions that must not be linked"],
-			["패스 비밀", "who vouches for the value · 발급자"],
+			["enter a season ↔ enter a season", "actions that must not be linked"],
+			["pass secret", "who vouches for the value · issuer"],
 			["Impersonation and permissions", "who may call each step · every contract"],
 		]);
 		// The clue is counted on its pair, but linking itself was not tested.
 		expect(v.who?.mx[0].state).toBe("Proof Kit: 1 clue(s), no linking test");
 		expect(v.who?.mx[1].state).toBe("Proof Kit: no vouching test");
 		expect(v.who?.none[0]).toMatchObject({
-			name: "입장이 언제 일어났는지",
+			name: "when an entry happened",
 			sub: "exposure accepted",
 		});
 		const html = planMap.render(s, [v]);
@@ -715,10 +720,13 @@ describe("plan map", () => {
 				out,
 				"--live",
 			]);
-			return readFileSync(`${out}.live.js`, "utf8");
+			return readFileSync(join(dir, ".proofkit-cache", "privacy-map.html.live.js"), "utf8");
 		};
 		const first = await draw({ story: spec.story });
-		expect(readFileSync(out, "utf8")).toContain("privacy-map.html.live.js");
+		// The stamp sits in a cache folder with its own .gitignore, not beside the page.
+		expect(readFileSync(out, "utf8")).toContain('"src":".proofkit-cache/privacy-map.html.live.js"');
+		expect(existsSync(`${out}.live.js`)).toBe(false);
+		expect(readFileSync(join(dir, ".proofkit-cache", ".gitignore"), "utf8")).toBe("*\n");
 		expect(await draw({ story: spec.story })).toBe(first);
 		expect(await draw(spec)).not.toBe(first);
 		// Without --live the page stays one file that loads nothing.
@@ -729,7 +737,7 @@ describe("plan map", () => {
 			"--out",
 			join(dir, "plain.html"),
 		]);
-		expect(existsSync(join(dir, "plain.html.live.js"))).toBe(false);
+		expect(existsSync(join(dir, ".proofkit-cache", "plain.html.live.js"))).toBe(false);
 		expect(readFileSync(join(dir, "plain.html"), "utf8")).not.toContain("__pkLive");
 	});
 
@@ -812,7 +820,7 @@ describe("plan map", () => {
 		const v = planMap.view(spec, report, "A");
 		const birth = v.places.flatMap((p) => p.values).find((x) => x.input === "witness:birth_year");
 		expect(birth?.result.st).toBe("untested");
-		expect(v.untested.map((x) => x.name)).toContain("생년");
+		expect(v.untested.map((x) => x.name)).toContain("birth year");
 	});
 
 	const compiled = existsSync(managed("holed"));
@@ -823,20 +831,22 @@ describe("plan map", () => {
 			const holed = planMap.view(
 				spec,
 				await attack(await loadCompiled(managed("holed")), { spec: s }),
-				"취약 버전",
+				"holed version",
 			);
 			const fixed = planMap.view(
 				spec,
 				await attack(await loadCompiled(managed("fixed")), { spec: s }),
-				"수정 버전",
+				"fixed version",
 			);
 			// (1) a value that stays on my device, (2) a value public on chain
-			expect(place(holed, "device")).toEqual(expect.arrayContaining(["발급자 비밀", "패스 비밀"]));
-			expect(place(holed, "public")).toContain("시즌");
+			expect(place(holed, "device")).toEqual(
+				expect.arrayContaining(["issuer secret", "pass secret"]),
+			);
+			expect(place(holed, "public")).toContain("season");
 			// (3) where the run differs from the promise, and what it means
-			expect(holed.diffs.map((d) => d.name).sort()).toEqual(["생년", "패스 비밀"]);
+			expect(holed.diffs.map((d) => d.name).sort()).toEqual(["birth year", "pass secret"]);
 			for (const d of holed.diffs) {
-				expect(d.step).toBe("시즌 입장");
+				expect(d.step).toBe("enter a season");
 				expect(d.meaning).toContain("more than once");
 				expect(d.next).toContain("Read a secret witness once");
 			}

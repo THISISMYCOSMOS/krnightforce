@@ -28,8 +28,8 @@ import {
 
 /**
  * The privacy map copies colors from report fields only. Done criterion (docs/plan.md
- * section 11, item 2): in the health-credential pair, age and condition are 위험 (risk)
- * in the holed version and 증명만 (proof only) in the fixed one.
+ * section 11, item 2): in the health-credential pair, age and condition are "at risk"
+ * in the holed version and "proof only" in the fixed one (the Korean labels are checked below).
  */
 const scenarios = fileURLToPath(new URL("../../../bench/scenarios/", import.meta.url));
 const managed = fileURLToPath(new URL("./fixtures/managed/scenarios/", import.meta.url));

@@ -50,7 +50,7 @@ When the user hands you an existing `report.json`, do not rerun: `node "${CLAUDE
 
 **Compile it yourself first when you changed it.** The script (and the Stop hook) compile in their own process, which does not show in the transcript. When you wrote or edited the contract in this session, first run `compact compile --skip-zk <contract> <out-dir>` (or `compactc --skip-zk`) in its own Bash call: you see the compiler's own messages, and compact-core's Stop hook, if installed, counts only a compile it finds in the transcript.
 
-**The Stop hook.** At the end of a turn the plugin's Stop hook attacks the changed contracts that a `privacy-spec.json` judges (at most 3 per stop, `PROOFKIT_STOP_MAX`) and blocks the stop when one fails, cannot be tested, or does not compile; each content is reported once, and a reattempt is never blocked. A contract without a spec is left alone, and so is everything outside a Midnight project. `PROOFKIT_STOP_HOOK=off` turns it off; `.proofkit-ignore` at the project root lists paths it skips. When it blocks, report its items like the script's, then fix or explain.
+**The Stop hook.** At the end of a turn the plugin's Stop hook attacks the changed contracts that a `privacy-spec.json` judges (at most 3 per stop, `PROOFKIT_STOP_MAX`, and none started after about 20 s, `PROOFKIT_STOP_BUDGET`) and blocks the stop when one fails, cannot be tested, or does not compile; each content is reported once, and a reattempt is never blocked. A contract without a spec is left alone, and so is everything outside a Midnight project. `PROOFKIT_STOP_HOOK=off` turns it off; `.proofkit-ignore` at the project root lists paths it skips. When it blocks, report its items like the script's, then fix or explain.
 
 ## Reporting
 

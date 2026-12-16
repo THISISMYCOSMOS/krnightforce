@@ -21,7 +21,8 @@ set -euo pipefail
 #      exits at once, without starting node;
 #   2. the Midnight project test (pk_is_midnight_project, the same as compact-core's gate),
 #      so nothing is drawn or written outside one;
-#   3. only then node, with the same input, to redraw the plan map beside the spec.
+#   3. on a native Windows shell (Git Bash/MSYS2, Cygwin), a one-line WSL notice and exit;
+#   4. only then node, with the same input, to redraw the plan map beside the spec.
 # Never blocks: every path exits 0.
 
 INPUT=$(cat)
@@ -48,6 +49,10 @@ process.stdin.on("data", (d) => (t += d)).on("end", () => {
 CWD=${FILE%%$'\n'*}
 PROJECT_ROOT="${CLAUDE_PROJECT_DIR:-$CWD}"
 if ! pk_is_midnight_project "$PROJECT_ROOT"; then
+	exit 0
+fi
+# Native Windows shells are not supported (WSL is): a one-line notice, then nothing.
+if pk_windows_notice; then
 	exit 0
 fi
 printf '%s' "$INPUT" | node "$PK_PLUGIN_ROOT/scripts/hooks/redraw-map.mjs" || true

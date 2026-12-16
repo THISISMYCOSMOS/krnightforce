@@ -67,7 +67,7 @@ export function loadSpec(path: string): LoadedSpec {
 	}
 	if (version > SPEC_VERSION) {
 		throw new Error(
-			`${abs}: spec version ${version} is newer than this engine reads (${SPEC_VERSION}); update the proof plugin`,
+			`${abs}: spec version ${version} is newer than this engine reads (${SPEC_VERSION}); update the proof-kit plugin`,
 		);
 	}
 	for (const m of spec.mayReveal ?? []) {

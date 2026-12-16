@@ -96,4 +96,3 @@ Ask "Is this right?" Once the user agrees, keep the plan as the `story` of `priv
 - **GATE.** Ask "Is this right?" and do NOT start circuit design until the user agrees. If the user changes an item, update the table and ask again.
 
 **Steps 3 to 5.** Once the gate is passed, read `references/build-steps.md` and follow it: design (with the design check and fork comparison), skeleton, attack and map.
-

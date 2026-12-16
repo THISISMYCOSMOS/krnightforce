@@ -475,7 +475,7 @@ export function classify(report, { spec } = {}) {
 	// Hidden inputs of the spec that no circuit read in this run were never attacked: the engine
 	// attacks what one base run reads, so a value read only in another branch is left out.
 	// An input the compiled contract does not declare at all is the plan and code drifting
-	// apart (the map says 코드에 없음), not an untested value.
+	// apart (the map says "not in the code"), not an untested value.
 	// A Merkle path looked up in the ledger is never an input of its own, read or not: the
 	// engine attacks the leaf it proves and reports the path only when another member's path
 	// (T4) is accepted. The report cannot say whether the path was read or T4 ran, so the path

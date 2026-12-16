@@ -10,9 +10,17 @@ Midnight Proof Kit is a Claude Code plugin. When you plan a Midnight app with Cl
 
 The left side of the figure summarizes a real chat. The right side is the map that `plugins/proof-kit/scripts/plan-map.mjs` drew from the spec and the run results saved in that chat. [See it in three scenes](#three-scenes)
 
-> **Screenshots show the Korean map.** The map labels in this README's screenshots are in Korean. The map now defaults to English labels. To get the Korean map, set `PROOFKIT_LANG=ko`. The text below uses the English labels.
+> **Screenshots show the Korean map.** The map labels in this README's screenshots are in Korean. The map now defaults to English labels. The text below uses the English labels. To keep the Korean map, set `PROOFKIT_LANG=ko` in Claude Code's environment, for example in `.claude/settings.json` (your project's, or `~/.claude/settings.json` for every project), then restart Claude Code:
+>
+> ```json
+> {
+>   "env": { "PROOFKIT_LANG": "ko" }
+> }
+> ```
+>
+> `PROOFKIT_LANG=ko` switches the plan map and the engine's Markdown output to Korean. Hook messages and script output are written for Claude and stay in English; Claude still answers you in your language.
 
-> This plugin is in development (0.0.7). On 2026-12-13, on a user's PC (WSL on Windows), I checked in a real Claude Code chat that the map updates automatically and that the Stop hook compiles and runs contracts automatically. If you are new to it, follow [Getting started](#getting-started).
+> This plugin is in development (0.1.0). On 2026-12-13, with plugin 0.0.7 on a user's PC (WSL on Windows), I checked in a real Claude Code chat that the map updates automatically and that the Stop hook compiles and runs contracts automatically. If you are new to it, follow [Getting started](#getting-started). If you used the plugin before 0.1.0, read [Upgrading from `proof` (0.0.x)](#upgrading-from-proof-00x) first.
 
 **Contents** · [Why it exists](#why-it-exists) · [Three scenes](#three-scenes) · [What the planning chat asks](#what-the-planning-chat-asks) · [How to read the map](#how-to-read-the-map) · [Execution checks](#execution-checks) · [Getting started](#getting-started) · [Measurements](#measurements) · [Limits and out of scope](#limits-and-out-of-scope) · [Reference](#reference)
 
@@ -219,7 +227,7 @@ compact update 0.36.1
 compact compile --version   # prints 0.36.1 and its build details
 ```
 
-`compact update 0.36.1` downloads that version and sets it as the default compiler. On success, it prints a line such as `x86_64-unknown-linux-musl -- 0.36.1 -- default.`. **If you run `compact update` without a version, it installs the latest version, 0.37.0 (2026-12-01).** Contracts compiled with that version need runtime 0.22.0. The measurements and E2E in this README used compiler 0.36.0 and runtime 0.21.0. Use `compact list` to see the versions you can install.
+`compact update 0.36.1` downloads that version and sets it as the default compiler. On success, it prints a line such as `x86_64-unknown-linux-musl -- 0.36.1 -- default.`. **If you run `compact update` without a version, it installs the latest version, 0.37.0 (2026-12-01).** Contracts compiled with that version need runtime 0.22.0. The measurements and E2E in this README (2026-12-11 to 2026-12-13) used compiler 0.36.0 and runtime 0.21.0; the plugin now targets 0.36.1, which needs the same runtime. Use `compact list` to see the versions you can install.
 
 If `compact update` fails because of the GitHub API rate limit, download the release file directly. These steps are for WSL and Linux (x86_64). If you have no `unzip`, install it with `sudo apt install unzip`.
 
@@ -256,7 +264,7 @@ claude plugin list
 Installed plugins:
 
   > proof-kit@krnightforce
-    Version: 0.0.7
+    Version: 0.1.0
     Scope: user
     Status: √ enabled
 ```
@@ -265,14 +273,33 @@ The engine ships inside the plugin as a single file, so you do not install it se
 
 ### 3. Update the plugin
 
-If you just installed it, skip this step. If you installed it earlier, update to the latest version and restart Claude Code.
+If you just installed it, skip this step. If you installed it earlier, update to the latest version and restart Claude Code. If `claude plugin list` shows `proof@krnightforce` (versions 0.0.x, before the rename), update does not work: follow [Upgrading from `proof` (0.0.x)](#upgrading-from-proof-00x) instead.
 
 ```
 /plugin marketplace update krnightforce
 /plugin update proof-kit@krnightforce
 ```
 
-In the terminal, run `claude plugin marketplace update krnightforce` and `claude plugin update proof-kit@krnightforce`. If there is a new version, you see a message such as `Plugin "proof-kit" updated from 0.0.1 to 0.0.2 for scope user. Restart to apply changes.`. If not, you see `proof-kit is already at the latest version (0.0.7).`. The plugin updates only when its version number goes up. You can check the installed version with `claude plugin list`.
+In the terminal, run `claude plugin marketplace update krnightforce` and `claude plugin update proof-kit@krnightforce`. If there is a new version, you see a message such as `Plugin "proof-kit" updated from 0.0.1 to 0.0.2 for scope user. Restart to apply changes.`. If not, you see `proof-kit is already at the latest version (0.1.0).`. The plugin updates only when its version number goes up. You can check the installed version with `claude plugin list`.
+
+### Upgrading from `proof` (0.0.x)
+
+Version 0.1.0 renames the plugin from `proof` to `proof-kit`. Claude Code treats a renamed plugin as a different plugin, so `/plugin update` does not move you over. Remove the old one and install the new one, then restart Claude Code:
+
+```bash
+claude plugin uninstall proof@krnightforce
+claude plugin marketplace update krnightforce
+claude plugin install proof-kit@krnightforce
+claude plugin list   # proof-kit@krnightforce, Version: 0.1.0
+```
+
+What changes for you:
+
+- **Commands:** `/proof:spec`, `/proof:attack` and `/proof:map` are now `/proof-kit:spec`, `/proof-kit:attack` and `/proof-kit:map`. The skills are `proof-kit:proof-spec`, `proof-kit:proof-attack` and `proof-kit:proof-map`.
+- **Your files keep working:** existing `privacy-spec.json` files and the `.proofkit-cache/` folder are read as before. The next stop may check your contracts once again, because the engine changed.
+- **Language:** the map and messages are English by default. To keep the Korean map, set `PROOFKIT_LANG=ko` as shown at the top of this README. Hook messages stay in English.
+- **Stop hook:** it now acts only on contracts that a `privacy-spec.json` judges; a contract without a spec is never checked or reported, and a project with no spec is left untouched. `PROOFKIT_STOP_HOOK=off` turns it off, a `.proofkit-ignore` file at the project root lists paths to skip, it checks at most 3 contracts per stop (`PROOFKIT_STOP_MAX`) and starts no new one after about 20 seconds (`PROOFKIT_STOP_BUDGET`), and its time limit is 30 seconds (it was 300 seconds in 0.0.x). Contracts left over are named and checked at the next stop.
+- **Map files:** the map's reload stamp moved from `privacy-map.html.live.js` beside the map to `.proofkit-cache/privacy-map.html.live.js` in the same folder, which keeps itself out of Git. You can delete an old `privacy-map.html.live.js`. `privacy-map.html` itself is yours to keep or commit.
 
 ### 4. First run walkthrough
 
@@ -317,7 +344,7 @@ Claude tells you the path of `privacy-map.html`, which it creates next to the sp
 
 ![The map after the first reply. The headline reads "Planning · 2 undecided items · 3 lifecycle questions unanswered", and "Not run yet" appears below it. The service steps run from 01 Trade goods to 06 Check the badge on a listing. In 05 Attach a trust badge to a listing, the trade count, average rating and credential sealing random number appear private on the left. The blue boxes on the right read "proof only · trade count, 20 or more", "proof only · average rating, 45 or more" and "seller account number". Below the map, "decide first 6" appears.](docs/media/guide-1-first-map.png)
 
-Run `ls contract` to check that the hook ran. You should see `privacy-map.html`, `privacy-map.html.live.js` and `privacy-spec.json`. If the files are missing, see [Hooks do not run](#hooks-do-not-run).
+Run `ls -a contract` to check that the hook ran. You should see `privacy-map.html`, `privacy-spec.json` and a `.proofkit-cache` folder, which holds the small file the open page checks to reload itself (`privacy-map.html.live.js`) and keeps itself out of Git. If the files are missing, see [Hooks do not run](#hooks-do-not-run).
 
 **4-5. Answer the questions**
 
@@ -459,7 +486,7 @@ If you stay on 0.0.1 even after updating, the marketplace may be pinned to an ol
 claude plugin marketplace remove krnightforce
 claude plugin marketplace add THISISMYCOSMOS/krnightforce
 claude plugin install proof-kit@krnightforce
-claude plugin list   # Version: 0.0.7
+claude plugin list   # Version: 0.1.0
 ```
 
 #### Hooks do not run
@@ -472,7 +499,7 @@ If `privacy-map.html` is not created after the first reply, or the file's modifi
 - The Stop hook checks only contracts that a `privacy-spec.json` judges (beside the contract, or naming it in its `contract` field). A contract without a spec is never checked or reported. `PROOFKIT_STOP_HOOK=off` turns the hook off, and a `.proofkit-ignore` file at the project root (one glob per line) lists paths it skips; hidden folders, `node_modules`, `dist`, `build`, `target` and `vendor` are always skipped.
 - The Stop hook checks only the `.compact` files that Git shows as changed. It does not recheck a contract that is unchanged after a commit, and it checks the same content only once. However, if a plugin update changes the engine, it rechecks every contract it checked before, whether or not you committed (from 0.0.8). To recheck by hand, run `/proof-kit:attack`.
 - The `"version": 1` at the top of the spec records which engine rules the spec was written for. If this field is missing, the spec is read as version 1, and the Stop hook suggests adding it when the spec changes. A spec with a higher version than the engine does not run until you update the plugin (exit code 2).
-- If several contracts changed, the Stop hook checks them one at a time, at most 3 in one stop (`PROOFKIT_STOP_MAX` changes it); the notice names the rest, which are checked at the next stop. The compiler and engine run at low CPU priority (`nice 10`), so an editor or a screen recorder can take CPU first. The engine uses only one thread for memory cleanup, so it uses just one CPU core during a check. Claude's reply finishes after the check ends.
+- If several contracts changed, the Stop hook checks them one at a time, at most 3 in one stop (`PROOFKIT_STOP_MAX` changes it), and starts no new one once about 20 seconds of the stop have passed (`PROOFKIT_STOP_BUDGET` changes it), so it ends inside its 30-second limit; the notice names the rest, which are checked at the next stop. The compiler and engine run at low CPU priority (`nice 10`), so an editor or a screen recorder can take CPU first. The engine uses only one thread for memory cleanup, so it uses just one CPU core during a check. Claude's reply finishes after the check ends.
 - If the file was updated but the map in the browser did not change, reload the page.
 
 ### Known limits
@@ -679,7 +706,7 @@ npx proofkit bench --corpus <folder of compiled contracts> --out private/corpus.
 
 **Exporting repro tests.** The file `export` generates is an ordinary Vitest test that reruns a failure using only the Compact runtime and the compiled contract. You can run it with `npm test` or in CI without the plugin, and it fails as long as the defect remains.
 
-**Stop hook.** The plugin's Stop hook (`plugins/proof-kit/scripts/hooks/stop-gate.sh`) compiles the `.compact` files that a `privacy-spec.json` judges and that Git shows as changed or newly added (outside Git, newer than its last run), at most 3 per stop, and runs them with the engine. Its time limit is 60 seconds. If there is a failure, an untested input or a compile error, it blocks Claude from stopping once and shows the counts for each file. It blocks the stop only once for the same file content. If Claude gives its reason and tries to stop again, it finishes. It checks the same content only once and records whether it checked in `.proofkit-cache/stop-gate/checked`. It writes that record after the check finishes, so a file that was cut off by the hook's time limit is checked again at the next stop. If the project has no `@midnight-ntwrk/compact-runtime`, the Stop hook does not run the check.
+**Stop hook.** The plugin's Stop hook (`plugins/proof-kit/scripts/hooks/stop-gate.sh`) compiles the `.compact` files that a `privacy-spec.json` judges and that Git shows as changed or newly added (outside Git, newer than its last run), at most 3 per stop and none started after about 20 seconds, and runs them with the engine. Its time limit is 30 seconds. If there is a failure, an untested input or a compile error, it blocks Claude from stopping once and shows the counts for each file. It blocks the stop only once for the same file content. If Claude gives its reason and tries to stop again, it finishes. It checks the same content only once and records whether it checked in `.proofkit-cache/stop-gate/checked`. It writes that record after the check finishes, so a file that was cut off by the hook's time limit is checked again at the next stop. If the project has no `@midnight-ntwrk/compact-runtime`, the Stop hook does not run the check.
 
 **Engine development.** Compile the test contracts with the compiler path set, then run the tests. If you changed `src/`, also regenerate the engine bundled in the plugin (`plugins/proof-kit/engine/proofkit.mjs`) with `npm run bundle`. If the bundle file does not match `src/`, the tests fail.
 
