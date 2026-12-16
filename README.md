@@ -297,7 +297,13 @@ What changes for you:
 
 - **Commands:** `/proof:spec`, `/proof:attack` and `/proof:map` are now `/proof-kit:spec`, `/proof-kit:attack` and `/proof-kit:map`. The skills are `proof-kit:proof-spec`, `proof-kit:proof-attack` and `proof-kit:proof-map`.
 - **Your files keep working:** existing `privacy-spec.json` files and the `.proofkit-cache/` folder are read as before. The next stop may check your contracts once again, because the engine changed.
-- **Language:** the map and messages are English by default. To keep the Korean map, set `PROOFKIT_LANG=ko` as shown at the top of this README. Hook messages stay in English.
+- **Language:** the map and messages are English by default. To keep the Korean map, add this to `.claude/settings.json` (or `~/.claude/settings.json`) and restart Claude Code. Hook messages stay in English.
+
+  ```json
+  {
+    "env": { "PROOFKIT_LANG": "ko" }
+  }
+  ```
 - **Stop hook:** it now acts only on contracts that a `privacy-spec.json` judges; a contract without a spec is never checked or reported, and a project with no spec is left untouched. `PROOFKIT_STOP_HOOK=off` turns it off, a `.proofkit-ignore` file at the project root lists paths to skip, it checks at most 3 contracts per stop (`PROOFKIT_STOP_MAX`) and starts no new one after about 20 seconds (`PROOFKIT_STOP_BUDGET`), and its time limit is 30 seconds (it was 300 seconds in 0.0.x). Contracts left over are named and checked at the next stop.
 - **Map files:** the map's reload stamp moved from `privacy-map.html.live.js` beside the map to `.proofkit-cache/privacy-map.html.live.js` in the same folder, which keeps itself out of Git. You can delete an old `privacy-map.html.live.js`. `privacy-map.html` itself is yours to keep or commit.
 
