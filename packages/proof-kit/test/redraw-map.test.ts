@@ -13,10 +13,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -117,6 +117,40 @@ describe("redraw-map hook", () => {
 			"privacy-spec.json\n",
 		);
 		expect(readFileSync(join(dir, ".proofkit-cache", ".gitignore"), "utf8")).toBe("*\n");
+		// Saved again and again: listed once (review #15).
+		await run({ cwd: dir, tool_input: { file_path: file } });
+		await run({ cwd: dir, tool_input: { file_path: file } });
+		expect(readFileSync(join(dir, ".proofkit-cache", "stop-gate", "maps.want"), "utf8")).toBe(
+			"privacy-spec.json\n",
+		);
+	});
+
+	it("says once, without node, that the map was not redrawn (review #9)", () => {
+		const shell = fileURLToPath(
+			new URL("../../../plugins/proof-kit/scripts/hooks/redraw-map.sh", import.meta.url),
+		);
+		const dir = mkdtempSync(join(tmpdir(), "redraw-"));
+		const bin = join(dir, ".bin");
+		mkdirSync(bin);
+		writeFileSync(join(bin, "uname"), "#!/usr/bin/env bash\necho Linux\n", { mode: 0o755 });
+		const PATH = `${bin}${delimiter}/usr/bin${delimiter}/bin`;
+		try {
+			execFileSync("bash", ["-c", "command -v node"], { env: { PATH } });
+			return; // node sits in /usr/bin or /bin here: this case cannot be set up.
+		} catch {}
+		const file = join(dir, "privacy-spec.json");
+		writeFileSync(file, JSON.stringify(spec));
+		const input = JSON.stringify({ cwd: dir, tool_input: { file_path: file } });
+		const hookRun = () =>
+			execFileSync("bash", [shell], {
+				input,
+				env: { PATH, CLAUDE_PROJECT_DIR: dir },
+				encoding: "utf8",
+			});
+		const out = hookRun();
+		expect(JSON.parse(out).systemMessage).toContain("node is not installed");
+		expect(hookRun()).toBe("");
+		expect(existsSync(join(dir, "privacy-map.html"))).toBe(false);
 	});
 
 	it("gives a second spec in one folder its own map", async () => {
@@ -125,5 +159,71 @@ describe("redraw-map hook", () => {
 		writeFileSync(file, JSON.stringify(spec));
 		await run({ cwd: dir, tool_input: { file_path: file } });
 		expect(existsSync(join(dir, "pass.privacy-map.html"))).toBe(true);
+	});
+});
+
+/** spec-for.mjs, which both hooks use to tell which spec judges each contract. */
+describe("spec-for", () => {
+	const specFor = fileURLToPath(
+		new URL("../../../plugins/proof-kit/scripts/hooks/spec-for.mjs", import.meta.url),
+	);
+	const table = (dir: string) =>
+		execFileSync(process.execPath, [specFor, dir], { encoding: "utf8" }).trim().split("\n");
+	const project = (files: Record<string, unknown>) => {
+		const dir = mkdtempSync(join(tmpdir(), "spec-for-"));
+		for (const [f, body] of Object.entries(files)) {
+			mkdirSync(join(dir, f, ".."), { recursive: true });
+			writeFileSync(join(dir, f), typeof body === "string" ? body : JSON.stringify(body));
+		}
+		return dir;
+	};
+
+	it("lets a contract field win over a spec beside the contract (review #5)", () => {
+		const dir = project({
+			"a.compact": "",
+			"b.compact": "",
+			"privacy-spec.json": { hidden: [] },
+			"specs/strict.privacy-spec.json": { contract: "b.compact", hidden: [] },
+		});
+		expect(table(dir)).toEqual([
+			"C\ta.compact\tprivacy-spec.json",
+			"C\tb.compact\tspecs/strict.privacy-spec.json",
+		]);
+	});
+
+	it("lists a second spec that names a contract another spec judges (review #5)", () => {
+		const dir = project({
+			"b.compact": "",
+			"b.privacy-spec.json": { hidden: [] },
+			"specs/one.privacy-spec.json": { contract: "b.compact", hidden: [] },
+			"specs/two.privacy-spec.json": { contract: "b.compact", hidden: [] },
+		});
+		expect(table(dir)).toEqual([
+			"C\tb.compact\tspecs/one.privacy-spec.json",
+			"O\tb.privacy-spec.json\t",
+			"O\tspecs/two.privacy-spec.json\tb.compact",
+			"A\tb.compact\tspecs/one.privacy-spec.json\tspecs/two.privacy-spec.json",
+			"A\tb.compact\tspecs/one.privacy-spec.json\tb.privacy-spec.json",
+		]);
+	});
+
+	it("never binds a field naming a contract in a skipped folder to a same-named file elsewhere (review #14)", () => {
+		// build/ is skipped, but the file the field names is there: src/token.compact is
+		// another contract.
+		const skipped = project({
+			"build/token.compact": "",
+			"src/token.compact": "",
+			"plan/privacy-spec.json": { contract: "build/token.compact", hidden: [] },
+		});
+		expect(table(skipped)).toEqual([
+			"C\tsrc/token.compact\t",
+			"O\tplan/privacy-spec.json\tbuild/token.compact",
+		]);
+		// A field naming a path where nothing is yet still finds the contract by its name.
+		const planned = project({
+			"src/token.compact": "",
+			"plan/privacy-spec.json": { contract: "lib/token.compact", hidden: [] },
+		});
+		expect(table(planned)).toEqual(["C\tsrc/token.compact\tplan/privacy-spec.json"]);
 	});
 });

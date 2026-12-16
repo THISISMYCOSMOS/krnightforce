@@ -14,7 +14,7 @@
 // limitations under the License.
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -285,10 +285,30 @@ function runtimeUrl(indexJs: string): string {
 	}
 }
 
+/** Set to keep the instrumented copies after the process ends (to debug them). */
+export const KEEP_TMP_ENV = "PROOFKIT_KEEP_TMP";
+let runDir: string | null = null;
+
+/**
+ * This process's own folder for the instrumented copies: made fresh by mkdtemp under the
+ * system temp folder (mode 0700, a name no other user can predict or take first), and removed
+ * when the process exits unless PROOFKIT_KEEP_TMP is set. A shared fixed path would let
+ * another user of the machine swap the module between its write and its import.
+ */
+export function instrumentDir(): string {
+	if (runDir && existsSync(runDir)) return runDir;
+	runDir = mkdtempSync(join(tmpdir(), "proofkit-"));
+	const dir = runDir;
+	process.once("exit", () => {
+		if (!process.env[KEEP_TMP_ENV]) rmSync(dir, { recursive: true, force: true });
+	});
+	return dir;
+}
+
 /**
  * Write a copy of the compiled contract whose runtime import goes through a
- * wrapper that logs hash and commitment outputs. The copy lives in a temp
- * directory; the user's files are not touched.
+ * wrapper that logs hash and commitment outputs. The copy lives in this process's
+ * temp folder (instrumentDir); the user's files are not touched.
  */
 function instrumented(indexJs: string, rtUrl: string): { url: string; logging: boolean } {
 	const src = readFileSync(indexJs, "utf8");
@@ -300,7 +320,10 @@ function instrumented(indexJs: string, rtUrl: string): { url: string; logging: b
 		.update(rtUrl)
 		.digest("hex")
 		.slice(0, 16);
-	const dir = join(tmpdir(), "proofkit", id);
+	const dir = join(instrumentDir(), id);
+	// Written once per process: a second load of the same contract imports the same module.
+	if (existsSync(join(dir, "index.mjs")))
+		return { url: pathToFileURL(join(dir, "index.mjs")).href, logging: true };
 	mkdirSync(dir, { recursive: true });
 	const wrapper = join(dir, "runtime.mjs");
 	const fns = [

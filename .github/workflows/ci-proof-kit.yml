@@ -23,6 +23,8 @@ on:
       - 'plugins/proof-kit/**'
       - 'bench/**'
       - '.claude-plugin/**'
+      # The root Biome config decides what the lint steps ignore.
+      - 'biome.json'
       - '.github/workflows/ci-proof-kit.yml'
   push:
     branches:
@@ -32,6 +34,8 @@ on:
       - 'plugins/proof-kit/**'
       - 'bench/**'
       - '.claude-plugin/**'
+      # The root Biome config decides what the lint steps ignore.
+      - 'biome.json'
       - '.github/workflows/ci-proof-kit.yml'
 
 permissions:
@@ -39,6 +43,10 @@ permissions:
 
 env:
   COMPACTC_VERSION: '0.36.1'
+  # SHA-256 of compactc_v<version>_x86_64-unknown-linux-musl.zip. The release publishes no
+  # checksum file, so it was computed from the asset as downloaded (2026-12-16); change it
+  # together with the version.
+  COMPACTC_SHA256: '9d5fedfec9ae775a1e47d5c6f785130b314c1c5c52cd1a4eb9fc56d1fc61d23a'
 
 jobs:
   engine:
@@ -69,8 +77,9 @@ jobs:
         working-directory: .
         run: |
           mkdir -p "$HOME/compactc"
-          curl -sSfL -o /tmp/compactc.zip \
+          curl --proto '=https' --tlsv1.2 -sSfL -o /tmp/compactc.zip \
             "https://github.com/midnightntwrk/compact/releases/download/compactc-v${COMPACTC_VERSION}/compactc_v${COMPACTC_VERSION}_x86_64-unknown-linux-musl.zip"
+          echo "${COMPACTC_SHA256}  /tmp/compactc.zip" | sha256sum -c -
           unzip -oq /tmp/compactc.zip -d "$HOME/compactc"
       - name: Add compiler to PATH
         working-directory: .

@@ -651,8 +651,12 @@ export function describe(item) {
  * Items sorted: no spec first, then failures, untestable, allowed disclosures and notes; items
  * whose text is the same are printed once, with the count.
  * `hook` keeps what the Stop hook shows: no spec, failures, linking clues on actions the spec
- * calls unlinkable, untestable, allowed disclosures (the spec's words next to what the engine saw),
- * and tags not shown hidden (recovery not tried, or not a hash output): none of these is a pass.
+ * calls unlinkable, untestable, a value the spec shares with a verifier that has nothing on
+ * chain to check it against (verifier-missing, not tested like an untestable input), allowed
+ * disclosures (the spec's words next to what the engine saw), and tags not shown hidden
+ * (recovery not tried, or not a hash output): none of these is a pass. A linking clue is read
+ * from tags the run found, not from an attack that linked two calls, so the Stop hook says it
+ * without blocking on it.
  */
 export function guideText(report, { hook = false } = {}) {
 	const rank = (row) =>
@@ -660,7 +664,7 @@ export function guideText(report, { hook = false } = {}) {
 			? 0
 			: row === null || row.startsWith("fail-") || row === "link-clue"
 				? 1
-				: row.startsWith("untestable")
+				: row.startsWith("untestable") || row === "verifier-missing"
 					? 2
 					: row === "public-spec"
 						? 3
@@ -670,7 +674,7 @@ export function guideText(report, { hook = false } = {}) {
 			(i) =>
 				!hook ||
 				i.row === null ||
-				/^(no-spec|fail-|link-clue|untestable|public-spec|note-assumed-entropy|note-tag-direct|note-ledger-path)/.test(
+				/^(no-spec|fail-|link-clue|untestable|verifier-missing|public-spec|note-assumed-entropy|note-tag-direct|note-ledger-path)/.test(
 					i.row,
 				),
 		)

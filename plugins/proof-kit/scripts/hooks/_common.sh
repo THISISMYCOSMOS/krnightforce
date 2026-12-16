@@ -28,6 +28,15 @@
 #                       prints the version compact-toolchain.txt (plugin root) names, the one
 #                       the messages ask for, or nothing when the file is missing.
 #   pk_runtime_install  prints the install command and why, for the messages.
+#   pk_node_missing_notice <root> <hook> <key> <message>
+#                       prints {"systemMessage": <message>} unless the marker
+#                       .proofkit-cache/node-missing.<hook> already holds <key>, then stores it:
+#                       said once per key (the hooks remove the marker once node is back).
+#                       Needs no node: the message is fixed text with no quote or backslash.
+#   pk_spec_files_key <root>
+#                       prints a checksum of every .compact and *privacy-spec.json file the gate
+#                       looks at (names and contents), or nothing when there is no spec. Needs
+#                       no node (cksum is POSIX).
 #   pk_is_midnight_project <root>
 #                       returns 0 when <root> looks like Midnight work, so the hooks stay quiet
 #                       (exit 0, nothing written) everywhere else. Ported from compact-core's
@@ -89,6 +98,30 @@ pk_runtime_install() {
 	else
 		printf 'npm install @midnight-ntwrk/compact-runtime in the project, at the version your Compact compiler output needs'
 	fi
+}
+
+pk_node_missing_notice() {
+	local root="$1" hook="$2" key="$3" msg="$4" cache="$1/.proofkit-cache"
+	if [ -f "$cache/node-missing.$hook" ] && [ "$(cat "$cache/node-missing.$hook")" = "$key" ]; then
+		return 0
+	fi
+	mkdir -p "$cache" 2>/dev/null || return 0
+	[ -e "$cache/.gitignore" ] || printf '*\n' >"$cache/.gitignore"
+	printf '%s\n' "$key" >"$cache/node-missing.$hook"
+	printf '{"systemMessage":"%s"}' "$msg"
+}
+
+pk_spec_files_key() {
+	local root="$1" files
+	files=$(cd "$root" && find . -mindepth 1 -maxdepth 8 \
+		\( -type d \( -name '.*' -o -name node_modules -o -name target -o -name dist \
+		-o -name build -o -name vendor -o -name Library \) -prune \) \
+		-o \( -type f \( -name '*.compact' -o -name '*privacy-spec.json' \) -print \) 2>/dev/null | LC_ALL=C sort || true)
+	case "$files" in
+	*privacy-spec.json*) ;;
+	*) return 0 ;;
+	esac
+	(cd "$root" && printf '%s\n' "$files" | while IFS= read -r f; do cksum "$f"; done) | cksum
 }
 
 pk_is_midnight_project() {

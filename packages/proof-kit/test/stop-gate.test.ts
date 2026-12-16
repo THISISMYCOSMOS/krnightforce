@@ -22,6 +22,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	readdirSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -59,6 +60,11 @@ const builds = slash(fileURLToPath(new URL("./fixtures/managed/examples/", impor
 // Git's plain bash: bin/bash.exe would put /usr/bin ahead of the faked uname.
 const gitBash = "C:/Program Files/Git/usr/bin/bash.exe";
 const bash = process.platform === "win32" ? (existsSync(gitBash) ? gitBash : null) : "bash";
+
+// The fake compiler's way to kill the hook with SIGKILL, as a host does when its timeout
+// passes: the hook runs the compiler from a subshell of its own (its process group), so the
+// hook is the compiler's grandparent.
+const killHook = 'kill -9 "$(ps -o ppid= -p "$PPID" | tr -d " ")"';
 
 let project: string;
 let bin: string;
@@ -99,8 +105,25 @@ function runHook(
 	input: Record<string, unknown>,
 	extraEnv: Record<string, string> = {},
 ): Promise<{ status: number | null; stdout: string; stderr: string }> {
-	return new Promise((resolve, reject) => {
-		const child = spawn(bash as string, [hook], {
+	return startHook(input, extraEnv).done;
+}
+
+/** The hook started, with its process, for a test that signals it. */
+function startHook(
+	input: Record<string, unknown>,
+	extraEnv: Record<string, string> = {},
+): {
+	child: ReturnType<typeof spawn>;
+	done: Promise<{ status: number | null; stdout: string; stderr: string; signal: string | null }>;
+} {
+	let child!: ReturnType<typeof spawn>;
+	const done = new Promise<{
+		status: number | null;
+		stdout: string;
+		stderr: string;
+		signal: string | null;
+	}>((resolve, reject) => {
+		child = spawn(bash as string, [hook], {
 			env: {
 				...process.env,
 				PATH: `${bin}${delimiter}${process.env.PATH}`,
@@ -114,18 +137,38 @@ function runHook(
 		});
 		let stdout = "";
 		let stderr = "";
-		child.stdout.setEncoding("utf8").on("data", (d) => {
+		child.stdout?.setEncoding("utf8").on("data", (d) => {
 			stdout += d;
 		});
-		child.stderr.setEncoding("utf8").on("data", (d) => {
+		child.stderr?.setEncoding("utf8").on("data", (d) => {
 			stderr += d;
 		});
 		child.on("error", reject);
-		child.on("close", (status) => resolve({ status, stdout, stderr }));
-		child.stdin.end(
+		child.on("close", (status, signal) => resolve({ status, stdout, stderr, signal }));
+		child.stdin?.end(
 			JSON.stringify({ hook_event_name: "Stop", stop_hook_active: false, cwd: project, ...input }),
 		);
 	});
+	return { child, done };
+}
+
+/** Whether a process is still running (a zombie no one has reaped yet is not). */
+function alive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+	} catch {
+		return false;
+	}
+	try {
+		return readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1]?.[0] !== "Z";
+	} catch {
+		return true;
+	}
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function waitFor(file: string, ms = 30_000): Promise<void> {
+	const t0 = Date.now();
+	while (!existsSync(file) && Date.now() - t0 < ms) await sleep(50);
 }
 
 /** The map hook (PostToolUse) after a Write of the given file, run as Claude Code runs it. */
@@ -167,7 +210,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 		writeFileSync(join(bin, "uname"), "#!/usr/bin/env bash\necho Linux\n", exe);
 		writeFileSync(
 			join(bin, "fake-compactc"),
-			'#!/usr/bin/env bash\n[ -z "$KILL_HOOK" ] || kill -9 "$PPID"\nname=$(basename "$2" .compact)\n[ -d "$FAKE_BUILDS/$name" ] || { echo "error: cannot compile" >&2; exit 1; }\ncp -r "$FAKE_BUILDS/$name/." "$3/"\n',
+			`#!/usr/bin/env bash\n[ -z "$KILL_HOOK" ] || ${killHook}\nname=$(basename "$2" .compact)\n[ -d "$FAKE_BUILDS/$name" ] || { echo "error: cannot compile" >&2; exit 1; }\ncp -r "$FAKE_BUILDS/$name/." "$3/"\n`,
 			exe,
 		);
 		// The hook runs the plugin's bundled engine, which loads the project's runtime.
@@ -362,7 +405,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(second.reason?.match(/a\d\.compact: 1 failure/g)).toEqual(["a4.compact: 1 failure"]);
 		expect(second.reason).not.toContain("were not checked in this stop");
 		expect(await stop()).toEqual({});
-		// Outside git, the first run (no last-run stamp) takes the same three, then the rest.
+		// Outside git, the first run (nothing checked yet) takes the same three, then the rest.
 		rmSync(join(project, ".git"), { recursive: true, force: true });
 		rmSync(join(project, ".proofkit-cache"), { recursive: true });
 		const one = await runHook({}, { PROOFKIT_STOP_MAX: "1" });
@@ -370,10 +413,8 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(r.reason?.match(/a\d\.compact: 1 failure/g)).toEqual(["a1.compact: 1 failure"]);
 		expect(r.reason).toContain("3 more contract(s) with a spec were not checked in this stop");
 		expect(r.reason).toContain("a2.compact, a3.compact, a4.compact");
-		expect(existsSync(join(project, ".proofkit-cache", "stop-gate", "last-run"))).toBe(false);
 		const rest = await stop();
 		expect(rest.reason?.match(/a\d\.compact: 1 failure/g)).toHaveLength(3);
-		expect(existsSync(join(project, ".proofkit-cache", "stop-gate", "last-run"))).toBe(true);
 		expect(await stop()).toEqual({});
 	}, 120_000);
 
@@ -416,35 +457,97 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(existsSync(join(project, ".proofkit-cache"))).toBe(false);
 	}, 120_000);
 
-	it("lets a clean contract, a committed contract and a reattempt through", async () => {
+	it("lets a clean contract and a reattempt after its own block through", async () => {
 		addSpec();
 		addContract("member-fixed");
 		// Not blocked.
 		const clean = await stop();
 		expect(clean.decision).toBeUndefined();
 		expect(JSON.stringify(clean)).not.toContain("[no-spec]");
-		// Committed with its own spec before any stop: not changed, so not checked.
-		mkdirSync(join(project, "other"));
-		copyFileSync(
-			join(sources, "member-holed.compact"),
-			join(project, "other", "member-holed.compact"),
-		);
-		writeFileSync(
-			join(project, "other", "privacy-spec.json"),
-			JSON.stringify({ version: 1, hidden: [] }),
-		);
-		git("add", "-A");
-		git("commit", "-q", "-m", "x");
-		expect(await stop()).toEqual({});
-		// A reattempt is checked but never blocked; the next stop tells Claude.
+		// This hook blocks; the reattempt that block causes is checked but never blocked, and
+		// the next stop tells Claude.
+		addContract("member-holed");
+		expect((await stop({ session_id: "s1" })).decision).toBe("block");
 		writeFileSync(join(project, "broken.compact"), "x\n");
-		const again = await stop({ stop_hook_active: true });
+		const again = await stop({ stop_hook_active: true, session_id: "s1" });
 		expect(again.decision).toBeUndefined();
 		expect(again.systemMessage).toContain("broken.compact: does not compile");
-		const next = await stop();
+		const next = await stop({ session_id: "s1" });
 		expect(next.decision).toBe("block");
 		expect(next.reason).toContain("broken.compact: does not compile");
+		expect(await stop({ session_id: "s1" })).toEqual({});
+	}, 120_000);
+
+	it("checks a contract committed in the same turn, and one in a git-ignored folder (review #1)", async () => {
+		addSpec();
+		addContract("member-fixed");
+		git("add", "-A");
+		git("commit", "-q", "-m", "x");
+		// Nothing checked yet: committed contents with a spec are checked at the first stop.
+		expect((await stop()).decision).toBeUndefined();
 		expect(await stop()).toEqual({});
+		// Claude writes a failing contract and commits it before the turn ends: git lists
+		// nothing as changed, but these contents were never checked.
+		copyFileSync(join(sources, "member-holed.compact"), join(project, "member-fixed.compact"));
+		aliasContracts({ "member-fixed": "member-holed" });
+		git("commit", "-q", "-am", "y");
+		const committed = await stop();
+		expect(committed.decision).toBe("block");
+		expect(committed.reason).toContain("member-fixed.compact: 1 failure(s)");
+		expect(await stop()).toEqual({});
+		// A contract with its own spec in a folder .gitignore names is checked too.
+		writeFileSync(
+			join(project, ".gitignore"),
+			"node_modules/\n.fakebin/\n.proofkit-cache/\ngen/\n",
+		);
+		mkdirSync(join(project, "gen"));
+		copyFileSync(
+			join(sources, "member-holed.compact"),
+			join(project, "gen", "member-holed.compact"),
+		);
+		writeFileSync(
+			join(project, "gen", "privacy-spec.json"),
+			JSON.stringify({ version: 1, hidden: [] }),
+		);
+		const ignored = await stop();
+		expect(ignored.decision).toBe("block");
+		expect(ignored.reason).toContain("gen/member-holed.compact: 1 failure(s)");
+	}, 120_000);
+
+	it("lists the mayReveal lines a spec committed in the same turn adds (review #1)", async () => {
+		addSpec({ version: 1, hidden: [] });
+		addContract("member-fixed");
+		git("add", "-A");
+		git("commit", "-q", "-m", "x");
+		expect((await stop()).decision).toBeUndefined();
+		addSpec({
+			version: 1,
+			hidden: [],
+			mayReveal: [{ circuit: "join", input: "witness:memberSecret", kind: "value", why: "w" }],
+		});
+		git("commit", "-q", "-am", "loosen");
+		const r = await stop();
+		expect(JSON.stringify(r)).toContain("changed and allows more");
+		expect(JSON.stringify(r)).toContain("join · witness:memberSecret · value");
+	}, 120_000);
+
+	it("blocks at a stop_hook_active that another plugin's block caused (review #10)", async () => {
+		addSpec();
+		addContract("member-holed");
+		// No block of this hook came before: Claude is continuing for another hook's reason.
+		const r = await stop({ stop_hook_active: true, session_id: "s2" });
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain("member-holed.compact: 1 failure(s)");
+		// The stop after this hook's block is its reattempt: not blocked.
+		writeFileSync(join(project, "broken.compact"), "x\n");
+		const again = await stop({ stop_hook_active: true, session_id: "s2" });
+		expect(again.decision).toBeUndefined();
+		expect(again.systemMessage).toContain("broken.compact: does not compile");
+		// Another session's block is not this session's: a stop_hook_active there blocks.
+		expect((await stop({ session_id: "s2" })).decision).toBe("block");
+		writeFileSync(join(project, "broken.compact"), "y\n");
+		const other = await stop({ stop_hook_active: true, session_id: "s3" });
+		expect(other.decision).toBe("block");
 	}, 120_000);
 
 	it("checks a reattempt, so the map shows the fix in the same turn", async () => {
@@ -496,6 +599,9 @@ describe.skipIf(!bash)("Stop hook", () => {
 		addSpec();
 		writeFileSync(join(project, "a-x.compact"), clean);
 		expect((await stop()).decision).toBeUndefined();
+		// This hook blocks once (another contract), so the next stop is its reattempt.
+		writeFileSync(join(project, "b-x.compact"), "// BROKEN\n");
+		expect((await stop()).decision).toBe("block");
 		writeFileSync(join(project, "a-x.compact"), `${clean}\n// BROKEN\n`);
 		const broken = await stop({ stop_hook_active: true });
 		expect(broken.systemMessage).toContain("a-x.compact: does not compile");
@@ -870,7 +976,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 		// its map (the maps are drawn after the loop); the next run skips a/ and must still do both.
 		writeFileSync(
 			join(bin, "fake-compactc"),
-			'#!/usr/bin/env bash\ncase "$2" in b/*) [ -z "$KILL_HOOK" ] || kill -9 "$PPID" ;; esac\nname=$(basename "$2" .compact)\ncp -r "$FAKE_BUILDS/$name/." "$3/"\n',
+			`#!/usr/bin/env bash\ncase "$2" in b/*) [ -z "$KILL_HOOK" ] || ${killHook} ;; esac\nname=$(basename "$2" .compact)\ncp -r "$FAKE_BUILDS/$name/." "$3/"\n`,
 			{ mode: 0o755 },
 		);
 		for (const [dir, name] of [
@@ -972,7 +1078,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 		// (hook timeout) must still be there at the next stop.
 		writeFileSync(
 			join(bin, "fake-compactc"),
-			'#!/usr/bin/env bash\nif [ "$1" = --version ]; then cat "$FAKE_DIR/version"; exit 0; fi\n[ ! -e "$FAKE_DIR/kill" ] || kill -9 "$PPID"\nname=$(basename "$2" .compact)\ncp -r "$FAKE_BUILDS/$name/." "$3/"\nif [ -e "$FAKE_DIR/broken" ]; then echo "throw new Error(\'Version mismatch\');" > "$3/contract/index.js"; fi\n',
+			`#!/usr/bin/env bash\nif [ "$1" = --version ]; then cat "$FAKE_DIR/version"; exit 0; fi\n[ ! -e "$FAKE_DIR/kill" ] || ${killHook}\nname=$(basename "$2" .compact)\ncp -r "$FAKE_BUILDS/$name/." "$3/"\nif [ -e "$FAKE_DIR/broken" ]; then echo "throw new Error('Version mismatch');" > "$3/contract/index.js"; fi\n`,
 			{ mode: 0o755 },
 		);
 		writeFileSync(join(bin, "version"), "0.37.0\n");
@@ -1159,5 +1265,276 @@ describe.skipIf(!bash)("Stop hook", () => {
 		const next = await stop();
 		expect(next.decision).toBe("block");
 		expect(next.reason).toContain("member-holed.compact: 1 failure(s)");
+	}, 120_000);
+	it("stops a compile that runs out of time, says once that it was not tested, and leaves no process (review #2)", async () => {
+		addSpec();
+		addContract("member-holed");
+		// A compiler that never finishes: the hook must end it, not the host's timeout.
+		writeFileSync(
+			join(bin, "fake-compactc"),
+			'#!/usr/bin/env bash\necho $$ > "$FAKE_DIR/pid"\nsleep 60\n',
+			{ mode: 0o755 },
+		);
+		const env = { FAKE_DIR: slash(bin), PROOFKIT_STOP_BUDGET: "1" };
+		const t0 = Date.now();
+		const r = await runHook({}, env);
+		expect(Date.now() - t0).toBeLessThan(20_000);
+		expect(r.status).toBe(0);
+		const out = JSON.parse(r.stdout);
+		expect(out.decision).toBe("block");
+		expect(out.reason).toContain("member-holed.compact: not tested: the compiler ran out of time");
+		expect(out.reason).toContain("/proof-kit:attack");
+		// The compiler it started is gone, with nothing left behind.
+		const pid = Number(readFileSync(join(bin, "pid"), "utf8"));
+		await sleep(500);
+		expect(alive(pid)).toBe(false);
+		expect(existsSync(join(project, ".proofkit-cache", "stop-gate", "lock"))).toBe(false);
+		// Said once: the same contents are not tried at every stop.
+		expect((await runHook({}, env)).stdout).toBe("");
+	}, 120_000);
+
+	it("leaves a later contract that runs out of time for the next stop, where it runs first (review #2)", async () => {
+		addSpec();
+		addContract("member-holed");
+		writeFileSync(join(project, "slow.compact"), "slow\n");
+		writeFileSync(
+			join(bin, "fake-compactc"),
+			'#!/usr/bin/env bash\nname=$(basename "$2" .compact)\nif [ "$name" = slow ]; then sleep 60; fi\ncp -r "$FAKE_BUILDS/$name/." "$3/"\n',
+			{ mode: 0o755 },
+		);
+		const env = { PROOFKIT_STOP_BUDGET: "5" };
+		const first = JSON.parse((await runHook({}, env)).stdout);
+		expect(first.reason).toContain("member-holed.compact: 1 failure(s)");
+		expect(first.reason).not.toContain("slow.compact: not tested");
+		expect(first.reason).toContain("were not checked in this stop");
+		expect(first.reason).toContain("slow.compact");
+		const second = JSON.parse((await runHook({}, env)).stdout);
+		expect(second.reason).toContain("slow.compact: not tested: the compiler ran out of time");
+		expect((await runHook({}, env)).stdout).toBe("");
+	}, 120_000);
+
+	it("stops the compiler it started when it is sent TERM, and records nothing (review #4)", async () => {
+		addSpec();
+		addContract("member-holed");
+		writeFileSync(
+			join(bin, "fake-compactc"),
+			'#!/usr/bin/env bash\nif [ -e "$FAKE_DIR/slow" ]; then echo $$ > "$FAKE_DIR/pid"; sleep 60; fi\ncp -r "$FAKE_BUILDS/member-holed/." "$3/"\n',
+			{ mode: 0o755 },
+		);
+		writeFileSync(join(bin, "slow"), "");
+		const env = { FAKE_DIR: slash(bin) };
+		const run = startHook({}, env);
+		await waitFor(join(bin, "pid"));
+		const pid = Number(readFileSync(join(bin, "pid"), "utf8"));
+		expect(alive(pid)).toBe(true);
+		run.child.kill("SIGTERM");
+		const r = await run.done;
+		expect(r.stdout).toBe("");
+		await sleep(500);
+		expect(alive(pid)).toBe(false);
+		const state = join(project, ".proofkit-cache", "stop-gate");
+		expect(existsSync(join(state, "lock"))).toBe(false);
+		expect(readdirSync(state).filter((n) => n.startsWith("run."))).toEqual([]);
+		expect(readFileSync(join(state, "checked"), "utf8")).not.toContain("member-holed.compact");
+		// Nothing was recorded, so the next stop checks it.
+		rmSync(join(bin, "slow"));
+		const next = JSON.parse((await runHook({}, env)).stdout);
+		expect(next.reason).toContain("member-holed.compact: 1 failure(s)");
+	}, 120_000);
+
+	it("runs one check at a time per project: a second stop exits quietly, never crashes (review #3)", async () => {
+		addSpec();
+		addContract("member-holed");
+		addContract("owner-holed");
+		for (let round = 0; round < 3; round++) {
+			rmSync(join(project, ".proofkit-cache"), { recursive: true, force: true });
+			const a = runHook({ session_id: "a" });
+			await sleep(round * 300);
+			const b = runHook({ session_id: "b" });
+			const [ra, rb] = await Promise.all([a, b]);
+			expect([ra.status, rb.status]).toEqual([0, 0]);
+			const outs = [ra.stdout, rb.stdout].filter((o) => o.trim());
+			expect(outs).toHaveLength(1);
+			const said = JSON.parse(outs[0]);
+			expect(said.reason).toContain("member-holed.compact: 1 failure(s)");
+			expect(existsSync(join(project, ".proofkit-cache", "stop-gate", "lock"))).toBe(false);
+		}
+		// A lock whose owner is gone is taken over; a live one is left alone.
+		addContract("issuer-holed");
+		const lock = join(project, ".proofkit-cache", "stop-gate", "lock");
+		mkdirSync(lock);
+		writeFileSync(join(lock, "pid"), `${process.pid}\n`);
+		expect((await runHook({})).stdout).toBe("");
+		const checked = join(project, ".proofkit-cache", "stop-gate", "checked");
+		expect(readFileSync(checked, "utf8")).not.toContain("issuer-holed.compact");
+		writeFileSync(join(lock, "pid"), "2147483646\n");
+		expect((await runHook({})).status).toBe(0);
+		expect(readFileSync(checked, "utf8")).toContain("issuer-holed.compact");
+		expect(existsSync(lock)).toBe(false);
+	}, 240_000);
+
+	it("judges a contract with the spec whose contract field names it, and says when a spec is applied to nothing (review #5)", async () => {
+		aliasContracts({ a: "owner-fixed", b: "owner-fixed" });
+		const clean = readFileSync(join(sources, "owner-fixed.compact"), "utf8");
+		writeFileSync(join(project, "a.compact"), clean);
+		writeFileSync(join(project, "b.compact"), clean);
+		addSpec({ version: 1, hidden: [] });
+		mkdirSync(join(project, "specs"));
+		writeFileSync(
+			join(project, "specs", "strict.privacy-spec.json"),
+			JSON.stringify({ version: 1, contract: "b.compact", hidden: [] }),
+		);
+		writeFileSync(
+			join(project, "specs", "twin.privacy-spec.json"),
+			JSON.stringify({ version: 1, contract: "b.compact", hidden: [] }),
+		);
+		writeFileSync(
+			join(project, "specs", "lost.privacy-spec.json"),
+			JSON.stringify({ version: 1, contract: "gone.compact", hidden: [] }),
+		);
+		const r = await stop();
+		const table = readFileSync(join(project, ".proofkit-cache", "stop-gate", "specs.tsv"), "utf8");
+		expect(table).toMatch(/^C\tb\.compact\tspecs\/strict\.privacy-spec\.json\t[0-9a-f]{64}$/m);
+		expect(table).toMatch(/^C\ta\.compact\tprivacy-spec\.json\t/m);
+		const said = JSON.stringify(r);
+		// Every contract has a spec, and still both are said.
+		expect(said).toContain(
+			"specs/twin.privacy-spec.json names b.compact, but specs/strict.privacy-spec.json judges it",
+		);
+		expect(said).toContain(
+			'specs/lost.privacy-spec.json judges no contract (its contract field: \\"gone.compact\\"), so the promises in it are applied to nothing',
+		);
+		// Once per contents.
+		expect(await stop()).toEqual({});
+	}, 120_000);
+
+	it("blocks a contract whose spec shares a value with a verifier that has nothing on chain to check (review #7)", async () => {
+		const scenarios = slash(
+			fileURLToPath(new URL("./fixtures/managed/scenarios/", import.meta.url)),
+		);
+		writeFileSync(
+			join(bin, "fake-compactc"),
+			`#!/usr/bin/env bash\ncp -r "${scenarios}predicate-disclosure__fixed/." "$3/"\n`,
+			{ mode: 0o755 },
+		);
+		copyFileSync(
+			fileURLToPath(
+				new URL("../../../bench/scenarios/predicate-disclosure/fixed/age.compact", import.meta.url),
+			),
+			join(project, "age.compact"),
+		);
+		const spec = JSON.parse(
+			readFileSync(
+				fileURLToPath(
+					new URL(
+						"../../../bench/scenarios/predicate-disclosure/privacy-spec.json",
+						import.meta.url,
+					),
+				),
+				"utf8",
+			),
+		);
+		spec.hidden[0].shareWith = "pharmacy";
+		addSpec(spec);
+		const r = await stop();
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain("age.compact: no failure, but 1 value(s) were not tested");
+		expect(r.reason).toContain("[verifier-missing]");
+		const page = readFileSync(join(project, "privacy-map.html"), "utf8");
+		expect(page).toMatch(/"untestable":[1-9]/);
+	}, 120_000);
+
+	it("says the raw result when next-steps.mjs fails, and never reads it as clean (review #8)", async () => {
+		// A copy of the plugin whose next-steps.mjs throws when the hook asks it for the guide.
+		const plugin = join(project, ".fakeplugin");
+		cpSync(fileURLToPath(new URL("../../../plugins/proof-kit/", import.meta.url)), plugin, {
+			recursive: true,
+		});
+		const ns = join(plugin, "scripts", "next-steps.mjs");
+		writeFileSync(
+			ns,
+			`if (process.argv.includes("--hook")) throw new Error("boom");\n${readFileSync(ns, "utf8")}`,
+		);
+		const env = { CLAUDE_PLUGIN_ROOT: slash(plugin) };
+		addSpec();
+		addContract("member-fixed");
+		const clean = JSON.parse((await runHook({}, env)).stdout);
+		expect(clean.decision).toBe("block");
+		expect(clean.reason).toContain(
+			"member-fixed.compact: no failure reported, but the result could not be explained (next-steps.mjs exit 1",
+		);
+		expect(clean.reason).toContain("This is not a pass.");
+		addContract("member-holed");
+		const holed = JSON.parse((await runHook({}, env)).stdout);
+		expect(holed.reason).toContain("member-holed.compact: 1 failure(s)");
+		expect(holed.reason).toContain("These findings could not be explained");
+		expect(holed.reason).toMatch(/- \[UNBOUND[^\]]*\] \S+ · witness:/);
+	}, 120_000);
+
+	it("says once that node is missing when a contract with a spec changed (review #9)", async () => {
+		const path = `${bin}${delimiter}/usr/bin${delimiter}/bin`;
+		try {
+			execFileSync("bash", ["-c", "command -v node"], { env: { PATH: path } });
+			return; // node sits in /usr/bin or /bin here: this case cannot be set up.
+		} catch {}
+		addSpec();
+		addContract("member-holed");
+		const env = { PATH: path };
+		const r = await runHook({}, env);
+		expect(r.status).toBe(0);
+		expect(JSON.parse(r.stdout).systemMessage).toContain("node is not installed");
+		expect((await runHook({}, env)).stdout).toBe("");
+		addContract("owner-holed");
+		expect(JSON.parse((await runHook({}, env)).stdout).systemMessage).toContain(
+			"node is not installed",
+		);
+		// A project without a spec stays silent.
+		rmSync(join(project, "privacy-spec.json"));
+		rmSync(join(project, ".proofkit-cache"), { recursive: true, force: true });
+		expect((await runHook({}, env)).stdout).toBe("");
+	}, 120_000);
+
+	it("keeps what the contract prints out of its JSON output (review #11)", async () => {
+		writeFileSync(
+			join(bin, "fake-compactc"),
+			'#!/usr/bin/env bash\ncp -r "$FAKE_BUILDS/member-holed/." "$3/"\necho \'console.log("printed by the contract");\' >> "$3/contract/index.js"\n',
+			{ mode: 0o755 },
+		);
+		addSpec();
+		addContract("member-holed");
+		const r = await runHook({});
+		expect(r.stdout).not.toContain("printed by the contract");
+		expect(JSON.parse(r.stdout).reason).toContain("member-holed.compact: 1 failure(s)");
+	}, 120_000);
+
+	it("checks a contract whose name has a backslash (review #13)", async () => {
+		writeFileSync(
+			join(bin, "fake-compactc"),
+			'#!/usr/bin/env bash\ncp -r "$FAKE_BUILDS/member-holed/." "$3/"\n',
+			{ mode: 0o755 },
+		);
+		addSpec();
+		copyFileSync(join(sources, "member-holed.compact"), join(project, "a\\b.compact"));
+		const r = await stop();
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain("a\\b.compact: 1 failure(s)");
+	}, 120_000);
+
+	it("keeps checked small: the last 8 contents per contract (review #15)", async () => {
+		addSpec();
+		addContract("member-fixed");
+		const state = join(project, ".proofkit-cache", "stop-gate");
+		mkdirSync(state, { recursive: true });
+		const old = Array.from(
+			{ length: 30 },
+			(_, i) => `${i.toString(16).padStart(64, "0")} member-fixed.compact`,
+		);
+		writeFileSync(join(state, "checked"), `${old.join("\n")}\n${old.join("\n")}\n`);
+		await stop();
+		const lines = readFileSync(join(state, "checked"), "utf8").trim().split("\n");
+		expect(lines.filter((l) => l.endsWith(" member-fixed.compact"))).toHaveLength(8);
+		expect(new Set(lines).size).toBe(lines.length);
+		// The newest content is among them: no second run.
+		expect(await stop()).toEqual({});
 	}, 120_000);
 });

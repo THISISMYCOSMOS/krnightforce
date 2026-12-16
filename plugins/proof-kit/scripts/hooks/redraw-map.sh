@@ -23,6 +23,7 @@ set -euo pipefail
 #      so nothing is drawn or written outside one;
 #   3. on a native Windows shell (Git Bash/MSYS2, Cygwin), a one-line WSL notice and exit;
 #   4. only then node, with the same input, to redraw the plan map beside the spec.
+# Without node, a spec write in a Midnight project gets one notice (once per project) instead.
 # Never blocks: every path exits 0.
 
 INPUT=$(cat)
@@ -30,10 +31,23 @@ case "$INPUT" in
 *privacy-spec.json*) ;;
 *) exit 0 ;;
 esac
-command -v node >/dev/null 2>&1 || exit 0
 
 # shellcheck source=SCRIPTDIR/_common.sh
 source "$(dirname "$0")/_common.sh"
+
+# Without node the map cannot be drawn. In a Midnight project that is said once (a marker in
+# .proofkit-cache), with a fixed message that needs no node to print, instead of a map that
+# silently stops following the spec.
+if ! command -v node >/dev/null 2>&1; then
+	ROOT="${CLAUDE_PROJECT_DIR:-$PWD}"
+	if pk_is_midnight_project "$ROOT" && ! pk_windows_notice; then
+		pk_node_missing_notice "$ROOT" map once "proof-kit: node is not installed, so the plan map beside privacy-spec.json was not redrawn. Install Node.js 22 or later."
+	fi
+	exit 0
+fi
+
+# Node is back: a later node-missing notice is said again.
+rm -f "${CLAUDE_PROJECT_DIR:-$PWD}/.proofkit-cache/node-missing.map"
 
 # The written path must itself be a spec (the string above may sit in the file's contents).
 # shellcheck disable=SC2016 # the template literal is JavaScript, not shell

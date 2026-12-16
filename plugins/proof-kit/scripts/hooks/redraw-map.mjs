@@ -64,7 +64,14 @@ function kept(specPath, root) {
 			// The cache is ours, not the user's: keep it out of their git status and commits.
 			const ignore = join(root, ".proofkit-cache", ".gitignore");
 			if (!existsSync(ignore)) writeFileSync(ignore, "*\n");
-			appendFileSync(join(state, "maps.want"), `${rel}\n`);
+			// Once per spec: the list is read at every stop and cleared only by one that
+			// finished, so a spec saved many times must not grow it.
+			const want = join(state, "maps.want");
+			let listed = [];
+			try {
+				listed = readFileSync(want, "utf8").split("\n");
+			} catch {}
+			if (!listed.includes(rel)) appendFileSync(want, `${rel}\n`);
 		}
 		return k.pick ? k : null;
 	} catch {

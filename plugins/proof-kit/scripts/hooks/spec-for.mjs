@@ -19,14 +19,17 @@
  * both read the same result for the same contents.
  *
  * A contract is judged with the first of:
- *   1. <name>.privacy-spec.json beside it (a second spec in one folder, as for pass.compact),
- *   2. privacy-spec.json beside it (what the engine finds by itself),
- *   3. a spec elsewhere in the project whose "contract" field names it: a path from the project
- *      root or from the spec's folder, or, when no file is at that path, the same file name
- *      (the plan named the file before the code landed in another folder).
- * The engine is given that spec with --spec. A spec no contract resolves to is an orphan: a
- * contract judged without a spec while an orphan exists was judged without the user's promise,
- * which the Stop hook reports instead of passing.
+ *   1. a spec whose "contract" field names it: a path from the project root or from the
+ *      spec's folder (what the user wrote wins over where a file happens to sit),
+ *   2. <name>.privacy-spec.json beside it (a second spec in one folder, as for pass.compact),
+ *   3. privacy-spec.json beside it (what the engine finds by itself),
+ *   4. a spec whose "contract" field has the same file name, when nothing exists at the path
+ *      it names, not even in a folder the walk skips (the plan named the file before the code
+ *      landed in another folder).
+ * The engine is given that spec with --spec. A spec no contract resolves to is an orphan, and
+ * a spec that names a contract another spec judges (two "contract" fields naming one file, or
+ * a field and a <name>.privacy-spec.json) is a conflict: both are listed, so the Stop hook can
+ * say that a promise of the user's is applied to nothing.
  *
  * A contract's kept result (reports/<key>/<hash>) is keyed by its path and by the contents of
  * the contract, its spec and the plugin's engine, as the Stop hook records them.
@@ -39,9 +42,10 @@
  * a trailing one) matches a file or folder of that name at any depth, a leading "/" anchors it
  * at the root, and a folder that matches skips everything under it.
  *
- *   node spec-for.mjs <project-root>
+ *   node spec-for.mjs <project-root> [--hash]
  * prints one line per contract, "C<TAB>contract<TAB>spec" (spec empty when none), then one per
- * orphan, "O<TAB>spec<TAB>its contract field". Paths are relative to the root, with "/".
+ * orphan, "O<TAB>spec<TAB>its contract field", then one per conflict, "A<TAB>contract<TAB>spec
+ * that judges it<TAB>spec that also names it". Paths are relative to the root, with "/".
  */
 
 import { createHash } from "node:crypto";
@@ -149,24 +153,41 @@ function named(root, spec) {
 	return { field, paths, base: posix.basename(f) };
 }
 
-/** { links: Map contract -> spec ("" when none), orphans: [{ spec, field }] } for a project. */
+/**
+ * { links: Map contract -> spec ("" when none), orphans: [{ spec, field }],
+ *   conflicts: [{ contract, spec, other }] } for a project.
+ */
 export function resolveAll(root) {
 	const { contracts, specs } = walk(root);
-	const have = new Set(contracts);
 	const specSet = new Set(specs);
 	const fields = new Map(specs.map((s) => [s, named(root, s)]));
+	// The path a field names exists (a file, even in a folder the walk skips): the same file
+	// name elsewhere is then never taken for it.
+	const namedExists = (n) =>
+		n.paths.some((p) => {
+			try {
+				return statSync(join(root, p)).isFile();
+			} catch {
+				return false;
+			}
+		});
 	const links = new Map();
+	const conflicts = [];
 	for (const c of contracts) {
 		const dir = posix.dirname(c);
 		const own = inDir(dir, `${posix.basename(c, ".compact")}.${SPEC}`);
 		const beside = inDir(dir, SPEC);
-		let spec = specSet.has(own) ? own : specSet.has(beside) ? beside : "";
-		if (!spec) spec = specs.find((s) => fields.get(s).paths.includes(c)) ?? "";
+		// Every spec that names this contract: by its field, or by its own file name.
+		const claims = specs.filter((s) => fields.get(s).paths.includes(c));
+		if (specSet.has(own) && !claims.includes(own)) claims.push(own);
+		let spec = claims[0] ?? "";
+		for (const other of claims.slice(1)) conflicts.push({ contract: c, spec, other });
+		if (!spec && specSet.has(beside)) spec = beside;
 		if (!spec)
 			spec =
 				specs.find((s) => {
 					const n = fields.get(s);
-					return n.base === posix.basename(c) && !n.paths.some((p) => have.has(p));
+					return n.base === posix.basename(c) && !namedExists(n);
 				}) ?? "";
 		links.set(c, spec);
 	}
@@ -174,7 +195,7 @@ export function resolveAll(root) {
 	const orphans = specs
 		.filter((s) => !used.has(s))
 		.map((s) => ({ spec: s, field: fields.get(s).field }));
-	return { links, orphans };
+	return { links, orphans, conflicts };
 }
 
 /** The contracts a spec judges, sorted. */
@@ -234,9 +255,16 @@ export function keptResult(root, spec) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-	const root = process.argv[2] ?? ".";
-	const { links, orphans } = resolveAll(root);
-	const lines = [...links].map(([c, s]) => `C\t${c}\t${s}`);
+	const args = process.argv.slice(2);
+	const root = args.find((a) => !a.startsWith("--")) ?? ".";
+	// --hash: each contract a spec judges gets its contractHash as a fourth field, so the Stop
+	// hook hashes every judged contract in this one process.
+	const hash = args.includes("--hash");
+	const { links, orphans, conflicts } = resolveAll(root);
+	const lines = [...links].map(([c, s]) =>
+		hash && s ? `C\t${c}\t${s}\t${contractHash(root, c, s)}` : `C\t${c}\t${s}`,
+	);
 	for (const o of orphans) lines.push(`O\t${o.spec}\t${o.field}`);
+	for (const a of conflicts) lines.push(`A\t${a.contract}\t${a.spec}\t${a.other}`);
 	process.stdout.write(lines.length ? `${lines.join("\n")}\n` : "");
 }

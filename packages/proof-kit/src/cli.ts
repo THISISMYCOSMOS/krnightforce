@@ -412,8 +412,22 @@ if (process.env[RELAUNCHED] === "1" && process.channel) {
 	delete process.env[RELAUNCHED];
 }
 
+/**
+ * The process that runs the attack ends on a stop signal through process.exit, so its exit
+ * handlers run: the temp folder of instrumented copies (harness.ts, instrumentDir) is removed
+ * even when the Stop hook or the user stops the run.
+ */
+function exitOnSignals(): void {
+	for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+		process.once(s, () => process.exit(128 + (constants.signals[s] ?? 0)));
+}
+
 relaunched()
-	.then((code) => code ?? main(process.argv.slice(2)))
+	.then((code) => {
+		if (code !== null) return code;
+		exitOnSignals();
+		return main(process.argv.slice(2));
+	})
 	.then(
 		(code) => process.exit(code),
 		(e) => {

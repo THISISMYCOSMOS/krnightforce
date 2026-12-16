@@ -139,19 +139,29 @@ export function parseFact(
 	return null;
 }
 
+/** A sample as the integer a fact compares: a Boolean is 0 or 1 (as Compact casts it). */
+function factValue(v: unknown): bigint | null {
+	if (typeof v === "bigint") return v;
+	if (typeof v === "boolean") return v ? 1n : 0n;
+	if (typeof v === "number" && Number.isSafeInteger(v)) return BigInt(v);
+	return null;
+}
+
 /**
  * Whether a PARTIAL observation reveals no more than a checkable fact: every two
  * sampled values on the same side of the fact gave the same observation. `samples` are
- * the (value, observation) pairs behind the finding. Values that are not integers cannot
- * be checked, so the fact is taken as written.
+ * the (value, observation) pairs behind the finding. A Boolean counts as 0 or 1. Any other
+ * value that is not an integer (bytes, a struct) cannot be checked against the fact, so the
+ * fact allows nothing, the same rule as a fact the engine cannot read (`unreadFacts`).
  */
 export function factHolds(
 	pred: (v: bigint) => boolean,
 	samples: { v: unknown; k: string }[],
 ): boolean {
 	const seen = new Map<boolean, string>();
-	for (const { v, k } of samples) {
-		if (typeof v !== "bigint") return true;
+	for (const { v: raw, k } of samples) {
+		const v = factValue(raw);
+		if (v === null) return false;
 		const side = pred(v);
 		const prev = seen.get(side);
 		if (prev === undefined) seen.set(side, k);

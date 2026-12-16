@@ -15,7 +15,7 @@ import { readFileSync as readFileSync3 } from "node:fs";
 
 // src/harness.ts
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -593,12 +593,25 @@ function runtimeUrl(indexJs) {
     return pathToFileURL(createRequire(import.meta.url).resolve("@midnight-ntwrk/compact-runtime")).href;
   }
 }
+var KEEP_TMP_ENV = "PROOFKIT_KEEP_TMP";
+var runDir = null;
+function instrumentDir() {
+  if (runDir && existsSync(runDir)) return runDir;
+  runDir = mkdtempSync(join(tmpdir(), "proofkit-"));
+  const dir = runDir;
+  process.once("exit", () => {
+    if (!process.env[KEEP_TMP_ENV]) rmSync(dir, { recursive: true, force: true });
+  });
+  return dir;
+}
 function instrumented(indexJs, rtUrl) {
   const src = readFileSync(indexJs, "utf8");
   const line = /^import \* as __compactRuntime from '@midnight-ntwrk\/compact-runtime';$/m;
   if (!line.test(src)) return { url: pathToFileURL(indexJs).href, logging: false };
   const id = createHash("sha256").update(indexJs).update(src).update(rtUrl).digest("hex").slice(0, 16);
-  const dir = join(tmpdir(), "proofkit", id);
+  const dir = join(instrumentDir(), id);
+  if (existsSync(join(dir, "index.mjs")))
+    return { url: pathToFileURL(join(dir, "index.mjs")).href, logging: true };
   mkdirSync(dir, { recursive: true });
   const wrapper = join(dir, "runtime.mjs");
   const fns = [
@@ -2299,10 +2312,17 @@ function parseFact(fact, input) {
   }
   return null;
 }
+function factValue(v) {
+  if (typeof v === "bigint") return v;
+  if (typeof v === "boolean") return v ? 1n : 0n;
+  if (typeof v === "number" && Number.isSafeInteger(v)) return BigInt(v);
+  return null;
+}
 function factHolds(pred, samples2) {
   const seen = /* @__PURE__ */ new Map();
-  for (const { v, k } of samples2) {
-    if (typeof v !== "bigint") return true;
+  for (const { v: raw, k } of samples2) {
+    const v = factValue(raw);
+    if (v === null) return false;
     const side = pred(v);
     const prev = seen.get(side);
     if (prev === void 0) seen.set(side, k);
@@ -3802,10 +3822,10 @@ import { execFileSync, spawn } from "node:child_process";
 import {
   existsSync as existsSync3,
   mkdirSync as mkdirSync2,
-  mkdtempSync,
+  mkdtempSync as mkdtempSync2,
   readFileSync as readFileSync4,
   readdirSync,
-  rmSync,
+  rmSync as rmSync2,
   statSync
 } from "node:fs";
 import { createRequire as createRequire2 } from "node:module";
@@ -4024,7 +4044,7 @@ async function runScenarios(opts) {
   const ids = readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync3(join3(root, d.name, "answer.json"))).map((d) => d.name).sort();
   const limit = opts.timeoutSeconds ?? DEFAULT_CORPUS_TIMEOUT_S;
   const scenarios = [];
-  const tmp = mkdtempSync(join3(tmpdir2(), "proofkit-scenarios-"));
+  const tmp = mkdtempSync2(join3(tmpdir2(), "proofkit-scenarios-"));
   try {
     const plans2 = [];
     for (const id of ids) {
@@ -4082,7 +4102,7 @@ async function runScenarios(opts) {
       scenarios.push(result);
     }
   } finally {
-    rmSync(tmp, { recursive: true, force: true });
+    rmSync2(tmp, { recursive: true, force: true });
   }
   const all = scenarios.flatMap((s) => s.contracts);
   const holed = all.filter((c) => c.variant === "holed");
@@ -4218,8 +4238,8 @@ function runChild(dir, out, timeoutMs, specArgs = ["--no-spec"]) {
 async function runCorpus(root, opts = {}) {
   const limit = opts.timeoutSeconds ?? DEFAULT_CORPUS_TIMEOUT_S;
   const rows = [];
-  const tmp = mkdtempSync(join3(tmpdir2(), "proofkit-corpus-"));
-  const cleanup = () => rmSync(tmp, { recursive: true, force: true });
+  const tmp = mkdtempSync2(join3(tmpdir2(), "proofkit-corpus-"));
+  const cleanup = () => rmSync2(tmp, { recursive: true, force: true });
   const onSignal = (sig) => {
     cleanup();
     process.kill(process.pid, sig);
@@ -5238,7 +5258,15 @@ if (process.env[RELAUNCHED] === "1" && process.channel) {
   process.on("disconnect", () => process.exit(2));
   delete process.env[RELAUNCHED];
 }
-relaunched().then((code) => code ?? main(process.argv.slice(2))).then(
+function exitOnSignals() {
+  for (const s of ["SIGINT", "SIGTERM", "SIGHUP"])
+    process.once(s, () => process.exit(128 + (constants.signals[s] ?? 0)));
+}
+relaunched().then((code) => {
+  if (code !== null) return code;
+  exitOnSignals();
+  return main(process.argv.slice(2));
+}).then(
   (code) => process.exit(code),
   (e) => {
     process.stderr.write(`${e.stack ?? e}

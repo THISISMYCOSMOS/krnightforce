@@ -655,6 +655,29 @@ describe("plan map", () => {
 		expect(v.counts?.untestable).toBe(1);
 	});
 
+	it("counts a value shared with a verifier that has nothing to check against as not tested (review #7)", () => {
+		const report = {
+			units: [
+				{
+					circuit: "check",
+					status: "tested",
+					inputs: [{ input: "witness:age", status: "tested", findings: [] }],
+				},
+			],
+			verifierChecks: [
+				{ input: "witness:age", shareWith: "pharmacy", status: "missing", circuits: [] },
+			],
+			summary: { failures: 0, untestable: 0, runs: 1 },
+		};
+		const v = planMap.view(
+			{ hidden: [{ input: "witness:age", shareWith: "pharmacy" }] },
+			report,
+			"A",
+		);
+		expect(v.counts?.untestable).toBe(1);
+		expect(v.untested.length).toBe(1);
+	});
+
 	it("does not show a one-to-one value that is not a hash output as hidden", () => {
 		// Codex review C6: disclose(secret() * 2) is a TAG with derived "direct"; it can be
 		// worked back, so the map must not draw it as only a masked value.

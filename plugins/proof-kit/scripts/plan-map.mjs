@@ -492,7 +492,12 @@ function runView(spec, report, title) {
 				(report.summary?.untestable ?? 0) +
 				(report.summary?.untestableCircuits ?? 0) +
 				items.filter((it) =>
-					["untestable-unread", "untestable-range", "note-ledger-path"].includes(it.row),
+					[
+						"untestable-unread",
+						"untestable-range",
+						"note-ledger-path",
+						"verifier-missing",
+					].includes(it.row),
 				).length,
 			assumed: report.summary?.assumed ?? 0,
 			unshown: items.filter((it) => it.row === "note-tag-direct").length,

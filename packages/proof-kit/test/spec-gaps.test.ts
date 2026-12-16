@@ -93,6 +93,28 @@ describe("J1: a fact allows only what it says", () => {
 		expect(covers(sentence, "c", "witness:z", partial, follows)).toBe(false);
 	});
 
+	it("reads a Boolean sample as 0 or 1, and allows nothing for samples it cannot compare (review #12)", () => {
+		const flag: PrivacySpec = {
+			mayReveal: [{ circuit: "c", input: "witness:flag", kind: "fact", fact: "flag == 1" }],
+		};
+		// The observation follows the flag: exactly what "flag == 1" says.
+		const follows = [
+			{ v: true, k: "a" },
+			{ v: false, k: "b" },
+		];
+		expect(covers(flag, "c", "witness:flag", partial, follows)).toBe(true);
+		// Two true samples that look different: more than the fact.
+		expect(covers(flag, "c", "witness:flag", partial, [...follows, { v: true, k: "c" }])).toBe(
+			false,
+		);
+		// Bytes cannot be compared with "z < 50": the fact is not taken as written.
+		const bytes = [
+			{ v: new Uint8Array([1]), k: "a" },
+			{ v: new Uint8Array([2]), k: "b" },
+		];
+		expect(covers(s, "c", "witness:z", partial, bytes)).toBe(false);
+	});
+
 	it("fails which half of the zones moves a counter when the fact only says zone < 100", async () => {
 		const c = await loadCompiled(fixture("fact_zone"));
 		const loose = spec({

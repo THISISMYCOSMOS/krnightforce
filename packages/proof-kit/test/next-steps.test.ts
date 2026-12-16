@@ -250,6 +250,22 @@ describe("next-steps guide", () => {
 		expect(text).toContain("- [fail-recoverable] register · witness:plate (2 findings)\n  Means:");
 	});
 
+	it("shows the Stop hook a value shared with a verifier that has nothing to check against (review #7)", () => {
+		const report = {
+			spec: "privacy-spec.json",
+			units: [],
+			verifierChecks: [
+				{ input: "witness:age", shareWith: "pharmacy", status: "missing", circuits: [] },
+			],
+		};
+		const text = nextSteps.guideText(report, { hook: true });
+		expect(text).toContain("- [verifier-missing] witness:age");
+		expect(text).toContain("pharmacy");
+		// A verifier that has its commitment on chain is not a hook item.
+		const ok = { ...report, verifierChecks: [{ ...report.verifierChecks[0], status: "ok" }] };
+		expect(nextSteps.guideText(ok, { hook: true })).toBe("");
+	});
+
 	it("says when a circuit took no hidden input, and leaves it out of the hook", () => {
 		const report = {
 			spec: "privacy-spec.json",
