@@ -1352,7 +1352,8 @@ describe.skipIf(!bash)("Stop hook", () => {
 			await sleep(round * 300);
 			const b = runHook({ session_id: "b" });
 			const [ra, rb] = await Promise.all([a, b]);
-			expect([ra.status, rb.status]).toEqual([0, 0]);
+			expect(ra.status, ra.stderr).toBe(0);
+			expect(rb.status, rb.stderr).toBe(0);
 			const outs = [ra.stdout, rb.stdout].filter((o) => o.trim());
 			expect(outs).toHaveLength(1);
 			const said = JSON.parse(outs[0]);

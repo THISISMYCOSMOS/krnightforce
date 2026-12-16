@@ -162,7 +162,9 @@ if ! printf '%s\n' "$TABLE" | has_spec && ! has_spec "$STATE/specs.tsv" 2>/dev/n
 fi
 ENGINE=$(pk_engine_cmd "$PROJECT_ROOT") || ENGINE=""
 
-mkdir -p "$STATE"
+# Two stops at once both create it: a mkdir -p that loses that race can fail (some coreutils
+# report the folder the other run just made), so a second try settles it.
+mkdir -p "$STATE" 2>/dev/null || mkdir -p "$STATE"
 # The cache is ours, not the user's: keep it out of their git status and commits.
 [ -e .proofkit-cache/.gitignore ] || printf '*\n' >.proofkit-cache/.gitignore
 
