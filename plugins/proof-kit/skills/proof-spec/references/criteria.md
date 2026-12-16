@@ -2,10 +2,10 @@
 
 Twelve criteria for a Compact contract's privacy design. Each has a source and a check:
 
-- **verdict**: an attack test checks it. Breaking it shows up as a failure in `/proof:attack`.
+- **verdict**: an attack test checks it. Breaking it shows up as a failure in `/proof-kit:attack`.
 - **guidance**: no attack checks it. Show it in the design proposal; never report it as pass or fail.
 
-Sources: Kachina (state split, leakage description), the compiler probe (`docs/design-guide/compiler-probe/`, compiler 0.36.0), official Midnight docs, the midnight-expert threat catalog, and real mistakes seen in hackathon projects (not named).
+Sources: Kachina (state split, leakage description), compiler probes (small contracts compiled to check one rule each; compiler 0.36.0, every probe giving the same result under 0.36.1; ids such as p05b), official Midnight docs, the midnight-expert threat catalog, and real mistakes seen in hackathon projects (not named).
 
 ## A. What goes where
 
@@ -20,10 +20,10 @@ Sources: Kachina (state split, leakage description), the compiler probe (`docs/d
 | # | Criterion | Check | Source |
 | --- | --- | --- | --- |
 | 4 | A hidden value that must be kept on the ledger is stored as a commitment with a nonce, not as a hash. | verdict: A2 | Probe p04b (`disclose(persistentHash(small))` compiles); real mistakes (health data, coordinates) |
-| 5 | The nonce is fresh per value and kept by the user; never constant, zero or derived from the secret. | verdict: A2 (constant), A3 for reuse (planned) | Probe p05b, p05c, p19; official docs "never reuse randomness" |
+| 5 | The nonce is fresh per value and kept by the user; never constant, zero or derived from the secret. | verdict: A2 (constant); reuse is not tested (design check) | Probe p05b, p05c, p19; official docs "never reuse randomness" |
 | 6 | Only the fact the design needs is disclosed (`age >= 18`, not `age`). | verdict: A1 against the spec | Official docs on explicit disclosure; probe p26 |
 | 7 | A hidden value never chooses which ledger cell is touched. | verdict: A5 | Probe p02 (needs `disclose()` but then compiles) |
-| 8 | A one-time action uses a nullifier that mixes a domain tag, a scope (poll, round) and the secret. | verdict: A3 (planned) | Zexe serial numbers; official docs on round-based unlinkability |
+| 8 | A one-time action uses a nullifier that mixes a domain tag, a scope (poll, round) and the secret. | not tested (design check) | Zexe serial numbers; official docs on round-based unlinkability |
 | 9 | When hiding inside a group (Merkle membership), the group is large enough. | guidance | Official docs: "a tree with three leaves gives almost no privacy" |
 
 ## C. Who vouches
@@ -53,7 +53,7 @@ The engine adds `criteria` to each failing finding:
 
 When reporting a failure, name the criterion and give the matching pattern from `patterns.md` (pitfall first).
 
-## Works / does not work (compiler 0.36.0)
+## Works / does not work (compiler 0.36.1)
 
 Show the rows that apply to the design.
 

@@ -14,12 +14,12 @@
 // limitations under the License.
 
 import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { promisify } from "node:util";
+import { afterEach, describe, expect, it } from "vitest";
 import { attack, loadCompiled, loadSpec } from "../src/index.js";
 
 /**
@@ -88,6 +88,10 @@ const planMap = (await import(
 	resultFor: (report: unknown, input: string, places?: Set<string>, ranged?: boolean) => unknown;
 	stepName: (does: string) => string;
 };
+
+// The page is in English unless PROOFKIT_LANG=ko; the tests below set it themselves.
+// biome-ignore lint/performance/noDelete: an unset variable, not the string "undefined"
+delete process.env.PROOFKIT_LANG;
 
 const specFile = fileURLToPath(
 	new URL("./fixtures/split-witness.privacy-spec.json", import.meta.url),
@@ -165,8 +169,8 @@ describe("plan map", () => {
 	it("never reads an empty difference list as safe", () => {
 		const report = { units: [], summary: { failures: 0, untestable: 0, runs: 0 } };
 		const html = planMap.render(spec, [planMap.view(spec, report, "A")]);
-		expect(html).toContain("테스트하지 않은 항목");
-		expect(html).toContain("테스트 범위에만 해당합니다");
+		expect(html).toContain("What was not tested");
+		expect(html).toContain("Results cover only what the");
 		expect(html).not.toContain("<script src");
 	});
 
@@ -175,19 +179,19 @@ describe("plan map", () => {
 		expect(v.pending).toBe(true);
 		const results = v.places.flatMap((p) => p.values).map((x) => x.result.text);
 		expect(results.length).toBe(4);
-		expect(new Set(results)).toEqual(new Set(["실행 전"]));
+		expect(new Set(results)).toEqual(new Set(["not run yet"]));
 		const html = planMap.render(spec, [v]);
-		expect(html).toContain("아직 실행하지 않았습니다");
+		expect(html).toContain("Not run yet.");
 		expect(v.counts).toBeNull();
 	});
 
 	it("shows a plan still being made: steps, and the values that have no place yet", () => {
-		// What /proof:spec saves right after step 1: the story only.
+		// What /proof-kit:spec saves right after step 1: the story only.
 		const draft = { contract: "pass.compact", story: spec.story };
 		const v = planMap.view(draft, null, "A", "privacy-spec.json");
 		expect(v.progress).toEqual({ steps: 2, placed: 0, undecided: 4 });
 		expect(v.undecided?.map((x) => x.label)).toEqual(["발급자 비밀", "생년", "패스 비밀", "시즌"]);
-		expect(new Set(v.undecided?.map((x) => x.result.text))).toEqual(new Set(["위치 미정"]));
+		expect(new Set(v.undecided?.map((x) => x.result.text))).toEqual(new Set(["no place yet"]));
 		// After the user agreed to one item: it moves to its place, the rest stay open.
 		const next = { ...draft, hidden: [{ input: "witness:birth_year" }] };
 		const v2 = planMap.view(next, null, "A", "privacy-spec.json");
@@ -196,7 +200,7 @@ describe("plan map", () => {
 		expect(planMap.undecided(next)).not.toContain("witness:birth_year");
 		// The finished spec leaves nothing open.
 		expect(planMap.undecided(spec)).toEqual([]);
-		expect(planMap.render(draft, [v])).toContain("위치 미정");
+		expect(planMap.render(draft, [v])).toContain("no place yet");
 	});
 
 	it("puts the plan check on the plan: sentence types, open choices, lifecycle answers", () => {
@@ -216,7 +220,7 @@ describe("plan map", () => {
 			},
 		};
 		const c = planMap.planCheck(auction);
-		expect(c.steps.map((x) => x.type)).toEqual(["본인 값에 관한 사실", "비교", null]);
+		expect(c.steps.map((x) => x.type)).toEqual(["fact about one's own value", "comparison", null]);
 		// A comparison of several people's hidden values is open until the user's choice is written.
 		expect(c.steps.map((x) => x.open)).toEqual([false, true, false]);
 		expect(c.open).toBe(1);
@@ -230,9 +234,9 @@ describe("plan map", () => {
 		]);
 		expect(c.unhandled).toBe(4);
 		const html = planMap.render(auction, [planMap.view(auction, null, "A")]);
-		expect(html).toContain("미결정");
-		expect(html).toContain("재입찰 없음 (가정)");
-		expect(html).toContain("미처리");
+		expect(html).toContain("undecided");
+		expect(html).toContain("재입찰 없음 (assumed)");
+		expect(html).toContain("not handled");
 
 		const settled = structuredClone(auction);
 		Object.assign(settled.story.steps[1], { needs: "커밋 뒤 공개, 공개하지 않으면 탈락" });
@@ -266,10 +270,10 @@ describe("plan map", () => {
 		expect(c.conflicts[0].open).toBe(true);
 		expect(c.open).toBe(2);
 		const html = planMap.render(ticket, [planMap.view(ticket, null, "A")]);
-		expect(html).toContain("비공개의 이점");
-		expect(html).toContain("도입 주체(주최자)가 얻는 이점 없음");
+		expect(html).toContain("Benefit of privacy");
+		expect(html).toContain("the adopter (주최자) gains nothing");
 		expect(html).toContain("분실하면 재발급 ↔ 누가 가진 표인지 아무도 모름");
-		expect(html).toContain("<b>재발급</b> 새 표 발급, 옛 표는 무효 목록에 올림");
+		expect(html).toContain("<b>reissue</b> 새 표 발급, 옛 표는 무효 목록에 올림");
 
 		const settled = structuredClone(ticket);
 		settled.story.benefit.gains.주최자 = "암표 신고가 줄어듦";
@@ -332,12 +336,12 @@ describe("plan map", () => {
 		const views = [planMap.view(s2, null, "A")];
 		const html = planMap.render(s2, views);
 		expect(html).toContain('"flow":[');
-		expect(html).toContain("참여자별로 아는 정보 1줄");
-		expect(html).toContain("확인 전");
-		expect(html).toContain("이 설계의 한계 2개");
-		expect(html).toContain("추천안을 적용한 항목 3개");
-		expect(html).toContain("해결할 충돌 · 양도 때 실명 확인 ↔ 주최자도 모름");
-		expect(html).toContain("드러나는 정보 · 주최자가 받는 사람의 실명을 앎");
+		expect(html).toContain("What each participant knows: 1 row(s)");
+		expect(html).toContain("not confirmed yet");
+		expect(html).toContain("Limits of this design: 2");
+		expect(html).toContain("Set by recommendation: 3");
+		expect(html).toContain("Conflict to resolve · 양도 때 실명 확인 ↔ 주최자도 모름");
+		expect(html).toContain("What is revealed · 주최자가 받는 사람의 실명을 앎");
 		// The page data carries the count for the headline and the tags for the cards.
 		expect(html).toContain('"clash":1');
 		expect(html).toMatch(/"clash":true/);
@@ -350,8 +354,8 @@ describe("plan map", () => {
 		const y = planMap.planExtras(done);
 		expect(y).toMatchObject({ reviewed: true, clashOpen: 0, knows: { confirmed: true } });
 		const html2 = planMap.render(done, [planMap.view(done, null, "A")]);
-		expect(html2).toContain("결정 완료");
-		expect(html2).not.toContain("<b>참여자별로 아는 정보</b> · 확인 전");
+		expect(html2).toContain("Decided");
+		expect(html2).not.toContain("<b>What each participant knows</b> · not confirmed yet");
 		// A step a person takes outside the contract has no circuit and says so.
 		const people: Spec = structuredClone(s2);
 		people.story.steps.splice(1, 0, {
@@ -362,13 +366,13 @@ describe("plan map", () => {
 		const withPeople = planMap.render(people, [planMap.view(people, null, "A")]);
 		expect(planMap.planExtras(people).flow[1]).toMatchObject({ name: "신청 심사", uses: [] });
 		expect(withPeople).toContain('"n":"신청 심사","a":"운영자","s":"신청 서류","u":[],"off":true');
-		expect(html).not.toContain(">체인 밖<");
+		expect(html).not.toContain(">off chain<");
 		// A spec without any of these fields draws no empty boxes.
 		const plain = planMap.render(spec, [planMap.view(spec, null, "A")]);
 		for (const t of [
-			"참여자별로 아는 정보",
-			"이 설계의 한계",
-			"추천안을 적용한 항목",
+			"What each participant knows",
+			"Limits of this design",
+			"Set by recommendation",
 			'class="clash',
 		]) {
 			expect(plain).not.toContain(t);
@@ -407,17 +411,20 @@ describe("plan map", () => {
 		expect(v.clues?.[0].step).toBe("시즌 입장");
 		// The spec lines no attack reads are listed under who checks them, in the user's words.
 		expect(v.who?.mx.map((x) => [x.name, x.sub])).toEqual([
-			["시즌 입장 ↔ 시즌 입장", "서로 연결되면 안 되는 동작"],
-			["패스 비밀", "값을 보증하는 주체 · 발급자"],
-			["사칭·권한", "호출 권한 확인 · 모든 계약 공통"],
+			["시즌 입장 ↔ 시즌 입장", "actions that must not be linked"],
+			["패스 비밀", "who vouches for the value · 발급자"],
+			["Impersonation and permissions", "who may call each step · every contract"],
 		]);
 		// The clue is counted on its pair, but linking itself was not tested.
-		expect(v.who?.mx[0].state).toBe("Proof Kit 단서 1건, 연결 시험 없음");
-		expect(v.who?.mx[1].state).toBe("Proof Kit 보증 확인 시험 없음");
-		expect(v.who?.none[0]).toMatchObject({ name: "입장이 언제 일어났는지", sub: "감수하기로 한 노출" });
+		expect(v.who?.mx[0].state).toBe("Proof Kit: 1 clue(s), no linking test");
+		expect(v.who?.mx[1].state).toBe("Proof Kit: no vouching test");
+		expect(v.who?.none[0]).toMatchObject({
+			name: "입장이 언제 일어났는지",
+			sub: "exposure accepted",
+		});
 		const html = planMap.render(s, [v]);
-		expect(html).toContain("동작을 연결할 수 있는 단서");
-		expect(html).toContain("참고 항목입니다");
+		expect(html).toContain("Linking clues");
+		expect(html).toContain("For reference.");
 	});
 
 	it("names who checks each promise, and never calls a review area checked", () => {
@@ -458,26 +465,33 @@ describe("plan map", () => {
 		const who = v.who as NonNullable<View["who"]>;
 		// Run and seen: Proof Kit. Declared but not read in this run: not Proof Kit's to claim.
 		expect(who.pk.map((x) => [x.name, x.state])).toEqual([
-			["PIN", "가린 값만 기록됨"],
-			["모임", "명세대로 공개"],
+			["PIN", "only a masked value is recorded"],
+			["모임", "public, as the spec allows"],
 		]);
-		expect(who.mx.map((x) => x.name)).toEqual(["별명", "사칭·권한"]);
-		expect(who.mx[0].state).toBe("Proof Kit 테스트 안 함 (이번 실행에서 안 읽힘)");
+		expect(who.mx.map((x) => x.name)).toEqual(["별명", "Impersonation and permissions"]);
+		expect(who.mx[0].state).toBe("Proof Kit not tested (not read in this run)");
 		// Only steps on chain are named for the caller check; the off-chain trade is not. The
 		// review looks for an authorization check in code, not for the spec's actors.
-		expect(who.mx[1].why).toContain("명세에 적은 수행자와 맞는지는 검토하지 않습니다");
-		expect(who.mx[1].why).toContain("모임 가입(회원)");
+		expect(who.mx[1].why).toContain(
+			"Whether that matches the actor written in the spec is not reviewed",
+		);
+		expect(who.mx[1].why).toContain("모임 가입 (회원)");
 		expect(who.mx[1].why).not.toContain("물건 직거래");
-		expect(who.none.map((x) => x.name)).toEqual(["가입 시각", "증명 서버", "지갑·수수료 기록"]);
+		expect(who.none.map((x) => x.name)).toEqual([
+			"가입 시각",
+			"Proof server",
+			"Wallet and fee records",
+		]);
 		// A review area is never reported as a result.
-		for (const x of [...who.mx, ...who.none]) expect(`${x.state} ${x.why}`).not.toMatch(/확인됨|통과/);
+		for (const x of [...who.mx, ...who.none])
+			expect(`${x.state} ${x.why}`).not.toMatch(/확인됨|통과|verified|passed|confirmed/);
 		const html = planMap.render(s, [v]);
-		expect(html).toContain("약속별 확인 주체");
-		expect(html).toContain("실행 여부와 결과는 이 지도에 나오지 않습니다");
+		expect(html).toContain("Who checks each promise");
+		expect(html).toContain("whether it ran and what it found are not on this map");
 		// Before a run every placed value waits for Proof Kit, and the gaps are already listed.
 		const p = planMap.view(s, null, "A").who as NonNullable<View["who"]>;
-		expect(p.pk.map((x) => x.state)).toEqual(["실행 전", "실행 전", "실행 전"]);
-		expect(p.mx.map((x) => x.name)).toEqual(["사칭·권한"]);
+		expect(p.pk.map((x) => x.state)).toEqual(["not run yet", "not run yet", "not run yet"]);
+		expect(p.mx.map((x) => x.name)).toEqual(["Impersonation and permissions"]);
 		expect(p.none).toHaveLength(3);
 	});
 
@@ -506,18 +520,18 @@ describe("plan map", () => {
 		// No spec at all: every value is the code's own, and the failure is still Proof Kit's result.
 		const bare = planMap.view(null, report, "A").who as NonNullable<View["who"]>;
 		expect(bare.pk.map((x) => [x.name, x.sub, x.st])).toEqual([
-			["pin", "약속에 없음", "diff"],
-			["nick", "약속에 없음", "ok"],
+			["pin", "not in the promise", "diff"],
+			["nick", "not in the promise", "ok"],
 		]);
 		// A spec that places one value: the other one is listed after it, not dropped.
 		const s = { hidden: [{ input: "witness:nick" }] };
 		const placed = planMap.view(s, report, "A").who as NonNullable<View["who"]>;
 		expect(placed.pk.map((x) => [x.name, x.sub])).toEqual([
-			["nick", "비공개"],
-			["pin", "약속에 없음"],
+			["nick", "private"],
+			["pin", "not in the promise"],
 		]);
 		const html = planMap.render(null, [planMap.view(null, report, "A")]);
-		expect(html).toContain('"sub":"약속에 없음"');
+		expect(html).toContain('"sub":"not in the promise"');
 	});
 
 	it("marks a place set by recommendation, and a promised value the code no longer has", () => {
@@ -532,7 +546,7 @@ describe("plan map", () => {
 		expect(nonce.assumed).toBe(true);
 		expect(nonce.why).toBe("난수는 기기에만 두는 것이 기본");
 		expect(seat.assumed).toBe(false);
-		expect(planMap.render(s, [pending])).toContain("추천안 적용");
+		expect(planMap.render(s, [pending])).toContain("by recommendation");
 		// After the run: the code takes a value the plan never named, and dropped one it did
 		// (the compiled contract no longer declares witness:nonce).
 		const build = mkdtempSync(join(tmpdir(), "plan-map-gone-"));
@@ -560,8 +574,8 @@ describe("plan map", () => {
 		};
 		const v = planMap.view(s, report, "A");
 		expect(v.places[0].values.map((x) => x.result.text)).toEqual([
-			"코드에 없음",
-			"체인에 기록이 남지 않음",
+			"not in the code",
+			"nothing recorded on chain",
 		]);
 		expect(v.unlisted.map((x) => x.input)).toEqual(["witness:extra"]);
 	});
@@ -588,7 +602,7 @@ describe("plan map", () => {
 		];
 		const report = { contract: build, units, summary: { failures: 0, untestable: 0, runs: 3 } };
 		const r = planMap.resultFor(report, "witness:pin") as { st: string; text: string };
-		expect(r).toEqual({ st: "untested", text: "테스트 안 함 (이번 실행에서 안 읽힘)" });
+		expect(r).toEqual({ st: "untested", text: "not tested (not read in this run)" });
 		// A report whose build cannot be read says the same: unknown is not "gone".
 		expect(planMap.resultFor({ units }, "witness:pin")).toEqual(r);
 		const v = planMap.view(s, report, "A");
@@ -622,9 +636,15 @@ describe("plan map", () => {
 		];
 		const report = { contract: build, units, summary: { failures: 0, untestable: 0, runs: 3 } };
 		const r = planMap.resultFor(report, "witness:cred_path") as { st: string; text: string };
-		expect(r).toEqual({ st: "untested", text: "테스트 안 함 (경로 값은 직접 공격하지 않음)" });
+		expect(r).toEqual({
+			st: "untested",
+			text: "not tested (path values are not attacked directly)",
+		});
 		// The setup line the report keeps is enough when the build cannot be read.
-		const moved = { units, setup: { witnesses: ["cred_path = path of its leaf in the ledger's Merkle tree"] } };
+		const moved = {
+			units,
+			setup: { witnesses: ["cred_path = path of its leaf in the ledger's Merkle tree"] },
+		};
 		expect(planMap.resultFor(moved, "witness:cred_path")).toEqual(r);
 		const v = planMap.view({ hidden: [{ input: "witness:cred_path" }] }, report, "A");
 		expect(v.counts?.untestable).toBe(1);
@@ -663,7 +683,7 @@ describe("plan map", () => {
 		});
 		expect(planMap.resultFor(tag("direct"), "witness:secret")).toEqual({
 			st: "untested",
-			text: "가려졌는지 미확인 (해시 없이 기록됨)",
+			text: "masking not confirmed (recorded without a hash)",
 		});
 		expect((planMap.resultFor(tag("hash"), "witness:secret") as { st: string }).st).toBe("ok");
 		// Codex review C3: a spec range on a value the engine took as a secret from its name.
@@ -671,11 +691,11 @@ describe("plan map", () => {
 		(secret.units[0].inputs[0] as Record<string, unknown>).entropy = "secret";
 		expect(planMap.resultFor(secret, "witness:secret", new Set(), true)).toEqual({
 			st: "untested",
-			text: "테스트 안 함 (명세 범위로 시험 못 함)",
+			text: "not tested (the spec's range could not be tried)",
 		});
 		const v = planMap.view({ hidden: [{ input: "witness:secret" }] }, tag("direct"), "A");
 		expect(v.counts?.unshown).toBe(1);
-		expect(planMap.render(null, [v])).toContain("가려졌는지 미확인");
+		expect(planMap.render(null, [v])).toContain("masking not confirmed");
 	});
 
 	it("reloads an open page only with --live, and only when what it shows changed", async () => {
@@ -817,19 +837,91 @@ describe("plan map", () => {
 			expect(holed.diffs.map((d) => d.name).sort()).toEqual(["생년", "패스 비밀"]);
 			for (const d of holed.diffs) {
 				expect(d.step).toBe("시즌 입장");
-				expect(d.meaning).toContain("두 번 이상 읽습니다");
+				expect(d.meaning).toContain("more than once");
 				expect(d.next).toContain("Read a secret witness once");
 			}
 			// A split read on a vouched value is Proof Kit's own finding on that promise.
-			const vouch = (v: View) => v.who?.mx.find((x) => x.sub.startsWith("값을 보증하는 주체"));
-			expect(vouch(holed)?.state).toBe("Proof Kit 약속과 다름 1건, 보증 확인 시험 없음");
-			expect(vouch(fixed)?.state).toBe("Proof Kit 보증 확인 시험 없음");
+			const vouch = (v: View) =>
+				v.who?.mx.find((x) => x.sub.startsWith("who vouches for the value"));
+			expect(vouch(holed)?.state).toBe("Proof Kit: differs from the promise 1, no vouching test");
+			expect(vouch(fixed)?.state).toBe("Proof Kit: no vouching test");
 			// (4) the fixed version has no difference, and the untested line is still there
 			expect(fixed.diffs).toEqual([]);
 			const html = planMap.render(spec, [holed, fixed]);
-			expect(html).toContain("테스트한 범위에서 약속과 다른 값이 없었습니다.");
-			expect(html).toContain("테스트 범위에만 해당합니다");
+			expect(html).toContain("No value differed from the promise in what was tested.");
+			expect(html).toContain("Results cover only what the");
 		},
 		120_000,
 	);
+});
+
+describe("plan map language (PROOFKIT_LANG)", () => {
+	afterEach(() => {
+		// biome-ignore lint/performance/noDelete: an unset variable, not the string "undefined"
+		delete process.env.PROOFKIT_LANG;
+	});
+
+	it("draws in English by default", () => {
+		const v = planMap.view(spec, null, "A", "privacy-spec.json");
+		const html = planMap.render(spec, [v]);
+		expect(html).toContain('<html lang="en">');
+		expect(html).toContain("Privacy map</title>");
+		expect(html).toContain('"notRun":"not run yet"');
+		expect(html).not.toContain("Pretendard-");
+		expect(html).not.toContain('font-family:"Pretendard"');
+		expect(html).not.toContain("실행 전");
+	});
+
+	it("draws in Korean with PROOFKIT_LANG=ko, labels and particles included", () => {
+		process.env.PROOFKIT_LANG = "ko";
+		const v = planMap.view(spec, null, "A", "privacy-spec.json");
+		expect(new Set(v.places.flatMap((p) => p.values).map((x) => x.result.text))).toEqual(
+			new Set(["실행 전"]),
+		);
+		const html = planMap.render(spec, [v]);
+		expect(html).toContain('<html lang="ko">');
+		expect(html).toContain("프라이버시 지도</title>");
+		// Korean text uses the system font stack; no Korean font is embedded.
+		expect(html).not.toContain("Pretendard");
+		expect(html).toContain('"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR"');
+		expect(html).toContain('"todoNoPlace":"위치 미정 {n}개"');
+		// A plan sentence whose type needs a decision: the Korean particle follows the noun.
+		const auction = {
+			story: {
+				steps: [{ actor: "주최자", does: "최고가 낙찰", circuit: "settle", type: "compare" }],
+			},
+		};
+		const page = planMap.render(auction, [planMap.view(auction, null, "A")]);
+		expect(page).toContain("먼저 정할 것 1건");
+		expect(page).toContain("미결정");
+		expect(page).toContain("주최자가 필요합니다.");
+	});
+
+	it("uses the engine's Korean meaning and next step in a Korean run map", async () => {
+		const s = loadSpec(specFile);
+		const report = await attack(await loadCompiled(managed("holed")), { spec: s });
+		process.env.PROOFKIT_LANG = "ko";
+		const holed = planMap.view(spec, report, "A");
+		for (const d of holed.diffs) expect(d.meaning).toContain("두 번 이상 읽습니다");
+		expect(holed.who?.mx.map((x) => x.name)).toContain("사칭·권한");
+		// biome-ignore lint/performance/noDelete: an unset variable, not the string "undefined"
+		delete process.env.PROOFKIT_LANG;
+		const en = planMap.view(spec, report, "A");
+		for (const d of en.diffs) expect(d.meaning).toContain("more than once");
+	}, 120_000);
+
+	it("keeps the five map colors in step with the engine's table", async () => {
+		const plugin = (await import(
+			new URL("../../../plugins/proof-kit/scripts/labels.mjs", import.meta.url).href
+		)) as { CLASS_LABELS: Record<string, Record<string, string>>; LABELS: Record<string, unknown> };
+		const { LABELS } = await import("../src/labels.js");
+		expect(plugin.CLASS_LABELS.en).toEqual(LABELS.en.cls);
+		expect(plugin.CLASS_LABELS.ko).toEqual(LABELS.ko.cls);
+		// Every key of the English table has a Korean entry, and the other way round.
+		const keys = (o: unknown, p = ""): string[] =>
+			Object.entries(o as Record<string, unknown>).flatMap(([k, v]) =>
+				v && typeof v === "object" && !Array.isArray(v) ? keys(v, `${p}${k}.`) : [`${p}${k}`],
+			);
+		expect(keys(plugin.LABELS.ko).sort()).toEqual(keys(plugin.LABELS.en).sort());
+	});
 });

@@ -14,7 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# The /proof:attack steps in one script, so the skill does not have to spell them out.
+# The /proof-kit:attack steps in one script, so the skill does not have to spell them out.
 #   run-attack.sh <contract.compact> [--spec <privacy-spec.json>] [--out-dir <dir>]
 # 1. compiles with --skip-zk (COMPACTC, compactc or `compact compile`)
 # 2. checks that the project has @midnight-ntwrk/compact-runtime
@@ -30,6 +30,9 @@ set -u
 
 ROOT="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 ENGINE="$ROOT/engine/proofkit.mjs"
+# pk_runtime_install: the runtime the messages ask for (compact-toolchain.txt).
+# shellcheck source=SCRIPTDIR/hooks/_common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/hooks/_common.sh"
 
 src=""
 spec=""
@@ -101,13 +104,13 @@ fi
 
 # 2. Runtime, loaded by the engine from the project.
 if ! node -e "require.resolve('@midnight-ntwrk/compact-runtime',{paths:[process.argv[1]]})" "$out" >/dev/null 2>&1; then
-	echo "STOP: the project has no @midnight-ntwrk/compact-runtime. Run: npm install @midnight-ntwrk/compact-runtime@0.21.0 (the runtime Compact compiler 0.36.0 needs; a plain install brings a newer one that rejects this output), then run this again. No verdict."
+	echo "STOP: the project has no @midnight-ntwrk/compact-runtime. Run: $(pk_runtime_install), then run this again. No verdict."
 	exit 2
 fi
 
 # 3. Attack. Without --spec, use the spec the Stop hook would use (spec-for.mjs: <name>.privacy-spec.json
 # beside the contract, privacy-spec.json beside it, or a spec elsewhere whose "contract" names it),
-# so /proof:attack and the hook judge a contract against the same promise.
+# so /proof-kit:attack and the hook judge a contract against the same promise.
 if [ -z "$spec" ] && [ -e "$ROOT/scripts/hooks/spec-for.mjs" ]; then
 	rel="$(node -e 'console.log(require("path").relative(process.cwd(), require("path").resolve(process.argv[1])).split(require("path").sep).join("/"))' "$src")"
 	found="$(node "$ROOT/scripts/hooks/spec-for.mjs" . 2>/dev/null | awk -F '\t' -v c="$rel" '$1 == "C" && $2 == c { print $3; exit }')"

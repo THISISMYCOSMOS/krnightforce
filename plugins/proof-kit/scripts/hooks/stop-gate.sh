@@ -15,36 +15,60 @@
 # limitations under the License.
 set -euo pipefail
 
-# Stop hook: attack every changed .compact file and block the stop when one has a
-# failure, an untestable input (exit 3, or a hidden value of the spec that no circuit
-# read), or does not compile, since an unchecked contract must not read as a pass.
+# Stop hook: attack every changed .compact file that a privacy-spec.json judges, and block the
+# stop when one has a failure, an untestable input (exit 3, or a hidden value of the spec that no
+# circuit read), or does not compile, since an unchecked contract must not read as a pass.
 #
-# Changed means: modified or untracked in git (outside git, newer than the last run).
+# Opt-in by spec: only a contract that a spec judges (spec-for.mjs: <name>.privacy-spec.json or
+# privacy-spec.json beside it, or a spec elsewhere whose "contract" field names it) is ever
+# compiled, attacked or reported. A contract with no spec is left alone: no run, no block, no
+# notice. A project with no spec at all exits before anything is written. Never looked at:
+# hidden folders, node_modules, target, dist, build, vendor, Library, and every path a pattern
+# in .proofkit-ignore at the project root matches (spec-for.mjs gives the rules).
+# PROOFKIT_STOP_HOOK=off (or 0, false, no) turns the hook off.
+#
+# Changed means: modified or untracked in git (outside git, newer than the last run; at the
+# first run outside git, every contract a spec judges). At most PROOFKIT_STOP_MAX contracts
+# (default 3) are compiled and attacked in one stop; the rest wait for the next stop, and the
+# message says which.
 # Each file content is attacked once: its hash goes to .proofkit-cache/stop-gate/checked,
 # so the same result never blocks twice. A reattempt (stop_hook_active: Claude is continuing
 # because this hook blocked) is checked too, so the map shows the fix in the same turn, but it
 # is never blocked: what is still wrong goes to the user now and to Claude at the next stop.
 # Changed contracts are checked one after another, never in parallel, and the compiler and
-# the engine run at a lower CPU priority (see low below). Exits 0 without blocking on native Windows shells or when the project has no
-# @midnight-ntwrk/compact-runtime, which the bundled engine needs; when changed contracts
-# are skipped for that reason, it says so to the user (systemMessage) instead of passing
-# in silence.
+# the engine run at a lower CPU priority (see low below). Exits 0 without blocking on native
+# Windows shells or when the project has no @midnight-ntwrk/compact-runtime (Node's resolution
+# from the project root, so a monorepo's parent node_modules counts), which the bundled engine
+# needs; when changed contracts are skipped for that reason, it says so to the user
+# (systemMessage) instead of passing in silence.
 #
 # The spec of a contract is part of what was checked (spec-for.mjs finds it: beside the
 # contract, or elsewhere with a "contract" field naming it, and the engine is given it with
 # --spec): a changed spec re-checks the contracts it judges and shows the user the allowed lines it added, since
 # loosening the spec is the easiest way to make a failure disappear. Each result also
-# shows when no spec was used and, for every disclosure the spec allows, the spec's words
-# next to what the engine saw (the engine does not read the fact sentence). These notices
-# never block; they go to the user.
+# shows, for every disclosure the spec allows, the spec's words next to what the engine saw
+# (the engine does not read the fact sentence). These notices never block; they go to the user.
 #
 # When a contract has a spec, its plan map (privacy-map.html beside the spec) is redrawn with the report of this run, so the map made during planning fills in with
 # results as soon as the code exists and again after every change. A spec has one map, so
 # when several contracts of one spec are checked, the map shows the one that most needs
 # attention (a failure, then one that was not tested, then untestable inputs, then no failure
 # but notices to check, then clean), never a clean one over a failure. A contract that does not compile, or that the engine
-# cannot run, leaves no result: its map is redrawn from the spec alone (every value 실행 전),
+# cannot run, leaves no result: its map is redrawn from the spec alone (every value "not run yet"),
 # so an old result never reads as the current one.
+#
+# Outside a Midnight project (pk_is_midnight_project, the same test as compact-core's Stop
+# hook) it exits 0 before reading anything else or writing .proofkit-cache.
+#
+# Time: hooks.json gives it 60 s. A stop with no changed contract takes well under a second; a
+# changed contract takes one compile (about 1 s) and one engine run (1 to 9 s for the test
+# scenarios on a 4-core machine), one contract after another, and at most PROOFKIT_STOP_MAX (3)
+# of them run in one stop. A run cut short by the timeout loses nothing: each contract is
+# recorded only once checked, and the next stop picks up the rest.
+#
+# Next to compact-core: both Stop hooks run side by side and neither reads the other's state.
+# compact-core looks in the transcript for a compile Claude ran; this hook's own compile is not
+# in the transcript, so its block reason asks Claude to compile what it changed itself.
 #
 # Two cases are checked again though git does not list them as changed: the contracts beside
 # a map whose contents differ from those the map was drawn from (a contract put back to its
@@ -55,9 +79,10 @@ set -euo pipefail
 source "$(dirname "$0")/_common.sh"
 
 INPUT=$(cat)
-if pk_windows_notice; then
-	exit 0
-fi
+# The kill switch, before anything else is read.
+case "${PROOFKIT_STOP_HOOK:-}" in
+off | OFF | 0 | false | no) exit 0 ;;
+esac
 command -v node >/dev/null 2>&1 || exit 0
 
 # Read one top-level field of the hook input (no jq needed; node is required anyway).
@@ -71,9 +96,19 @@ process.stdin.on("data", (d) => (t += d)).on("end", () => {
 });' "$1"
 }
 
+# Claude Code sets CLAUDE_PROJECT_DIR for hooks; the input's cwd is read only without it.
+PROJECT_ROOT="${CLAUDE_PROJECT_DIR:-}"
+if [ -z "$PROJECT_ROOT" ]; then PROJECT_ROOT=$(input_field cwd); fi
+
+# Outside a Midnight project there is nothing to check: exit before anything is written or
+# scanned (the same test as compact-core's Stop hook; see pk_is_midnight_project).
+if ! pk_is_midnight_project "$PROJECT_ROOT"; then
+	exit 0
+fi
+if pk_windows_notice; then
+	exit 0
+fi
 STOP_HOOK_ACTIVE=$(input_field stop_hook_active)
-CWD=$(input_field cwd)
-PROJECT_ROOT="${CLAUDE_PROJECT_DIR:-$CWD}"
 
 # A reattempt is checked like any stop (the fix Claude just made must reach the map now, not
 # at the end of the next turn), but never blocked: see the end of this file.
@@ -81,36 +116,43 @@ REATTEMPT=""
 if [ "$STOP_HOOK_ACTIVE" = "true" ]; then
 	REATTEMPT=1
 fi
-ENGINE=$(pk_engine_cmd "$PROJECT_ROOT") || ENGINE=""
 cd "$PROJECT_ROOT" || exit 0
 
 STATE=.proofkit-cache/stop-gate
-mkdir -p "$STATE"
-
 # Which spec judges each contract (spec-for.mjs): one line "C<TAB>contract<TAB>spec" per
-# contract, "O<TAB>spec<TAB>contract field" per spec that judges none. The last run's table is
-# kept, so the contracts a changed or deleted spec judged before are checked again too.
+# contract (spec empty when none), "O<TAB>spec<TAB>contract field" per spec that judges none.
+TABLE=$(node "$PK_PLUGIN_ROOT/scripts/hooks/spec-for.mjs" . 2>/dev/null || true)
+has_spec() { awk -F'\t' '($1 == "C" && $3 != "") || $1 == "O" { f = 1 } END { exit !f }' "$@"; }
+# Opt-in: with no spec in the project now, nor at the last run (a spec just deleted is still
+# said), there is nothing to check and nothing is written.
+if ! printf '%s\n' "$TABLE" | has_spec && ! has_spec "$STATE/specs.tsv" 2>/dev/null; then
+	exit 0
+fi
+ENGINE=$(pk_engine_cmd "$PROJECT_ROOT") || ENGINE=""
+
+mkdir -p "$STATE"
+# The cache is ours, not the user's: keep it out of their git status and commits.
+[ -e .proofkit-cache/.gitignore ] || printf '*\n' >.proofkit-cache/.gitignore
+
+# The last run's table is kept, so the contracts a changed or deleted spec judged before are
+# checked again too.
 if [ -f "$STATE/specs.tsv" ]; then mv "$STATE/specs.tsv" "$STATE/specs.prev"; fi
-node "$PK_PLUGIN_ROOT/scripts/hooks/spec-for.mjs" . >"$STATE/specs.tsv" 2>/dev/null || : >"$STATE/specs.tsv"
+if [ -n "$TABLE" ]; then printf '%s\n' "$TABLE" >"$STATE/specs.tsv"; else : >"$STATE/specs.tsv"; fi
 
 in_dir() {
 	if [ "$1" = . ]; then printf '%s\n' "$2"; else printf '%s/%s\n' "$1" "$2"; fi
 }
-# The spec that judges a contract (empty when none).
+# The spec that judges a contract (empty when none, or when the contract is in a folder the
+# table skips: such a contract is never checked).
 spec_of() {
-	local d n
-	if awk -F'\t' -v c="$1" '$1 == "C" && $2 == c { print $3; found = 1; exit } END { exit !found }' "$STATE/specs.tsv"; then
-		return 0
-	fi
-	# Not in the table (a folder it skips): the spec beside it, as the engine finds it.
-	d=$(dirname "$1")
-	n=$(basename "$1" .compact)
-	if [ -f "$(in_dir "$d" "$n.privacy-spec.json")" ]; then
-		in_dir "$d" "$n.privacy-spec.json"
-	elif [ -f "$(in_dir "$d" privacy-spec.json)" ]; then
-		in_dir "$d" privacy-spec.json
-	fi
-	return 0
+	awk -F'\t' -v c="$1" '$1 == "C" && $2 == c { print $3; exit }' "$STATE/specs.tsv"
+}
+# Keep only the contracts a spec judges (one per line in, one per line out).
+with_spec() {
+	local c
+	while IFS= read -r c; do
+		if [ -n "$c" ] && [ -n "$(spec_of "$c")" ]; then printf '%s\n' "$c"; fi
+	done
 }
 # The contracts a spec judges; with a second argument, also those it judged at the last run.
 contracts_of() {
@@ -134,10 +176,19 @@ map_of() {
 	in_dir "$(dirname "$1")" "${b%privacy-spec.json}privacy-map.html"
 }
 
-# Changed .compact files, one per line, relative to the project root.
-changed_contracts() {
+# Of the given files (one per line, relative to the project root), those that changed: modified,
+# added, untracked or deleted in git; outside git, newer than the last run (every one at the
+# first run). Only these paths are asked about, so git never lists a contract in node_modules,
+# a hidden or build folder, or one .proofkit-ignore names: spec-for.mjs left those out.
+changed_of() {
+	local files=() f entry status path prefix
+	while IFS= read -r f; do
+		if [ -n "$f" ]; then files+=("$f"); fi
+	done
+	[ ${#files[@]} -gt 0 ] || return 0
 	if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-		local entry status path
+		# git prints paths from the top of the work tree; the project may be a folder in it.
+		prefix=$(git rev-parse --show-prefix 2>/dev/null || true)
 		while IFS= read -r -d '' entry; do
 			status=${entry:0:2}
 			path=${entry:3}
@@ -145,18 +196,22 @@ changed_contracts() {
 			case "$status" in
 			R* | C*) IFS= read -r -d '' _ || true ;;
 			esac
-			case "$status" in
-			*D*) continue ;;
-			esac
-			printf '%s\n' "$path"
-		done < <(git status --porcelain -z --untracked-files=all -- '*.compact')
+			printf '%s\n' "${path#"$prefix"}"
+		done < <(git status --porcelain -z --untracked-files=all -- "${files[@]/#/:(literal)}")
 	elif [ -e "$STATE/last-run" ]; then
-		find . \( -path ./node_modules -o -path ./.proofkit-cache \) -prune -o \
-			-name '*.compact' -type f -newer "$STATE/last-run" -print | sed 's|^\./||'
-	else
-		find . \( -path ./node_modules -o -path ./.proofkit-cache \) -prune -o \
-			-name '*.compact' -type f -print | sed 's|^\./||'
+		for f in "${files[@]}"; do
+			if [ "$f" -nt "$STATE/last-run" ]; then printf '%s\n' "$f"; fi
+		done
+	elif [ -n "${2:-}" ]; then
+		printf '%s\n' "${files[@]}"
 	fi
+}
+# Changed contracts that a spec judges, one per line, relative to the project root.
+changed_contracts() {
+	awk -F'\t' '$1 == "C" && $3 != "" { print $2 }' "$STATE/specs.tsv" | changed_of - all |
+		while IFS= read -r c; do
+			if [ -f "$c" ]; then printf '%s\n' "$c"; fi
+		done
 }
 
 # The check runs below the user's own work: the compiler and the engine get a lower CPU
@@ -185,24 +240,15 @@ compile() {
 	fi
 }
 
-# Changed privacy-spec.json files, one per line, relative to the project root. Deleted
-# ones are kept: the contracts beside them are now judged without a spec.
+# Changed privacy-spec.json files (of this run's table and the last one), one per line,
+# relative to the project root. Deleted ones are kept: the contracts they judged have no spec
+# now, which is said. Without git, a spec edited since the last finished run (a deletion is not
+# seen, and nothing at the first run: every contract with a spec is checked then anyway).
 changed_specs() {
-	if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-		local entry status
-		# NUL-delimited, so a path with spaces or Korean letters is not quoted by git.
-		while IFS= read -r -d '' entry; do
-			status=${entry:0:2}
-			case "$status" in
-			R* | C*) IFS= read -r -d '' _ || true ;;
-			esac
-			printf '%s\n' "${entry:3}"
-		done < <(git status --porcelain -z --untracked-files=all -- '*privacy-spec.json')
-	elif [ -e "$STATE/last-run" ]; then
-		# Without git, a spec edited since the last finished run (a deletion is not seen).
-		find . \( -path ./node_modules -o -path ./.proofkit-cache \) -prune -o \
-			-name '*privacy-spec.json' -type f -newer "$STATE/last-run" -print | sed 's|^\./||'
-	fi
+	local tables=("$STATE/specs.tsv")
+	if [ -f "$STATE/specs.prev" ]; then tables+=("$STATE/specs.prev"); fi
+	awk -F'\t' '$1 == "C" && $3 != "" { print $3 } $1 == "O" { print $2 }' "${tables[@]}" |
+		sort -u | changed_of -
 }
 
 # Contracts of a changed spec: they are judged again under the new (or no) spec.
@@ -241,7 +287,7 @@ shown_key() {
 # Say why changed contracts were not checked, once per set of contents, without blocking.
 skip_notice() {
 	local why="$1" contracts key
-	contracts=$({ changed_contracts; spec_neighbors; } | grep . | sort -u || true)
+	contracts=$({ changed_contracts; spec_neighbors; } | with_spec | sort -u || true)
 	[ -n "$contracts" ] || exit 0
 	mkdir -p "$STATE"
 	touch "$STATE/checked"
@@ -251,12 +297,12 @@ skip_notice() {
 	local n
 	n=$(printf '%s\n' "$contracts" | grep -c .)
 	node -e 'process.stdout.write(JSON.stringify({ systemMessage: process.argv[1] }))' \
-		"proof-kit: $n changed contract(s) were not checked: $why"
+		"proof-kit: $n changed contract(s) with a privacy spec were not checked: $why"
 	exit 0
 }
 
 if [ -z "$ENGINE" ]; then
-	skip_notice "the project has no @midnight-ntwrk/compact-runtime, which the engine needs to run a contract. Run npm install @midnight-ntwrk/compact-runtime@0.21.0 in the project (the runtime Compact compiler 0.36.0 needs; a newer one rejects its output), and the check runs at the next stop."
+	skip_notice "the project has no @midnight-ntwrk/compact-runtime, which the engine needs to run a contract. Run $(pk_runtime_install), and the check runs at the next stop."
 fi
 # Without a compiler every contract would read as "does not compile" and be recorded as
 # checked, so it would not be tested once the compiler is installed.
@@ -273,7 +319,7 @@ compiler_found() {
 # compiler, is the fix the messages ask for, and it changes neither the contract nor the spec.
 env_stamp() {
 	local rt cc
-	rt=$(node -e 'try { process.stdout.write(require(require("path").resolve("node_modules/@midnight-ntwrk/compact-runtime/package.json")).version); } catch {}' 2>/dev/null || true)
+	rt=$(pk_runtime_version .)
 	if [ -n "${COMPACTC:-}" ]; then
 		cc=$("$COMPACTC" --version 2>/dev/null | head -n 1 || true)
 	elif command -v compactc >/dev/null 2>&1; then
@@ -367,7 +413,7 @@ while IFS= read -r s; do
 	grep -qxF "$key" "$STATE/checked" && continue
 	n0=${#NOTICES}
 	if [ ! -f "$s" ]; then
-		NOTICES+="- $s was deleted: the contracts beside it are now judged without a spec."$'\n'
+		NOTICES+="- $s was deleted: the contracts it judged have no spec now, so this hook no longer checks them."$'\n'
 		keep_pending "$PEND/$(contract_key "$s").spec" "${NOTICES:n0}"
 		printf '%s\n' "$key" >>"$STATE/checked"
 		continue
@@ -390,7 +436,7 @@ process.stdin.on("data", (d) => (old += d)).on("end", () => {
 	# The spec format: one without it is read as version 1 (the engine's rules today), so a
 	# later engine can tell which rules the user agreed to. Said once per spec content.
 	if node -e 'try { process.exit(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version === undefined ? 0 : 1); } catch { process.exit(1); }' "$s"; then
-		NOTICES+="- $s has no \"version\" field, so it was read as version 1 (this engine's rules). Add \"version\": 1 at its top once the user confirms the spec still says what they want; a later engine with new attacks (linking, A3) reads fields such as unlinkable by the version."$'\n'
+		NOTICES+="- $s has no \"version\" field, so it was read as version 1 (this engine's rules). Add \"version\": 1 at its top once the user confirms the spec still says what they want, so a later engine can tell which rules they agreed to."$'\n'
 	fi
 	keep_pending "$PEND/$(contract_key "$s").spec" "${NOTICES:n0}"
 	printf '%s\n' "$key" >>"$STATE/checked"
@@ -402,10 +448,7 @@ done <<<"$SPECS"
 # only redraws the map from its kept result, one never checked is checked.
 if [ -s "$STATE/maps.shown" ]; then
 	while IFS=$'\t' read -r spec key; do
-		[ -n "$spec" ] || continue
-		# Written by 0.0.4 and before: one line per folder, for the privacy-spec.json in it.
-		if [ -d "$spec" ]; then spec=$(in_dir "$spec" privacy-spec.json); fi
-		[ -f "$spec" ] || continue
+		[ -n "$spec" ] && [ -f "$spec" ] || continue
 		[ "$(shown_key "$spec")" = "$key" ] && continue
 		CONTRACTS+=$'\n'"$(related "$spec")"
 	done <"$STATE/maps.shown"
@@ -448,7 +491,16 @@ if [ -s "$STATE/checked" ] && [ "$(cat "$STATE/engine" 2>/dev/null)" != "$ENGINE
 	done <"$STATE/checked"
 fi
 printf '%s\n' "$ENGINE_NOW" >"$STATE/engine.now"
-CONTRACTS=$(printf '%s\n' "$CONTRACTS" | grep . | sort -u || true)
+# Only the contracts a spec judges, whatever brought them here.
+CONTRACTS=$(printf '%s\n' "$CONTRACTS" | with_spec | sort -u || true)
+# At most MAX contracts are compiled and attacked in one stop, so a stop stays short; the rest
+# are not recorded, so the next stop takes them (DEFERRED, said in the message).
+MAX=${PROOFKIT_STOP_MAX:-3}
+case "$MAX" in
+'' | *[!0-9]* | 0) MAX=3 ;;
+esac
+RAN=0
+DEFERRED=""
 # Without git, last-run marks what was checked; it moves only once every file was, so a
 # run cut short leaves the remaining files changed for the next stop.
 touch "$STATE/run-start"
@@ -490,6 +542,11 @@ while IFS= read -r f; do
 		fi
 		quiet=1
 	fi
+	if [ "$RAN" -ge "$MAX" ]; then
+		DEFERRED+="$f"$'\n'
+		continue
+	fi
+	RAN=$((RAN + 1))
 	# Recorded only once the check has finished, so a run cut short (hook timeout) is
 	# checked again at the next stop instead of passing from then on.
 	p0=${#PROBLEMS}
@@ -498,7 +555,7 @@ while IFS= read -r f; do
 	rm -rf "$out"
 	if ! compile "$f" "$out" >/dev/null 2>"$STATE/compile.err"; then
 		PROBLEMS+="- $f: does not compile, so it was not tested ($(head -n 1 "$STATE/compile.err"))"$'\n'
-		PROBLEMS+="  Next: fix the compile error, then let the check run again (or run /proof:attack)."$'\n'
+		PROBLEMS+="  Next: run compact compile --skip-zk $f <out-dir> yourself to see the whole error, fix it, then let the check run again (or run /proof-kit:attack)."$'\n'
 		map_entry "$f" 4 "$hash"
 		unrun_now=1
 		finish_item
@@ -562,21 +619,27 @@ process.stdout.write(`${s.failures} failure(s), ${s.untestable} untestable input
 		;;
 	*)
 		PROBLEMS+="- $f: the engine could not run, so it was not tested (exit $code: $(head -n 1 "$STATE/attack.err"))"$'\n'
-		# The compiler and the project's runtime must match: compactc 0.36.0 output loads only
-		# under compact-runtime 0.21.0, and a plain npm install now brings a newer one.
+		# The compiler and the project's runtime must match: each compiler's output loads only
+		# under one compact-runtime (compact-toolchain.txt), and a plain npm install may bring
+		# a newer one.
 		want=$(sed -n 's/.*compiled code expects \([0-9][0-9.a-z-]*\), runtime is \([0-9][0-9.a-z-]*\).*/\1 \2/p' "$STATE/attack.err" | head -n 1)
 		if [ -n "$want" ]; then
 			PROBLEMS+="  Next: the project's @midnight-ntwrk/compact-runtime is ${want#* } but the compiled contract needs ${want%% *}: run npm install @midnight-ntwrk/compact-runtime@${want%% *} in the project, then let the check run again."$'\n'
 		else
-			PROBLEMS+="  Next: read the engine error; if @midnight-ntwrk/compact-runtime is missing, run npm install @midnight-ntwrk/compact-runtime@0.21.0 in the project (the runtime Compact compiler 0.36.0 needs)."$'\n'
+			PROBLEMS+="  Next: read the engine error; if @midnight-ntwrk/compact-runtime is missing, run $(pk_runtime_install)."$'\n'
 		fi
 		;;
 	esac
 	finish_item
 done <<<"$CONTRACTS"
-mv "$STATE/run-start" "$STATE/last-run"
-# Recorded only once every contract was checked, so a run cut short checks the rest next time.
-mv "$STATE/engine.now" "$STATE/engine"
+# Recorded only once every contract was checked, so a run cut short, or one that left
+# contracts for the next stop, checks the rest next time.
+if [ -z "$DEFERRED" ]; then
+	mv "$STATE/run-start" "$STATE/last-run"
+	mv "$STATE/engine.now" "$STATE/engine"
+else
+	rm -f "$STATE/run-start" "$STATE/engine.now"
+fi
 
 # One map per spec: of the contracts it judges, the latest result of the one that most needs
 # attention (highest rank, first on a tie), so a clean contract never covers a failure.
@@ -609,7 +672,7 @@ if [ -s "$STATE/maps.specs" ]; then
 		if [ ! -f "$rep" ]; then
 			if node "$PK_PLUGIN_ROOT/scripts/plan-map.mjs" --spec "$spec_file" --live \
 				--out "$map_file" >/dev/null 2>&1; then
-				drawn="drawn from the spec alone, every value 실행 전: $pick was not tested"
+				drawn="drawn from the spec alone, every value not run yet: $pick was not tested"
 			fi
 		elif node "$PK_PLUGIN_ROOT/scripts/plan-map.mjs" --spec "$spec_file" "$rep" --live \
 			--out "$map_file" >/dev/null 2>&1; then
@@ -629,7 +692,7 @@ if [ -s "$STATE/maps.specs" ]; then
 	done < <(awk '!seen[$0]++' "$STATE/maps.specs")
 	rm -f "$STATE/maps.specs"
 fi
-rm -f "$STATE/maps.want"
+if [ -z "$DEFERRED" ]; then rm -f "$STATE/maps.want"; fi
 
 # The messages: this run's and those a run cut short or a reattempt left unshown (a spec or
 # contract checked again in this run has replaced its own). Those of a contract whose contents
@@ -651,12 +714,18 @@ for m in "$PEND"/*.spec "$PEND"/*.notices "$PEND"/*.problems; do
 	esac
 done
 if [ -n "$ENGINE_CHANGED" ]; then
-	NOTICES+="- The plugin's engine changed since the last check, so every contract checked before was checked again with it; earlier verdicts no longer apply."$'\n'
+	NOTICES+="- The plugin's engine changed since the last check, so every contract checked before is checked again with it; earlier verdicts no longer apply."$'\n'
 fi
-# A spec that judges no contract while contracts are judged without one: the user's promise was
-# not applied to them, and without it every direct disclose() passes. Worked out from the table
-# of this run (not kept pending), so it goes once the spec judges a contract or the contracts get
-# a spec; said once per set of those files and their contents (a reattempt does not record it).
+if [ -n "$DEFERRED" ]; then
+	n=$(printf '%s' "$DEFERRED" | grep -c .)
+	list=$(printf '%s' "$DEFERRED" | awk '{ if (NR <= 5) printf "%s%s", (NR > 1 ? ", " : ""), $0 } END { if (NR > 5) printf " and %d more", NR - 5 }')
+	NOTICES+="- $n more contract(s) with a spec were not checked in this stop (at most $MAX per stop; PROOFKIT_STOP_MAX sets it): $list. They are checked at the next stop; /proof-kit:attack checks one now."$'\n'
+fi
+# A spec that judges no contract while contracts have none: the user's promise was not applied
+# to them, and this hook checks no contract without a spec. Said to the user (it never blocks:
+# those contracts are not this hook's to judge), once per set of those files and their contents
+# (a reattempt does not record it). Worked out from the table of this run (not kept pending), so
+# it goes once the spec judges a contract or the contracts get a spec.
 ORPHAN_KEY=""
 bare=$(awk -F'\t' '$1 == "C" && $3 == "" { print $2 }' "$STATE/specs.tsv")
 if [ -n "$bare" ] && grep -q '^O' "$STATE/specs.tsv"; then
@@ -668,8 +737,8 @@ if [ -n "$bare" ] && grep -q '^O' "$STATE/specs.tsv"; then
 		while IFS=$'\t' read -r kind s field; do
 			[ "$kind" = O ] || continue
 			if [ -n "$field" ]; then why="its contract field: \"$field\""; else why="no contract field"; fi
-			PROBLEMS+="- $s judges no contract ($why), so these contracts are judged without a spec: $list. Without the user's spec every direct disclose() passes, so their runs are not a pass."$'\n'
-			PROBLEMS+="  Next: move the spec beside the contract it is for, or set its \"contract\" field to that contract's path; the check runs again at the next stop."$'\n'
+			NOTICES+="- $s judges no contract ($why), and these contracts have no spec, so this hook does not check them: $list."$'\n'
+			NOTICES+="  Next: move the spec beside the contract it is for, or set its \"contract\" field to that contract's path; the check runs at the next stop."$'\n'
 		done <"$STATE/specs.tsv"
 	fi
 fi
@@ -695,7 +764,8 @@ if [ -n "$PROBLEMS" ]; then
 	[ -z "$NOTICES" ] || PROBLEMS+="Also:"$'\n'"$NOTICES"
 	PROBLEMS+="$MAPS"
 	REASON="proof-kit: changed contracts are not clean.
-${PROBLEMS}Tell the user, in their words, what each item above means for their app and its next step (Means / Next). Fix the failures, or tell the user why they stay. An untestable input was not checked, so it is not a pass; say so instead of calling the contract safe. /proof:attack gives the full report."
+${PROBLEMS}Tell the user, in their words, what each item above means for their app and its next step (Means / Next). Fix the failures, or tell the user why they stay. An untestable input was not checked, so it is not a pass; say so instead of calling the contract safe. /proof-kit:attack gives the full report.
+After you change a contract, compile it yourself in its own Bash call (compact compile --skip-zk <file> <out-dir>, or compactc) so you see the compiler output: this hook compiles in the background, which does not show in the transcript, and a compile check that reads the transcript (compact-core's Stop hook, when installed) counts only a compile you ran."
 	node -e 'process.stdout.write(JSON.stringify({ decision: "block", reason: process.argv[1] }))' "$REASON"
 elif [ -n "$NOTICES" ]; then
 	node -e 'process.stdout.write(JSON.stringify({ systemMessage: process.argv[1] }))' \
@@ -703,5 +773,5 @@ elif [ -n "$NOTICES" ]; then
 ${NOTICES}${MAPS}"
 fi
 if [ -n "$ORPHAN_KEY" ]; then printf '%s\n' "$ORPHAN_KEY" >>"$STATE/checked"; fi
-rm -f "$PEND"/*
+rm -f "${PEND:?}"/*
 exit 0

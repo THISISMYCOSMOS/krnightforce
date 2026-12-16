@@ -620,7 +620,7 @@ ${fns}
     src.replace(
       line,
       `import * as __compactRuntime from ${JSON.stringify(pathToFileURL(wrapper).href)};`
-    ) + roots
+    ).replace(/^\/\/# sourceMappingURL=.*$/m, "") + roots
   );
   return { url: pathToFileURL(out).href, logging: true };
 }
@@ -2232,7 +2232,9 @@ function loadSpec(path) {
   const versionAssumed = spec.version === void 0;
   const version = versionAssumed ? SPEC_VERSION : spec.version;
   if (typeof version !== "number" || !Number.isInteger(version) || version < 1) {
-    throw new Error(`${abs}: version must be a whole number from 1 (got ${JSON.stringify(spec.version)})`);
+    throw new Error(
+      `${abs}: version must be a whole number from 1 (got ${JSON.stringify(spec.version)})`
+    );
   }
   if (version > SPEC_VERSION) {
     throw new Error(
@@ -3807,6 +3809,165 @@ import { createRequire as createRequire2 } from "node:module";
 import { availableParallelism, tmpdir as tmpdir2 } from "node:os";
 import { join as join3, relative, resolve as resolve3 } from "node:path";
 import { fileURLToPath, pathToFileURL as pathToFileURL2 } from "node:url";
+
+// src/labels.ts
+function lang(env = process.env) {
+  return String(env.PROOFKIT_LANG ?? "").trim().toLowerCase().startsWith("ko") ? "ko" : "en";
+}
+var en = {
+  cls: {
+    hidden: "hidden",
+    proof: "proof only",
+    public: "public",
+    risk: "at risk",
+    untested: "not tested"
+  },
+  why: {
+    allowedBySpec: "allowed by the spec",
+    declared: "disclose() in the code",
+    entropyAssumed: "entropy assumed from name and type: no candidates tried",
+    noDifference: "no difference on chain"
+  },
+  mermaid: {
+    hidden: "Hidden values",
+    circuits: "Circuits",
+    onChain: "What stays on chain",
+    verifier: "verifier",
+    noCommit: "(no commitment on chain)",
+    untested: "not tested"
+  },
+  summary: (failures, tested, untestable, spec, missing) => `${failures} failure(s) \xB7 ${tested} input(s) tested \xB7 ${untestable} not tested \xB7 spec ${spec ? "used" : "none"}${missing ? ` \xB7 ${missing} with no commitment for the verifier` : ""}`,
+  mapHeading: "Privacy map",
+  mapIntro: "Hidden value \u2192 circuit \u2192 what stays on chain. Colors come only from `proofkit attack` reports.",
+  legendHeading: "Legend",
+  legend: [
+    "| Color | Meaning (which field of the engine report it comes from) |",
+    "| --- | --- |",
+    "| hidden | Changing the value changes nothing that stays on chain |",
+    "| proof only | Stays on chain but masked by a nonce or secret (`MASKED`, `TAG`) |",
+    "| public | Revealed, but the spec allows it or the code declares it with `disclose()` (`disclosure`) |",
+    "| at risk | Failure (`failure: true`: `EXPOSED`, `RECOVERABLE`, `PARTIAL`, `UNBOUND`) |",
+    "| not tested | The engine could not run it (`untestable`). Not a pass |",
+    "",
+    'A value marked "verifier: \u2026" is the spec\'s `shareWith`: only that party gets the opening (value + nonce), off the ledger. The color is for the public ledger. "No commitment on chain" means the party has no commitment on chain to check the opening against.',
+    "",
+    'When one value is used by several circuits, its left-hand color follows the worst result (at risk > not tested > public > proof only > hidden). A pass means "not reproduced by this list of attacks", not that the contract is safe.'
+  ].join("\n"),
+  holed: "holed",
+  fixed: "fixed",
+  result: "result",
+  optionA: "Option A",
+  optionB: "Option B",
+  compare: {
+    none: "none",
+    heading: (a, b) => `# Design fork: ${a} / ${b}`,
+    intro: (spec) => `Both options were run and attacked with the same spec (${spec ? "used" : "none"}). Colors come only from the engine reports; this does not judge which option is better.`,
+    verdict: (title, failures, tested, untestable) => `- **${title}**: ${failures} failure(s) \xB7 ${tested} input(s) tested \xB7 ${untestable} not tested`,
+    differs: "What differs",
+    same: "No input changes color between the two options.",
+    circuit: "Circuit",
+    input: "Input",
+    wholeCircuit: "(whole circuit)",
+    footer: 'A pass means "not reproduced by this list of attacks", not that the contract is safe. The colors mean the same as in the `proofkit map` legend.'
+  },
+  bench: {
+    totals: (t, detection, untestable) => `answer keys met ${t.keysMet}/${t.scenarios} \xB7 holed found ${t.holedFound}/${t.holedExpected} (${detection}) \xB7 false failures on fixed ${t.fixedFalseFailures} \xB7 intended disclosures that failed ${t.wrongDisclosures} \xB7 untested inputs ${t.untestableInputs}/${t.testedInputs + t.untestableInputs} (${untestable}) \xB7 untested circuits ${t.untestableUnits} \xB7 verifier check missing ${t.verifierMissing}`,
+    header: "| Scenario | Variant | Answer key | Expected failures found | False failures | Intended disclosures failed | Not tested (circuits/inputs) | Verifier check missing |",
+    error: "error",
+    met: "met",
+    notMet: "**not met**",
+    missed: "missed",
+    footer: "These are hand-made scenarios, so they work as a regression test. Evidence of detection power has to come from measuring unseen repositories (`--corpus`).",
+    item: "Item",
+    value: "Value",
+    contracts: (n, loadErrors, timeouts) => `| Contracts | ${n} (load errors ${loadErrors}, timeouts ${timeouts}) |`,
+    circuits: (n, untestable) => `| Circuits | ${n} (not tested ${untestable}) |`,
+    inputs: (tested, untestable, share) => `| Inputs | tested ${tested}, not tested ${untestable}${share ? ` (${share})` : ""} |`,
+    failures: (n, contracts) => `| Failures | ${n} (contracts with at least one failure ${contracts}) |`,
+    failureKind: "Failures",
+    corpusFooter: "Per-contract rows are written to the `--out` file only (keep it under `private/`, so third-party repository names stay out of public records). Verifier checks do not apply: there is no spec."
+  }
+};
+var ko = {
+  cls: {
+    hidden: "\uC228\uAE40",
+    proof: "\uC99D\uBA85\uB9CC",
+    public: "\uACF5\uAC1C",
+    risk: "\uC704\uD5D8",
+    untested: "\uC2DC\uD5D8 \uBABB \uD568"
+  },
+  why: {
+    allowedBySpec: "\uB204\uCD9C \uC124\uBA85\uC774 \uD5C8\uC6A9",
+    declared: "disclose \uC120\uC5B8",
+    entropyAssumed: "\uC774\uB984\xB7\uD0C0\uC785\uC73C\uB85C \uC5D4\uD2B8\uB85C\uD53C \uCD94\uC815: \uD6C4\uBCF4 \uB300\uC785 \uC548 \uD568",
+    noDifference: "\uCCB4\uC778\uC5D0\uC11C \uCC28\uC774 \uC5C6\uC74C"
+  },
+  mermaid: {
+    hidden: "\uC228\uAE34 \uAC12",
+    circuits: "\uD68C\uB85C",
+    onChain: "\uCCB4\uC778\uC5D0 \uB0A8\uB294 \uAC83",
+    verifier: "\uAC80\uC99D\uC790",
+    noCommit: "(\uCCB4\uC778\uC5D0 \uCEE4\uBC0B \uC5C6\uC74C)",
+    untested: "\uC2DC\uD5D8 \uBABB \uD568"
+  },
+  summary: (failures, tested, untestable, spec, missing) => `\uC2E4\uD328 ${failures}\uAC74 \xB7 \uC2DC\uD5D8\uD55C \uC785\uB825 ${tested}\uAC1C \xB7 \uC2DC\uD5D8 \uBABB \uD568 ${untestable}\uAC1C \xB7 \uB204\uCD9C \uC124\uBA85 ${spec ? "\uC0AC\uC6A9" : "\uC5C6\uC74C"}${missing ? ` \xB7 \uAC80\uC99D\uC790\uAC00 \uB300\uC870\uD560 \uCEE4\uBC0B \uC5C6\uC74C ${missing}\uAC1C` : ""}`,
+  mapHeading: "\uD504\uB77C\uC774\uBC84\uC2DC \uC9C0\uB3C4",
+  mapIntro: "\uC228\uAE34 \uAC12 \u2192 \uD68C\uB85C \u2192 \uCCB4\uC778\uC5D0 \uB0A8\uB294 \uAC83. \uC0C9\uC740 `proofkit attack` \uBCF4\uACE0\uC11C\uC5D0\uC11C\uB9CC \uAC00\uC838\uC635\uB2C8\uB2E4.",
+  legendHeading: "\uBC94\uB840",
+  legend: [
+    "| \uC0C9 | \uB73B (\uC5D4\uC9C4 \uBCF4\uACE0\uC11C\uC758 \uC5B4\uB290 \uCE78\uC5D0\uC11C \uC624\uB294\uAC00) |",
+    "| --- | --- |",
+    "| \uC228\uAE40 | \uAC12\uC744 \uBC14\uAFD4\uB3C4 \uCCB4\uC778\uC5D0 \uB0A8\uB294 \uAC83\uC774 \uB2EC\uB77C\uC9C0\uC9C0 \uC54A\uC74C |",
+    "| \uC99D\uBA85\uB9CC | \uCCB4\uC778\uC5D0 \uB0A8\uC9C0\uB9CC nonce\xB7\uBE44\uBC00\uB85C \uAC00\uB824\uC9D0 (`MASKED`, `TAG`) |",
+    "| \uACF5\uAC1C | \uB4DC\uB7EC\uB098\uC9C0\uB9CC \uB204\uCD9C \uC124\uBA85\uC774 \uD5C8\uC6A9\uD588\uAC70\uB098 \uCF54\uB4DC\uAC00 `disclose()`\uB85C \uC120\uC5B8\uD568 (`disclosure`) |",
+    "| \uC704\uD5D8 | \uC2E4\uD328 (`failure: true`: `EXPOSED`, `RECOVERABLE`, `PARTIAL`, `UNBOUND`) |",
+    "| \uC2DC\uD5D8 \uBABB \uD568 | \uC5D4\uC9C4\uC774 \uB3CC\uB9AC\uC9C0 \uBABB\uD568 (`untestable`). \uD1B5\uACFC\uAC00 \uC544\uB2D8 |",
+    "",
+    '"\uAC80\uC99D\uC790: \u2026"\uAC00 \uBD99\uC740 \uAC12\uC740 \uB204\uCD9C \uC124\uBA85\uC758 `shareWith`\uB85C, \uADF8 \uC0C1\uB300\uC5D0\uAC8C\uB9CC opening(\uAC12 + nonce)\uC744 \uC7A5\uBD80 \uBC16\uC73C\uB85C \uAC74\uB135\uB2C8\uB2E4. \uC0C9\uC740 \uACF5\uAC1C \uC7A5\uBD80 \uAE30\uC900\uC785\uB2C8\uB2E4. "\uCCB4\uC778\uC5D0 \uCEE4\uBC0B \uC5C6\uC74C"\uC774\uBA74 \uC0C1\uB300\uAC00 opening\uC744 \uB300\uC870\uD560 \uCEE4\uBC0B\uC774 \uCCB4\uC778\uC5D0 \uC5C6\uC2B5\uB2C8\uB2E4.',
+    "",
+    '\uD55C \uAC12\uC774 \uC5EC\uB7EC \uD68C\uB85C\uC5D0 \uC4F0\uC774\uBA74, \uC67C\uCABD \uCE78\uC758 \uC0C9\uC740 \uAC00\uC7A5 \uB098\uC05C \uACB0\uACFC(\uC704\uD5D8 > \uC2DC\uD5D8 \uBABB \uD568 > \uACF5\uAC1C > \uC99D\uBA85\uB9CC > \uC228\uAE40)\uB97C \uB530\uB985\uB2C8\uB2E4. \uD1B5\uACFC\uB294 "\uC774 \uACF5\uACA9 \uBAA9\uB85D\uC73C\uB85C \uC7AC\uD604\uB418\uC9C0 \uC54A\uC74C"\uC774\uC9C0 \uC548\uC804\uD558\uB2E4\uB294 \uB73B\uC774 \uC544\uB2D9\uB2C8\uB2E4.'
+  ].join("\n"),
+  holed: "\uAD6C\uBA4D \uD310",
+  fixed: "\uACE0\uCE5C \uD310",
+  result: "\uACB0\uACFC",
+  optionA: "A\uC548",
+  optionB: "B\uC548",
+  compare: {
+    none: "\uC5C6\uC74C",
+    heading: (a, b) => `# \uAC08\uB9BC\uAE38 \uBE44\uAD50: ${a} / ${b}`,
+    intro: (spec) => `\uAC19\uC740 \uB204\uCD9C \uC124\uBA85(${spec ? "\uC0AC\uC6A9" : "\uC5C6\uC74C"})\uC73C\uB85C \uB450 \uC548\uC744 \uC2E4\uD589\uD574 \uACF5\uACA9\uD55C \uACB0\uACFC\uC785\uB2C8\uB2E4. \uC0C9\uC740 \uC5D4\uC9C4 \uBCF4\uACE0\uC11C\uC5D0\uC11C\uB9CC \uAC00\uC838\uC624\uBA70, \uC5B4\uB290 \uC548\uC774 \uB0AB\uB2E4\uB294 \uD310\uB2E8\uC740 \uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`,
+    verdict: (title, failures, tested, untestable) => `- **${title}**: \uC2E4\uD328 ${failures}\uAC74 \xB7 \uC2DC\uD5D8\uD55C \uC785\uB825 ${tested}\uAC1C \xB7 \uC2DC\uD5D8 \uBABB \uD568 ${untestable}\uAC1C`,
+    differs: "\uBB34\uC5C7\uC774 \uB2E4\uB978\uAC00",
+    same: "\uB450 \uC548\uC5D0\uC11C \uC0C9\uC774 \uB2EC\uB77C\uC9C0\uB294 \uC785\uB825\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.",
+    circuit: "\uD68C\uB85C",
+    input: "\uC785\uB825",
+    wholeCircuit: "(\uD68C\uB85C \uC804\uCCB4)",
+    footer: '\uD1B5\uACFC\uB294 "\uC774 \uACF5\uACA9 \uBAA9\uB85D\uC73C\uB85C \uC7AC\uD604\uB418\uC9C0 \uC54A\uC74C"\uC774\uC9C0 \uC548\uC804\uD558\uB2E4\uB294 \uB73B\uC774 \uC544\uB2D9\uB2C8\uB2E4. \uC0C9\uC758 \uB73B\uC740 `proofkit map`\uC758 \uBC94\uB840\uC640 \uAC19\uC2B5\uB2C8\uB2E4.'
+  },
+  bench: {
+    totals: (t, detection, untestable) => `\uC815\uB2F5\uD45C \uCDA9\uC871 ${t.keysMet}/${t.scenarios} \xB7 \uAD6C\uBA4D \uD310 \uD0D0\uC9C0 ${t.holedFound}/${t.holedExpected} (${detection}) \xB7 \uACE0\uCE5C \uD310 \uD5DB \uC2E4\uD328 ${t.fixedFalseFailures} \xB7 \uC758\uB3C4\uD55C \uACF5\uAC1C\uAC00 \uC2E4\uD328\uD55C \uC218 ${t.wrongDisclosures} \xB7 \uC2DC\uD5D8 \uBABB \uD55C \uC785\uB825 ${t.untestableInputs}/${t.testedInputs + t.untestableInputs} (${untestable}) \xB7 \uC2DC\uD5D8 \uBABB \uD55C \uD68C\uB85C ${t.untestableUnits} \xB7 \uAC80\uC99D\uC790 \uD655\uC778 \uC5C6\uC74C ${t.verifierMissing}`,
+    header: "| \uC2DC\uB098\uB9AC\uC624 | \uD310 | \uC815\uB2F5\uD45C | \uAE30\uB300 \uC2E4\uD328 \uCC3E\uC74C | \uD5DB \uC2E4\uD328 | \uC758\uB3C4\uD55C \uACF5\uAC1C \uC2E4\uD328 | \uC2DC\uD5D8 \uBABB \uD568 (\uD68C\uB85C/\uC785\uB825) | \uAC80\uC99D\uC790 \uD655\uC778 \uC5C6\uC74C |",
+    error: "\uC624\uB958",
+    met: "\uCDA9\uC871",
+    notMet: "**\uBD88\uCDA9\uC871**",
+    missed: "\uB193\uCE68",
+    footer: "\uC9C1\uC811 \uB9CC\uB4E0 \uC2DC\uB098\uB9AC\uC624\uB77C \uD68C\uADC0 \uC2DC\uD5D8 \uC5ED\uD560\uC785\uB2C8\uB2E4. \uD0D0\uC9C0\uB825\uC758 \uADFC\uAC70\uB294 \uCC98\uC74C \uBCF4\uB294 \uB808\uD3EC \uCE21\uC815(`--corpus`)\uC5D0\uC11C \uB098\uC640\uC57C \uD569\uB2C8\uB2E4.",
+    item: "\uD56D\uBAA9",
+    value: "\uAC12",
+    contracts: (n, loadErrors, timeouts) => `| \uACC4\uC57D | ${n} (\uBD88\uB7EC\uC624\uAE30 \uC624\uB958 ${loadErrors}, \uC2DC\uAC04 \uCD08\uACFC ${timeouts}) |`,
+    circuits: (n, untestable) => `| \uD68C\uB85C | ${n} (\uC2DC\uD5D8 \uBABB \uD568 ${untestable}) |`,
+    inputs: (tested, untestable, share) => `| \uC785\uB825 | \uC2DC\uD5D8\uD568 ${tested}, \uC2DC\uD5D8 \uBABB \uD568 ${untestable}${share ? ` (${share})` : ""} |`,
+    failures: (n, contracts) => `| \uC2E4\uD328 | ${n} (\uC2E4\uD328\uAC00 \uD558\uB098\uB77C\uB3C4 \uC788\uB294 \uACC4\uC57D ${contracts}) |`,
+    failureKind: "\uC2E4\uD328",
+    corpusFooter: "\uACC4\uC57D\uBCC4 \uD589\uC740 `--out` \uD30C\uC77C\uC5D0\uB9CC \uC501\uB2C8\uB2E4(\uC81C3\uC790 \uB808\uD3EC \uC774\uB984\uC774 \uACF5\uAC1C \uAE30\uB85D\uC5D0 \uB0A8\uC9C0 \uC54A\uAC8C, `private/`\uC5D0 \uB450\uC138\uC694). \uAC80\uC99D\uC790 \uD655\uC778\uC740 \uB204\uCD9C \uC124\uBA85\uC774 \uC5C6\uC5B4 \uD574\uB2F9 \uC5C6\uC2B5\uB2C8\uB2E4."
+  }
+};
+var LABELS = { en, ko };
+function labels(l = lang()) {
+  return LABELS[l];
+}
+
+// src/bench.ts
 function checkAgainstAnswer(report, c) {
   const failures = report.units.flatMap(
     (u) => u.inputs.flatMap(
@@ -3947,34 +4108,32 @@ async function runScenarios(opts) {
 var pct = (x) => `${Math.round(x * 1e3) / 10}%`;
 function scenarioMarkdown(b) {
   const t = b.totals;
+  const L = labels().bench;
   const lines = [
     "# proofkit bench: scenarios",
     "",
-    `\uC815\uB2F5\uD45C \uCDA9\uC871 ${t.keysMet}/${t.scenarios} \xB7 \uAD6C\uBA4D \uD310 \uD0D0\uC9C0 ${t.holedFound}/${t.holedExpected} (${pct(t.detectionRate)}) \xB7 \uACE0\uCE5C \uD310 \uD5DB \uC2E4\uD328 ${t.fixedFalseFailures} \xB7 \uC758\uB3C4\uD55C \uACF5\uAC1C\uAC00 \uC2E4\uD328\uD55C \uC218 ${t.wrongDisclosures} \xB7 \uC2DC\uD5D8 \uBABB \uD55C \uC785\uB825 ${t.untestableInputs}/${t.testedInputs + t.untestableInputs} (${pct(t.untestableRate)}) \xB7 \uC2DC\uD5D8 \uBABB \uD55C \uD68C\uB85C ${t.untestableUnits} \xB7 \uAC80\uC99D\uC790 \uD655\uC778 \uC5C6\uC74C ${t.verifierMissing}`,
+    L.totals(t, pct(t.detectionRate), pct(t.untestableRate)),
     "",
-    "| \uC2DC\uB098\uB9AC\uC624 | \uD310 | \uC815\uB2F5\uD45C | \uAE30\uB300 \uC2E4\uD328 \uCC3E\uC74C | \uD5DB \uC2E4\uD328 | \uC758\uB3C4\uD55C \uACF5\uAC1C \uC2E4\uD328 | \uC2DC\uD5D8 \uBABB \uD568 (\uD68C\uB85C/\uC785\uB825) | \uAC80\uC99D\uC790 \uD655\uC778 \uC5C6\uC74C |",
+    L.header,
     "| --- | --- | --- | --- | --- | --- | --- | --- |"
   ];
   for (const s of b.scenarios) {
     if (s.error) {
-      lines.push(`| ${s.id} | \u2014 | \uC624\uB958 | ${s.error.replaceAll("|", "\\|")} | | | | |`);
+      lines.push(`| ${s.id} | \u2014 | ${L.error} | ${s.error.replaceAll("|", "\\|")} | | | | |`);
       continue;
     }
     for (const c of s.contracts) {
       lines.push(
-        `| ${s.id} | ${c.variant} | ${c.met ? "\uCDA9\uC871" : "**\uBD88\uCDA9\uC871**"} | ${c.found}/${c.expected} | ${c.falseFailures} | ${c.wrongDisclosures} | ${c.untestableUnits}/${c.untestableInputs} | ${c.verifierMissing} |`
+        `| ${s.id} | ${c.variant} | ${c.met ? L.met : L.notMet} | ${c.found}/${c.expected} | ${c.falseFailures} | ${c.wrongDisclosures} | ${c.untestableUnits}/${c.untestableInputs} | ${c.verifierMissing} |`
       );
       for (const m of c.missing) {
         lines.push(
-          `| | | \uB193\uCE68 | ${m.circuit} ${m.input} ${m.attack} ${m.kind} ${m.where} | | | | |`
+          `| | | ${L.missed} | ${m.circuit} ${m.input} ${m.attack} ${m.kind} ${m.where} | | | | |`
         );
       }
     }
   }
-  lines.push(
-    "",
-    "\uC9C1\uC811 \uB9CC\uB4E0 \uC2DC\uB098\uB9AC\uC624\uB77C \uD68C\uADC0 \uC2DC\uD5D8 \uC5ED\uD560\uC785\uB2C8\uB2E4. \uD0D0\uC9C0\uB825\uC758 \uADFC\uAC70\uB294 \uCC98\uC74C \uBCF4\uB294 \uB808\uD3EC \uCE21\uC815(`--corpus`)\uC5D0\uC11C \uB098\uC640\uC57C \uD569\uB2C8\uB2E4."
-  );
+  lines.push("", L.footer);
   return `${lines.join("\n")}
 `;
 }
@@ -4133,21 +4292,20 @@ async function runCorpus(root, opts = {}) {
 function corpusMarkdown(b) {
   const t = b.totals;
   const inputs = t.inputsTested + t.inputsUntestable;
+  const L = labels().bench;
   const lines = [
     "# proofkit bench: corpus (zero-config, no spec)",
     "",
-    "| \uD56D\uBAA9 | \uAC12 |",
+    `| ${L.item} | ${L.value} |`,
     "| --- | --- |",
-    `| \uACC4\uC57D | ${t.contracts} (\uBD88\uB7EC\uC624\uAE30 \uC624\uB958 ${t.loadErrors}, \uC2DC\uAC04 \uCD08\uACFC ${t.timeouts}) |`,
-    `| \uD68C\uB85C | ${t.circuits} (\uC2DC\uD5D8 \uBABB \uD568 ${t.untestableUnits}) |`,
-    `| \uC785\uB825 | \uC2DC\uD5D8\uD568 ${t.inputsTested}, \uC2DC\uD5D8 \uBABB \uD568 ${t.inputsUntestable}${inputs ? ` (${pct(t.inputsUntestable / inputs)})` : ""} |`,
-    `| \uC2E4\uD328 | ${t.failures} (\uC2E4\uD328\uAC00 \uD558\uB098\uB77C\uB3C4 \uC788\uB294 \uACC4\uC57D ${t.contractsWithFailure}) |`
+    L.contracts(t.contracts, t.loadErrors, t.timeouts),
+    L.circuits(t.circuits, t.untestableUnits),
+    L.inputs(t.inputsTested, t.inputsUntestable, inputs ? pct(t.inputsUntestable / inputs) : ""),
+    L.failures(t.failures, t.contractsWithFailure)
   ];
-  for (const [k, n] of Object.entries(t.byKind).sort()) lines.push(`| \uC2E4\uD328: ${k} | ${n} |`);
-  lines.push(
-    "",
-    "\uACC4\uC57D\uBCC4 \uD589\uC740 `--out` \uD30C\uC77C\uC5D0\uB9CC \uC501\uB2C8\uB2E4(\uC81C3\uC790 \uB808\uD3EC \uC774\uB984\uC774 \uACF5\uAC1C \uAE30\uB85D\uC5D0 \uB0A8\uC9C0 \uC54A\uAC8C, `private/`\uC5D0 \uB450\uC138\uC694). \uAC80\uC99D\uC790 \uD655\uC778\uC740 \uB204\uCD9C \uC124\uBA85\uC774 \uC5C6\uC5B4 \uD574\uB2F9 \uC5C6\uC2B5\uB2C8\uB2E4."
-  );
+  for (const [k, n] of Object.entries(t.byKind).sort())
+    lines.push(`| ${L.failureKind}: ${k} | ${n} |`);
+  lines.push("", L.corpusFooter);
   return `${lines.join("\n")}
 `;
 }
@@ -4161,13 +4319,7 @@ import { readFileSync as readFileSync5 } from "node:fs";
 import { join as join4, resolve as resolve4 } from "node:path";
 
 // src/map.ts
-var CLASS_LABEL = {
-  hidden: "\uC228\uAE40",
-  proof: "\uC99D\uBA85\uB9CC",
-  public: "\uACF5\uAC1C",
-  risk: "\uC704\uD5D8",
-  untested: "\uC2DC\uD5D8 \uBABB \uD568"
-};
+var CLASS_LABEL = { ...LABELS.en.cls };
 var CLASS_STYLE = {
   hidden: "fill:#d9f2e0,stroke:#2e7d4f,color:#123",
   proof: "fill:#dce8fa,stroke:#2f5fa7,color:#123",
@@ -4184,19 +4336,18 @@ function classify(input) {
   if (input.status === "untestable") return { cls: "untested", why: input.reason ?? "" };
   const disclosed = input.findings.filter((f) => f.disclosure !== null);
   if (disclosed.length > 0) {
-    const how = disclosed.some((f) => f.disclosure === "spec") ? "\uB204\uCD9C \uC124\uBA85\uC774 \uD5C8\uC6A9" : "disclose \uC120\uC5B8";
+    const how = disclosed.some((f) => f.disclosure === "spec") ? labels().why.allowedBySpec : labels().why.declared;
     return { cls: "public", why: `${how}: ${pick(disclosed)}` };
   }
   const assumed = input.findings.filter(
     (f) => f.onChain && f.kind === "TAG" && f.evidence.entropyAssumed === true
   );
-  if (assumed.length > 0)
-    return { cls: "untested", why: "\uC774\uB984\xB7\uD0C0\uC785\uC73C\uB85C \uC5D4\uD2B8\uB85C\uD53C \uCD94\uC815: \uD6C4\uBCF4 \uB300\uC785 \uC548 \uD568" };
+  if (assumed.length > 0) return { cls: "untested", why: labels().why.entropyAssumed };
   const masked = input.findings.filter(
     (f) => f.onChain && (f.kind === "MASKED" || f.kind === "TAG")
   );
   if (masked.length > 0) return { cls: "proof", why: pick(masked) };
-  return { cls: "hidden", why: "\uCCB4\uC778\uC5D0\uC11C \uCC28\uC774 \uC5C6\uC74C" };
+  return { cls: "hidden", why: labels().why.noDifference };
 }
 function mapRows(report) {
   const rows = [];
@@ -4230,10 +4381,11 @@ function renderMermaid(report, key2 = "m") {
   const units = report.units.filter(
     (u) => u.status === "untestable" || u.inputs.length > 0
   );
+  const L = labels();
   const inputs = inputClasses(report);
   const inputIds = /* @__PURE__ */ new Map();
   const lines = ["flowchart LR"];
-  lines.push(`  subgraph ${key2}_in[${label("\uC228\uAE34 \uAC12")}]`);
+  lines.push(`  subgraph ${key2}_in[${label(L.mermaid.hidden)}]`);
   let n = 0;
   const shared2 = new Map((report.verifierChecks ?? []).map((v) => [v.input, v]));
   for (const [input, cls] of inputs) {
@@ -4241,27 +4393,27 @@ function renderMermaid(report, key2 = "m") {
     inputIds.set(input, id);
     const v = shared2.get(input);
     const text = v ? `${input}
-\uAC80\uC99D\uC790: ${v.shareWith}${v.status === "missing" ? " (\uCCB4\uC778\uC5D0 \uCEE4\uBC0B \uC5C6\uC74C)" : ""}` : input;
+${L.mermaid.verifier}: ${v.shareWith}${v.status === "missing" ? ` ${L.mermaid.noCommit}` : ""}` : input;
     lines.push(`    ${id}[${label(text)}]:::${cls}`);
   }
   lines.push("  end");
-  lines.push(`  subgraph ${key2}_c[${label("\uD68C\uB85C")}]`);
+  lines.push(`  subgraph ${key2}_c[${label(L.mermaid.circuits)}]`);
   const circuitIds = /* @__PURE__ */ new Map();
   for (const u of units) {
     const id = nodeId(`${key2}_c`, u.circuit, n++);
     circuitIds.set(u.circuit, id);
     const text = u.status === "untestable" ? `${u.circuit}
-\uC2DC\uD5D8 \uBABB \uD568: ${short(u.reason ?? "")}` : u.circuit;
+${L.mermaid.untested}: ${short(u.reason ?? "")}` : u.circuit;
     lines.push(`    ${id}[${label(text)}]${u.status === "untestable" ? ":::untested" : ""}`);
   }
   lines.push("  end");
-  lines.push(`  subgraph ${key2}_o[${label("\uCCB4\uC778\uC5D0 \uB0A8\uB294 \uAC83")}]`);
+  lines.push(`  subgraph ${key2}_o[${label(L.mermaid.onChain)}]`);
   const edges = [];
   for (const r of mapRows(report)) {
     if (!r.input) continue;
     const id = nodeId(`${key2}_o`, `${r.circuit}_${r.input}`, n++);
     const name = r.input.replace(/^(witness|arg):/, "");
-    lines.push(`    ${id}[${label(`${name}: ${CLASS_LABEL[r.cls]}
+    lines.push(`    ${id}[${label(`${name}: ${L.cls[r.cls]}
 ${short(r.why)}`)}]:::${r.cls}`);
     edges.push(`  ${inputIds.get(r.input)} --> ${circuitIds.get(r.circuit)} --> ${id}`);
   }
@@ -4272,29 +4424,17 @@ ${short(r.why)}`)}]:::${r.cls}`);
 }
 function summaryLine(r) {
   const s = r.summary;
-  const missing = s.verifierMissing ? ` \xB7 \uAC80\uC99D\uC790\uAC00 \uB300\uC870\uD560 \uCEE4\uBC0B \uC5C6\uC74C ${s.verifierMissing}\uAC1C` : "";
-  return `\uC2E4\uD328 ${s.failures}\uAC74 \xB7 \uC2DC\uD5D8\uD55C \uC785\uB825 ${s.tested}\uAC1C \xB7 \uC2DC\uD5D8 \uBABB \uD568 ${s.untestable}\uAC1C \xB7 \uB204\uCD9C \uC124\uBA85 ${r.spec ? "\uC0AC\uC6A9" : "\uC5C6\uC74C"}${missing}`;
+  return labels().summary(
+    s.failures,
+    s.tested,
+    s.untestable,
+    Boolean(r.spec),
+    s.verifierMissing ?? 0
+  );
 }
-var LEGEND = [
-  "| \uC0C9 | \uB73B (\uC5D4\uC9C4 \uBCF4\uACE0\uC11C\uC758 \uC5B4\uB290 \uCE78\uC5D0\uC11C \uC624\uB294\uAC00) |",
-  "| --- | --- |",
-  "| \uC228\uAE40 | \uAC12\uC744 \uBC14\uAFD4\uB3C4 \uCCB4\uC778\uC5D0 \uB0A8\uB294 \uAC83\uC774 \uB2EC\uB77C\uC9C0\uC9C0 \uC54A\uC74C |",
-  "| \uC99D\uBA85\uB9CC | \uCCB4\uC778\uC5D0 \uB0A8\uC9C0\uB9CC nonce\xB7\uBE44\uBC00\uB85C \uAC00\uB824\uC9D0 (`MASKED`, `TAG`) |",
-  "| \uACF5\uAC1C | \uB4DC\uB7EC\uB098\uC9C0\uB9CC \uB204\uCD9C \uC124\uBA85\uC774 \uD5C8\uC6A9\uD588\uAC70\uB098 \uCF54\uB4DC\uAC00 `disclose()`\uB85C \uC120\uC5B8\uD568 (`disclosure`) |",
-  "| \uC704\uD5D8 | \uC2E4\uD328 (`failure: true`: `EXPOSED`, `RECOVERABLE`, `PARTIAL`, `UNBOUND`) |",
-  "| \uC2DC\uD5D8 \uBABB \uD568 | \uC5D4\uC9C4\uC774 \uB3CC\uB9AC\uC9C0 \uBABB\uD568 (`untestable`). \uD1B5\uACFC\uAC00 \uC544\uB2D8 |",
-  "",
-  '"\uAC80\uC99D\uC790: \u2026"\uAC00 \uBD99\uC740 \uAC12\uC740 \uB204\uCD9C \uC124\uBA85\uC758 `shareWith`\uB85C, \uADF8 \uC0C1\uB300\uC5D0\uAC8C\uB9CC opening(\uAC12 + nonce)\uC744 \uC7A5\uBD80 \uBC16\uC73C\uB85C \uAC74\uB135\uB2C8\uB2E4. \uC0C9\uC740 \uACF5\uAC1C \uC7A5\uBD80 \uAE30\uC900\uC785\uB2C8\uB2E4. "\uCCB4\uC778\uC5D0 \uCEE4\uBC0B \uC5C6\uC74C"\uC774\uBA74 \uC0C1\uB300\uAC00 opening\uC744 \uB300\uC870\uD560 \uCEE4\uBC0B\uC774 \uCCB4\uC778\uC5D0 \uC5C6\uC2B5\uB2C8\uB2E4.',
-  "",
-  '\uD55C \uAC12\uC774 \uC5EC\uB7EC \uD68C\uB85C\uC5D0 \uC4F0\uC774\uBA74, \uC67C\uCABD \uCE78\uC758 \uC0C9\uC740 \uAC00\uC7A5 \uB098\uC05C \uACB0\uACFC(\uC704\uD5D8 > \uC2DC\uD5D8 \uBABB \uD568 > \uACF5\uAC1C > \uC99D\uBA85\uB9CC > \uC228\uAE40)\uB97C \uB530\uB985\uB2C8\uB2E4. \uD1B5\uACFC\uB294 "\uC774 \uACF5\uACA9 \uBAA9\uB85D\uC73C\uB85C \uC7AC\uD604\uB418\uC9C0 \uC54A\uC74C"\uC774\uC9C0 \uC548\uC804\uD558\uB2E4\uB294 \uB73B\uC774 \uC544\uB2D9\uB2C8\uB2E4.'
-].join("\n");
-function renderMapMarkdown(maps, heading = "\uD504\uB77C\uC774\uBC84\uC2DC \uC9C0\uB3C4") {
-  const parts = [
-    `# ${heading}`,
-    "",
-    "\uC228\uAE34 \uAC12 \u2192 \uD68C\uB85C \u2192 \uCCB4\uC778\uC5D0 \uB0A8\uB294 \uAC83. \uC0C9\uC740 `proofkit attack` \uBCF4\uACE0\uC11C\uC5D0\uC11C\uB9CC \uAC00\uC838\uC635\uB2C8\uB2E4.",
-    ""
-  ];
+function renderMapMarkdown(maps, heading) {
+  const L = labels();
+  const parts = [`# ${heading ?? L.mapHeading}`, "", L.mapIntro, ""];
   maps.forEach((m, i) => {
     parts.push(
       `## ${m.title}`,
@@ -4307,7 +4447,7 @@ function renderMapMarkdown(maps, heading = "\uD504\uB77C\uC774\uBC84\uC2DC \uC9C
       ""
     );
   });
-  parts.push("## \uBC94\uB840", "", LEGEND, "");
+  parts.push(`## ${L.legendHeading}`, "", L.legend, "");
   return parts.join("\n");
 }
 
@@ -4355,35 +4495,37 @@ async function runCompare(sources, opts = {}) {
     const dir = resolveCompiled(src, cacheDir);
     reports.push(await attack(await loadCompiled(dir), { spec }));
   }
-  const titles = [opts.titles?.[0] ?? "A\uC548", opts.titles?.[1] ?? "B\uC548"];
+  const L = labels();
+  const titles = [opts.titles?.[0] ?? L.optionA, opts.titles?.[1] ?? L.optionB];
   const pair = [reports[0], reports[1]];
   return { titles, reports: pair, differs: diffReports(pair[0], pair[1]) };
 }
 function verdictLine(title, r) {
   const s = r.summary;
-  return `- **${title}**: \uC2E4\uD328 ${s.failures}\uAC74 \xB7 \uC2DC\uD5D8\uD55C \uC785\uB825 ${s.tested}\uAC1C \xB7 \uC2DC\uD5D8 \uBABB \uD568 ${s.untestable}\uAC1C`;
+  return labels().compare.verdict(title, s.failures, s.tested, s.untestable);
 }
-var cell = (s) => s.cls === null ? "\uC5C6\uC74C" : `${CLASS_LABEL[s.cls]}${s.why ? ` (${s.why.replace(/\|/g, "\\|").replace(/\n/g, " ")})` : ""}`;
+var cell = (s) => s.cls === null ? labels().compare.none : `${labels().cls[s.cls]}${s.why ? ` (${s.why.replace(/\|/g, "\\|").replace(/\n/g, " ")})` : ""}`;
 function compareMarkdown(c) {
   const [ta, tb] = c.titles;
   const [ra, rb] = c.reports;
+  const L = labels().compare;
   const lines = [
-    `# \uAC08\uB9BC\uAE38 \uBE44\uAD50: ${ta} / ${tb}`,
+    L.heading(ta, tb),
     "",
-    `\uAC19\uC740 \uB204\uCD9C \uC124\uBA85(${ra.spec ? "\uC0AC\uC6A9" : "\uC5C6\uC74C"})\uC73C\uB85C \uB450 \uC548\uC744 \uC2E4\uD589\uD574 \uACF5\uACA9\uD55C \uACB0\uACFC\uC785\uB2C8\uB2E4. \uC0C9\uC740 \uC5D4\uC9C4 \uBCF4\uACE0\uC11C\uC5D0\uC11C\uB9CC \uAC00\uC838\uC624\uBA70, \uC5B4\uB290 \uC548\uC774 \uB0AB\uB2E4\uB294 \uD310\uB2E8\uC740 \uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`,
+    L.intro(Boolean(ra.spec)),
     "",
     verdictLine(ta, ra),
     verdictLine(tb, rb),
     "",
-    "## \uBB34\uC5C7\uC774 \uB2E4\uB978\uAC00",
+    `## ${L.differs}`,
     ""
   ];
   if (c.differs.length === 0) {
-    lines.push("\uB450 \uC548\uC5D0\uC11C \uC0C9\uC774 \uB2EC\uB77C\uC9C0\uB294 \uC785\uB825\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.", "");
+    lines.push(L.same, "");
   } else {
-    lines.push(`| \uD68C\uB85C | \uC785\uB825 | ${ta} | ${tb} |`, "| --- | --- | --- | --- |");
+    lines.push(`| ${L.circuit} | ${L.input} | ${ta} | ${tb} |`, "| --- | --- | --- | --- |");
     for (const d of c.differs) {
-      lines.push(`| ${d.circuit} | ${d.input || "(\uD68C\uB85C \uC804\uCCB4)"} | ${cell(d.a)} | ${cell(d.b)} |`);
+      lines.push(`| ${d.circuit} | ${d.input || L.wholeCircuit} | ${cell(d.a)} | ${cell(d.b)} |`);
     }
     lines.push("");
   }
@@ -4400,7 +4542,7 @@ function compareMarkdown(c) {
     renderMermaid(rb, "b"),
     "```",
     "",
-    '\uD1B5\uACFC\uB294 "\uC774 \uACF5\uACA9 \uBAA9\uB85D\uC73C\uB85C \uC7AC\uD604\uB418\uC9C0 \uC54A\uC74C"\uC774\uC9C0 \uC548\uC804\uD558\uB2E4\uB294 \uB73B\uC774 \uC544\uB2D9\uB2C8\uB2E4. \uC0C9\uC758 \uB73B\uC740 `proofkit map`\uC758 \uBC94\uB840\uC640 \uAC19\uC2B5\uB2C8\uB2E4.',
+    L.footer,
     ""
   );
   return lines.join("\n");
@@ -4623,9 +4765,9 @@ async function exportTests(c, report, outFile) {
 // Generated by proof-kit ${report.version} (\`proofkit export\`) from ${name}
 // (compiler ${report.compilerVersion}, runtime ${report.runtimeVersion}, seed ${report.options.seed}).
 // Each test replays the runs behind one failure of \`proofkit attack\` with the Compact runtime
-// and the compiled contract only. It fails while the hole is there and passes once the
-// contract rejects the attack or hides the value. If a test says the recorded setup no
-// longer runs, the contract changed: run \`proofkit export\` again.
+// and the compiled contract only. It fails while the hole is there. A fix that keeps the
+// circuit's calls makes it pass; a fix that changes the calls or the witnesses makes the
+// recorded setup stop running, and the test says so: then run \`proofkit export\` again.
 import * as rt from "@midnight-ntwrk/compact-runtime";
 import { describe, expect, it } from "vitest";
 import { Contract } from ${JSON.stringify(importPath(outFile, c.dir))};
@@ -4752,7 +4894,8 @@ proof-attack.test.ts) that replays it with the Compact runtime alone: it fails w
 there. Exit 0 when every failure was written (or there was none), 1 when some could not be.
 <compiled-dir> is the output directory given to \`compact compile\` (it holds contract/ and compiler/).
 Exit code of attack: 0 no failures and every input tested, 1 failures found, 2 usage or load error,
-3 no failures but some inputs untestable (not checked, so not a pass).`;
+3 no failures but some inputs untestable (not checked, so not a pass).
+Markdown output (map, compare, bench) is in English; set PROOFKIT_LANG=ko for Korean.`;
 async function main(argv) {
   const [cmd, dir, ...rest] = argv;
   if (cmd === "map" && dir) return mapMain([dir, ...rest]);
@@ -4983,7 +5126,8 @@ ${USAGE}
 `);
       return 2;
     }
-    const fallback = sources.length === 2 ? i === 0 ? "\uAD6C\uBA4D \uD310" : "\uACE0\uCE5C \uD310" : "\uACB0\uACFC";
+    const L = labels();
+    const fallback = sources.length === 2 ? i === 0 ? L.holed : L.fixed : L.result;
     maps.push({ title: titles[i] ?? fallback, report });
   }
   const md = renderMapMarkdown(maps, heading);

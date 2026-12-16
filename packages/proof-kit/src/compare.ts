@@ -19,7 +19,8 @@ import { join, resolve } from "node:path";
 import { type Report, attack } from "./attack.js";
 import { compileContract } from "./bench.js";
 import { loadCompiled } from "./harness.js";
-import { CLASS_LABEL, type MapClass, mapRows, renderMermaid } from "./map.js";
+import { labels } from "./labels.js";
+import { type MapClass, mapRows, renderMermaid } from "./map.js";
 import { type LoadedSpec, loadSpec } from "./spec.js";
 
 /**
@@ -106,42 +107,44 @@ export async function runCompare(
 		const dir = resolveCompiled(src, cacheDir);
 		reports.push(await attack(await loadCompiled(dir), { spec }));
 	}
-	const titles: [string, string] = [opts.titles?.[0] ?? "A안", opts.titles?.[1] ?? "B안"];
+	const L = labels();
+	const titles: [string, string] = [opts.titles?.[0] ?? L.optionA, opts.titles?.[1] ?? L.optionB];
 	const pair: [Report, Report] = [reports[0], reports[1]];
 	return { titles, reports: pair, differs: diffReports(pair[0], pair[1]) };
 }
 
 function verdictLine(title: string, r: Report): string {
 	const s = r.summary;
-	return `- **${title}**: 실패 ${s.failures}건 · 시험한 입력 ${s.tested}개 · 시험 못 함 ${s.untestable}개`;
+	return labels().compare.verdict(title, s.failures, s.tested, s.untestable);
 }
 
 const cell = (s: { cls: MapClass | null; why: string }) =>
 	s.cls === null
-		? "없음"
-		: `${CLASS_LABEL[s.cls]}${s.why ? ` (${s.why.replace(/\|/g, "\\|").replace(/\n/g, " ")})` : ""}`;
+		? labels().compare.none
+		: `${labels().cls[s.cls]}${s.why ? ` (${s.why.replace(/\|/g, "\\|").replace(/\n/g, " ")})` : ""}`;
 
 /** Markdown: one verdict line per option, the "what differs" table, then both maps. */
 export function compareMarkdown(c: CompareResult): string {
 	const [ta, tb] = c.titles;
 	const [ra, rb] = c.reports;
+	const L = labels().compare;
 	const lines = [
-		`# 갈림길 비교: ${ta} / ${tb}`,
+		L.heading(ta, tb),
 		"",
-		`같은 누출 설명(${ra.spec ? "사용" : "없음"})으로 두 안을 실행해 공격한 결과입니다. 색은 엔진 보고서에서만 가져오며, 어느 안이 낫다는 판단은 하지 않습니다.`,
+		L.intro(Boolean(ra.spec)),
 		"",
 		verdictLine(ta, ra),
 		verdictLine(tb, rb),
 		"",
-		"## 무엇이 다른가",
+		`## ${L.differs}`,
 		"",
 	];
 	if (c.differs.length === 0) {
-		lines.push("두 안에서 색이 달라지는 입력이 없습니다.", "");
+		lines.push(L.same, "");
 	} else {
-		lines.push(`| 회로 | 입력 | ${ta} | ${tb} |`, "| --- | --- | --- | --- |");
+		lines.push(`| ${L.circuit} | ${L.input} | ${ta} | ${tb} |`, "| --- | --- | --- | --- |");
 		for (const d of c.differs) {
-			lines.push(`| ${d.circuit} | ${d.input || "(회로 전체)"} | ${cell(d.a)} | ${cell(d.b)} |`);
+			lines.push(`| ${d.circuit} | ${d.input || L.wholeCircuit} | ${cell(d.a)} | ${cell(d.b)} |`);
 		}
 		lines.push("");
 	}
@@ -158,7 +161,7 @@ export function compareMarkdown(c: CompareResult): string {
 		renderMermaid(rb, "b"),
 		"```",
 		"",
-		'통과는 "이 공격 목록으로 재현되지 않음"이지 안전하다는 뜻이 아닙니다. 색의 뜻은 `proofkit map`의 범례와 같습니다.',
+		L.footer,
 		"",
 	);
 	return lines.join("\n");

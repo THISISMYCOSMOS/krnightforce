@@ -1,3 +1,18 @@
+# This file is part of krnightforce.
+# Copyright (C) krnightforce contributors
+# SPDX-License-Identifier: Apache-2.0
+# Licensed under the Apache License, Version 2.0 (the "License");
+# You may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#	https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 name: CI - Proof Kit
 
 on:
@@ -23,12 +38,13 @@ permissions:
   contents: read
 
 env:
-  COMPACTC_VERSION: '0.36.0'
+  COMPACTC_VERSION: '0.36.1'
 
 jobs:
   engine:
     name: Engine (check + test)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: packages/proof-kit
@@ -65,6 +81,9 @@ jobs:
       - run: npm ci
       - run: npm run fixtures
       - run: npm run check
+      - run: npm run lint
+      # The plugin runs engine/proofkit.mjs, built from src: fail when it was not rebuilt.
+      - run: node scripts/bundle-plugin.mjs --check
       - run: npm test
       # Scenario pairs against their answer keys, reusing the compiled fixtures.
       - run: npm run build && node dist/cli.js bench --scenarios ../../bench/scenarios --compiled test/fixtures/managed/scenarios --no-compile
@@ -72,10 +91,11 @@ jobs:
   plugin:
     name: Plugin (shell + JSON)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Shellcheck hook scripts
-        run: shellcheck -x plugins/proof-kit/scripts/*.sh plugins/proof-kit/scripts/hooks/*.sh
+        run: shellcheck -x plugins/proof-kit/scripts/*.sh plugins/proof-kit/scripts/hooks/*.sh plugins/proof-kit/skills/*/evals/*/place-files.sh
       - name: Validate plugin JSON
         run: |
           for f in .claude-plugin/marketplace.json \

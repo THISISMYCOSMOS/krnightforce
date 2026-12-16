@@ -31,6 +31,14 @@
  * A contract's kept result (reports/<key>/<hash>) is keyed by its path and by the contents of
  * the contract, its spec and the plugin's engine, as the Stop hook records them.
  *
+ * Skipped, so neither hook ever looks there: folders whose name starts with "." and the
+ * folders the Midnight-project gate skips (node_modules, target, dist, build, vendor, Library),
+ * and every path a pattern in .proofkit-ignore at the project root matches. That file takes one
+ * pattern per line ("#" starts a comment), matched against the path from the project root:
+ * "*" and "?" stay within one folder name, "**" crosses folders, a pattern with no "/" (or only
+ * a trailing one) matches a file or folder of that name at any depth, a leading "/" anchors it
+ * at the root, and a folder that matches skips everything under it.
+ *
  *   node spec-for.mjs <project-root>
  * prints one line per contract, "C<TAB>contract<TAB>spec" (spec empty when none), then one per
  * orphan, "O<TAB>spec<TAB>its contract field". Paths are relative to the root, with "/".
@@ -41,14 +49,58 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { isAbsolute, join, posix, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const SKIP = new Set(["node_modules", ".git", ".proofkit-cache"]);
+// The folders the Midnight-project gate (_common.sh) skips, besides every hidden one.
+const SKIP = new Set(["node_modules", "target", "dist", "build", "vendor", "Library"]);
 const SPEC = "privacy-spec.json";
+export const IGNORE_FILE = ".proofkit-ignore";
 const byCode = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** One .proofkit-ignore pattern as a test on a path from the root ("a/b/c.compact"). */
+function globTest(line) {
+	let p = line.trim();
+	const anchored = p.startsWith("/");
+	p = p.replace(/^\/+/, "").replace(/\/+$/, "");
+	if (!p) return null;
+	let re = "";
+	for (let i = 0; i < p.length; i++) {
+		const ch = p[i];
+		if (ch === "*" && p[i + 1] === "*") {
+			// "**/" is any number of folders; "**" alone is anything.
+			if (p[i + 2] === "/") {
+				re += "(?:.*/)?";
+				i += 2;
+			} else {
+				re += ".*";
+				i += 1;
+			}
+		} else if (ch === "*") re += "[^/]*";
+		else if (ch === "?") re += "[^/]";
+		else re += ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+	}
+	// No "/" inside: a name at any depth. Otherwise a path from the root.
+	const rx = new RegExp(anchored || p.includes("/") ? `^${re}$` : `(?:^|/)${re}$`);
+	return (path) => rx.test(path);
+}
+
+/** The patterns of <root>/.proofkit-ignore as one test (none: nothing is ignored). */
+export function ignoreTest(root) {
+	let text = "";
+	try {
+		text = readFileSync(join(root, IGNORE_FILE), "utf8");
+	} catch {}
+	const tests = text
+		.split(/\r?\n/)
+		.filter((l) => l.trim() && !l.trim().startsWith("#"))
+		.map(globTest)
+		.filter(Boolean);
+	return (path) => tests.some((t) => t(path));
+}
 
 /** Every .compact and *privacy-spec.json under root (relative, "/"), sorted. */
 function walk(root) {
 	const contracts = [];
 	const specs = [];
+	const ignored = ignoreTest(root);
 	const stack = [""];
 	while (stack.length) {
 		const rel = stack.pop();
@@ -60,8 +112,9 @@ function walk(root) {
 		}
 		for (const e of entries) {
 			const p = rel ? `${rel}/${e.name}` : e.name;
+			if (ignored(p)) continue;
 			if (e.isDirectory()) {
-				if (!SKIP.has(e.name)) stack.push(p);
+				if (!SKIP.has(e.name) && !e.name.startsWith(".")) stack.push(p);
 				continue;
 			}
 			let file = e.isFile();

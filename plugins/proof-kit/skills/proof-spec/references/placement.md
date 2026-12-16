@@ -1,6 +1,6 @@
 # Where a value goes, by what it is
 
-Read in step 2 to propose a place for each value of the data inventory, and in step 3 for the building block. Each row says whether `/proof:attack` tests it; for untested rows, the design check (`design-check.md`) is the only check.
+Read in step 2 to propose a place for each value of the data inventory, and in step 3 for the building block. Each row says whether `/proof-kit:attack` tests it; for untested rows, the design check (`design-check.md`) is the only check.
 
 Three places, as the map shows them:
 

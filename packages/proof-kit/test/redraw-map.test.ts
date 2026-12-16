@@ -60,13 +60,15 @@ describe("redraw-map hook", () => {
 		const map = join(dir, "privacy-map.html");
 
 		writeFileSync(file, JSON.stringify({ story: spec.story }));
-		const first = said(await run({ cwd: dir, tool_name: "Write", tool_input: { file_path: file } }));
+		const first = said(
+			await run({ cwd: dir, tool_name: "Write", tool_input: { file_path: file } }),
+		);
 		expect(first.hookEventName).toBe("PostToolUse");
 		expect(first.additionalContext).toContain("was drawn at");
 		expect(first.additionalContext).toContain("open this file");
 		expect(first.additionalContext).toContain("2 plan step(s), 0 value(s) with a place");
 		const before = readFileSync(map, "utf8");
-		expect(before).toContain("위치 미정");
+		expect(before).toContain("no place yet");
 		const stamp = readFileSync(`${map}.live.js`, "utf8");
 
 		writeFileSync(file, JSON.stringify(spec));
@@ -99,6 +101,20 @@ describe("redraw-map hook", () => {
 		const r = said(await run({ cwd: dir, tool_input: { file_path: file } }));
 		expect(r.additionalContext).toContain("not valid JSON");
 		expect(existsSync(join(dir, "privacy-map.html"))).toBe(false);
+	});
+
+	it("keeps the cache it writes out of the project's git status", async () => {
+		// A spec that judges a contract with no kept result is listed for the next stop, in
+		// .proofkit-cache, which gets its own .gitignore.
+		const dir = mkdtempSync(join(tmpdir(), "redraw-"));
+		writeFileSync(join(dir, "pass.compact"), "");
+		const file = join(dir, "privacy-spec.json");
+		writeFileSync(file, JSON.stringify(spec));
+		await run({ cwd: dir, tool_input: { file_path: file } });
+		expect(readFileSync(join(dir, ".proofkit-cache", "stop-gate", "maps.want"), "utf8")).toBe(
+			"privacy-spec.json\n",
+		);
+		expect(readFileSync(join(dir, ".proofkit-cache", ".gitignore"), "utf8")).toBe("*\n");
 	});
 
 	it("gives a second spec in one folder its own map", async () => {

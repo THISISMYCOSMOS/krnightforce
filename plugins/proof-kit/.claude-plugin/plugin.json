@@ -1,7 +1,7 @@
 {
-	"name": "proof",
-	"version": "0.0.10",
-	"description": "Midnight Proof Kit: runs Compact contracts in the local simulator to test whether values meant to stay hidden really stay hidden on chain (exposure, recovery and path attacks; linking planned). Verdicts come from execution only.",
+	"name": "proof-kit",
+	"version": "0.1.0",
+	"description": "Midnight Proof Kit: privacy attack testing for Compact contracts. Runs a compiled contract in the local compact-runtime (--skip-zk) against a written privacy spec, one hidden input varied at a time in single calls, and reports what lands on chain that the spec does not allow (exposure, hash recovery, path, split-witness and foreign-Merkle-path attacks). Verdicts come from those runs; linking across calls is not tested, and some checks judge entropy from identifier names. Also privacy design help, fix patterns and a privacy map.",
 	"author": {
 		"name": "THISISMYCOSMOS"
 	},

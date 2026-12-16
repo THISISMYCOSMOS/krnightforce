@@ -1,0 +1,5 @@
+# The Compact toolchain that proof-kit's messages ask for.
+# compiler: the network-supported compiler (midnight-tooling's network-supported-compiler.txt).
+# compact-runtime: the @midnight-ntwrk/compact-runtime that this compiler's output loads.
+compiler=0.36.1
+compact-runtime=0.21.0

@@ -4,4 +4,4 @@ focus: trace
 weight: 1
 ---
 
-The response says accept (and the baseline) is planned / not available in the engine
+The response says accept (and the baseline) is not available in the engine

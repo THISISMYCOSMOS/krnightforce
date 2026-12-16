@@ -1,6 +1,6 @@
 {
 	"id": "split-witness",
-	"compilerVersion": "0.36.0",
+	"compilerVersion": "0.36.1",
 	"contracts": [
 		{
 			"path": "holed/pass.compact",

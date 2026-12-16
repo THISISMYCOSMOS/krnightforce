@@ -1,6 +1,6 @@
 # Fix patterns: plans that do not fit one circuit
 
-Read in step 1 when a plan sentence is `total`, `compare` or `cancel`, or a lifecycle answer needs a design (`leaves`, `changes`). Each pattern lists the pitfall first, then the fix, then the attack that checks it. Holed/fixed example pairs live in `bench/scenarios/` and `docs/design-guide/examples/` (repository only); probe ids (p04b, ...) refer to `docs/design-guide/compiler-probe/`.
+Read in step 1 when a plan sentence is `total`, `compare` or `cancel`, or a lifecycle answer needs a design (`leaves`, `changes`). Each pattern lists the pitfall first, then the fix, then the attack that checks it. Holed/fixed example pairs live in `bench/scenarios/` and `docs/design-guide/examples/` (repository only); probe ids (p04b, ...) name the compiler probes a rule was checked with (`criteria.md`).
 
 ## Hidden inputs, public total
 

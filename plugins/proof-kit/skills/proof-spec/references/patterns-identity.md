@@ -1,6 +1,6 @@
 # Fix patterns: who vouches, members, once
 
-Read when a failure is UNBOUND from T4, in step 1 when a plan sentence is `own-fact`, `membership` or `once`, and in the design check (items 3, 4, 6, 8). Each pattern lists the pitfall first, then the fix, then the attack that checks it. Holed/fixed example pairs live in `bench/scenarios/` and `docs/design-guide/examples/` (repository only); probe ids (p04b, ...) refer to `docs/design-guide/compiler-probe/`.
+Read when a failure is UNBOUND from T4, in step 1 when a plan sentence is `own-fact`, `membership` or `once`, and in the design check (items 3, 4, 6, 8). Each pattern lists the pitfall first, then the fix, then the attack that checks it. Holed/fixed example pairs live in `bench/scenarios/` and `docs/design-guide/examples/` (repository only); probe ids (p04b, ...) name the compiler probes a rule was checked with (`criteria.md`).
 
 ## The one who vouches sees the value
 
@@ -12,7 +12,7 @@ Read when a failure is UNBOUND from T4, in step 1 when a plan sentence is `own-f
 - Pitfall: anyone can register a credential for any value, so proofs about it prove nothing.
 - Fix: only an issuer fixed at deployment can issue; the issuer proves knowledge of its secret.
 - Examples: `docs/design-guide/examples/issuer-holed.compact`, `issuer-fixed.compact`.
-- Not covered: signature-based issuance. Its standard-library usage was not confirmed for compiler 0.36.0.
+- Not covered: signature-based issuance. Its standard-library usage was not confirmed for compiler 0.36.1.
 
 ## Membership in a group
 
@@ -30,7 +30,7 @@ Read when a failure is UNBOUND from T4, in step 1 when a plan sentence is `own-f
 - Fix: `persistentHash([domainTag, scope, secret])` where scope is the poll or round id.
 - Pitfall: the scope comes from the caller (a `season` argument) and the circuit never checks it. The caller names a new scope for each use, so "once per season" does not hold. A scope argument is fine when the circuit compares it with the ledger: `assert(season == current_season)` on an operator-set field, or membership in a set of registered polls. `blockTimeGte` alone gives only a lower bound; a window needs an upper bound too.
 - Pitfall: at use, disclosing the commitment that was stored at issue (to show it is in the set) links every use to the issue and to each other. Reveal only the scoped nullifier at use; prove membership with a Merkle path, not by disclosing the stored value.
-- Checked by: untested (A3 planned). Check it in the design table (`design-check.md`, item 6 and 7). Example: `docs/design-guide/examples/nullifier-fixed.compact`.
+- Checked by: untested (no linking attack). Check it in the design table (`design-check.md`, item 6 and 7). Example: `docs/design-guide/examples/nullifier-fixed.compact`.
 
 ## Decide the unit of "once"
 

@@ -33,7 +33,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 /**
  * The plugin's Stop hook against a throwaway git project. The compiler is faked: it copies
- * the prebuilt fixture named like the contract, so the run needs no Compact toolchain.
+ * the prebuilt fixture named like the contract, so the run needs no Compact toolchain. The hook
+ * checks only contracts that a privacy spec judges, so most cases put one at the root (addSpec).
  * `uname` is faked as Linux, because the hook refuses native Windows shells.
  */
 const slash = (p: string) => p.replace(/\\/g, "/");
@@ -73,6 +74,11 @@ function addContract(name: string): void {
 	copyFileSync(join(sources, `${name}.compact`), join(project, `${name}.compact`));
 }
 
+/** A spec at the project root, which judges every contract there: the hook checks only those. */
+function addSpec(spec: Record<string, unknown> = { version: 1, hidden: [] }): void {
+	writeFileSync(join(project, "privacy-spec.json"), JSON.stringify(spec));
+}
+
 /** Compiles each named contract from another prebuilt fixture (name -> fixture). */
 function aliasContracts(alias: Record<string, string>): void {
 	const cases = Object.entries(alias)
@@ -106,8 +112,12 @@ function runHook(
 		});
 		let stdout = "";
 		let stderr = "";
-		child.stdout.setEncoding("utf8").on("data", (d) => (stdout += d));
-		child.stderr.setEncoding("utf8").on("data", (d) => (stderr += d));
+		child.stdout.setEncoding("utf8").on("data", (d) => {
+			stdout += d;
+		});
+		child.stderr.setEncoding("utf8").on("data", (d) => {
+			stderr += d;
+		});
 		child.on("error", reject);
 		child.on("close", (status) => resolve({ status, stdout, stderr }));
 		child.stdin.end(
@@ -172,6 +182,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 	afterEach(() => rmSync(project, { recursive: true, force: true }));
 
 	it("blocks when a changed contract has a failure, once per content", async () => {
+		addSpec();
 		addContract("member-holed");
 		const first = await stop();
 		expect(first.decision).toBe("block");
@@ -183,7 +194,22 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(await stop()).toEqual({});
 	}, 120_000);
 
+	it("keeps its cache out of the project's git status", async () => {
+		// A project whose .gitignore says nothing about the cache.
+		writeFileSync(join(project, ".gitignore"), "node_modules/\n.fakebin/\n");
+		addSpec();
+		addContract("member-holed");
+		await stop();
+		const status = execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], {
+			cwd: project,
+			encoding: "utf8",
+		});
+		expect(status).toContain("member-holed.compact");
+		expect(status).not.toContain(".proofkit-cache");
+	}, 120_000);
+
 	it("checks every contract checked before again once the plugin's engine changed", async () => {
+		addSpec();
 		addContract("member-holed");
 		expect((await stop()).decision).toBe("block");
 		git("add", "-A");
@@ -205,10 +231,12 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(r.decision).toBe("block");
 		expect(r.reason).toContain("member-holed.compact: 1 failure(s)");
 		expect(r.reason).toContain("The plugin's engine changed since the last check");
+		expect(r.reason?.match(/member-holed\.compact: 1 failure/g)).toHaveLength(1);
 		expect(await updated()).toEqual({});
 	}, 120_000);
 
 	it("blocks when a changed contract has an untestable input and no failure", async () => {
+		addSpec();
 		addContract("issuer-fixed");
 		const r = await stop();
 		expect(r.decision).toBe("block");
@@ -219,20 +247,151 @@ describe.skipIf(!bash)("Stop hook", () => {
 	}, 120_000);
 
 	it("blocks when a changed contract does not compile, since it was not tested", async () => {
+		addSpec();
 		writeFileSync(join(project, "broken.compact"), "this is not compact\n");
 		const r = await stop();
 		expect(r.decision).toBe("block");
 		expect(r.reason).toContain("broken.compact: does not compile");
-		expect(r.reason).toContain("Next: fix the compile error");
+		expect(r.reason).toContain("yourself to see the whole error, fix it");
+		// The block asks Claude to compile in its own Bash call (compact-core counts only that).
+		expect(r.reason).toContain("compile it yourself in its own Bash call");
+	}, 120_000);
+
+	it("leaves a Midnight project without a privacy spec alone: no run, no block, nothing written", async () => {
+		addContract("member-holed");
+		writeFileSync(join(project, "broken.compact"), "this is not compact\n");
+		expect(await stop()).toEqual({});
+		expect(existsSync(join(project, ".proofkit-cache"))).toBe(false);
+		// Outside git too, with no last-run stamp: nothing is swept.
+		rmSync(join(project, ".git"), { recursive: true, force: true });
+		expect(await stop()).toEqual({});
+		expect(existsSync(join(project, ".proofkit-cache"))).toBe(false);
+	}, 120_000);
+
+	it("checks only the contracts a spec judges, and never says a word about the others", async () => {
+		mkdirSync(join(project, "app"));
+		copyFileSync(
+			join(sources, "member-holed.compact"),
+			join(project, "app", "member-holed.compact"),
+		);
+		writeFileSync(join(project, "app", "broken.compact"), "this is not compact\n");
+		mkdirSync(join(project, "spec"));
+		copyFileSync(
+			join(sources, "member-holed.compact"),
+			join(project, "spec", "member-holed.compact"),
+		);
+		writeFileSync(
+			join(project, "spec", "privacy-spec.json"),
+			JSON.stringify({ version: 1, hidden: [] }),
+		);
+		const r = await stop();
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain("spec/member-holed.compact: 1 failure(s)");
+		expect(r.reason).not.toContain("app/");
+		expect(r.reason).not.toContain("[no-spec]");
+	}, 120_000);
+
+	it("does nothing with PROOFKIT_STOP_HOOK=off", async () => {
+		addSpec();
+		addContract("member-holed");
+		const off = await runHook({}, { PROOFKIT_STOP_HOOK: "off" });
+		expect(off.status, off.stderr).toBe(0);
+		expect(off.stdout.trim()).toBe("");
+		expect(existsSync(join(project, ".proofkit-cache"))).toBe(false);
+		expect((await stop()).decision).toBe("block");
+	}, 120_000);
+
+	it("never looks in node_modules, hidden or build folders, or what .proofkit-ignore names", async () => {
+		// Not ignored by git: git would list them all as untracked.
+		writeFileSync(join(project, ".gitignore"), ".fakebin/\n");
+		const place = (dir: string) => {
+			mkdirSync(join(project, dir), { recursive: true });
+			copyFileSync(
+				join(sources, "member-holed.compact"),
+				join(project, dir, "member-holed.compact"),
+			);
+			writeFileSync(
+				join(project, dir, "privacy-spec.json"),
+				JSON.stringify({ version: 1, hidden: [] }),
+			);
+		};
+		for (const dir of [
+			"node_modules/some-lib",
+			".hidden",
+			"build",
+			"dist/x",
+			"vendor",
+			"gen/out",
+			"keep",
+		])
+			place(dir);
+		writeFileSync(join(project, ".proofkit-ignore"), "# generated\ngen/\n");
+		const only = (r: { reason?: string }) => {
+			expect(r.reason).toContain("keep/member-holed.compact: 1 failure(s)");
+			expect(r.reason?.match(/member-holed\.compact: 1 failure/g)).toHaveLength(1);
+		};
+		only(await stop());
+		// The same outside git, at the first run there (no last-run stamp).
+		rmSync(join(project, ".git"), { recursive: true, force: true });
+		rmSync(join(project, ".proofkit-cache"), { recursive: true });
+		only(await stop());
+	}, 120_000);
+
+	it("attacks at most PROOFKIT_STOP_MAX contracts in one stop and says which wait for the next", async () => {
+		aliasContracts({
+			a1: "member-holed",
+			a2: "member-holed",
+			a3: "member-holed",
+			a4: "member-holed",
+		});
+		addSpec();
+		for (const n of ["a1", "a2", "a3", "a4"])
+			copyFileSync(join(sources, "member-holed.compact"), join(project, `${n}.compact`));
+		const first = await stop();
+		expect(first.reason?.match(/a\d\.compact: 1 failure/g)).toEqual([
+			"a1.compact: 1 failure",
+			"a2.compact: 1 failure",
+			"a3.compact: 1 failure",
+		]);
+		expect(first.reason).toContain(
+			"1 more contract(s) with a spec were not checked in this stop (at most 3 per stop; PROOFKIT_STOP_MAX sets it): a4.compact.",
+		);
+		const second = await stop();
+		expect(second.reason?.match(/a\d\.compact: 1 failure/g)).toEqual(["a4.compact: 1 failure"]);
+		expect(second.reason).not.toContain("were not checked in this stop");
+		expect(await stop()).toEqual({});
+		// Outside git, the first run (no last-run stamp) takes the same three, then the rest.
+		rmSync(join(project, ".git"), { recursive: true, force: true });
+		rmSync(join(project, ".proofkit-cache"), { recursive: true });
+		const one = await runHook({}, { PROOFKIT_STOP_MAX: "1" });
+		const r = JSON.parse(one.stdout);
+		expect(r.reason?.match(/a\d\.compact: 1 failure/g)).toEqual(["a1.compact: 1 failure"]);
+		expect(r.reason).toContain("3 more contract(s) with a spec were not checked in this stop");
+		expect(r.reason).toContain("a2.compact, a3.compact, a4.compact");
+		expect(existsSync(join(project, ".proofkit-cache", "stop-gate", "last-run"))).toBe(false);
+		const rest = await stop();
+		expect(rest.reason?.match(/a\d\.compact: 1 failure/g)).toHaveLength(3);
+		expect(existsSync(join(project, ".proofkit-cache", "stop-gate", "last-run"))).toBe(true);
+		expect(await stop()).toEqual({});
 	}, 120_000);
 
 	it("lets a clean contract, a committed contract and a reattempt through", async () => {
+		addSpec();
 		addContract("member-fixed");
-		// Not blocked; the user is told it was judged without a spec.
+		// Not blocked.
 		const clean = await stop();
 		expect(clean.decision).toBeUndefined();
-		expect(clean.systemMessage).toContain("[no-spec]");
-		addContract("member-holed");
+		expect(JSON.stringify(clean)).not.toContain("[no-spec]");
+		// Committed with its own spec before any stop: not changed, so not checked.
+		mkdirSync(join(project, "other"));
+		copyFileSync(
+			join(sources, "member-holed.compact"),
+			join(project, "other", "member-holed.compact"),
+		);
+		writeFileSync(
+			join(project, "other", "privacy-spec.json"),
+			JSON.stringify({ version: 1, hidden: [] }),
+		);
 		git("add", "-A");
 		git("commit", "-q", "-m", "x");
 		expect(await stop()).toEqual({});
@@ -293,6 +452,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 			{ mode: 0o755 },
 		);
 		const clean = readFileSync(join(sources, "owner-fixed.compact"), "utf8");
+		addSpec();
 		writeFileSync(join(project, "a-x.compact"), clean);
 		expect((await stop()).decision).toBeUndefined();
 		writeFileSync(join(project, "a-x.compact"), `${clean}\n// BROKEN\n`);
@@ -304,18 +464,17 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(JSON.stringify(back)).not.toContain("does not compile");
 	}, 120_000);
 
-	it("blocks once when a spec that judges no contract appears beside contracts checked without one", async () => {
-		// Codex review of PR 27: a contract checked before the spec existed keeps its contents, so
-		// only the spec's own check can say the spec was not applied.
+	it("tells the user once, without blocking, when a spec judges no contract while contracts have none", async () => {
+		// Codex review of PR 27: only the spec's own check can say the spec was not applied.
 		mkdirSync(join(project, "src"));
 		copyFileSync(join(sources, "owner-fixed.compact"), join(project, "src", "owner-fixed.compact"));
-		expect((await stop()).decision).toBeUndefined();
+		expect(await stop()).toEqual({});
 		mkdirSync(join(project, "plan"));
 		writeFileSync(join(project, "plan", "privacy-spec.json"), JSON.stringify({ hidden: [] }));
 		const r = await stop();
-		expect(r.decision).toBe("block");
-		expect(r.reason).toContain(
-			"plan/privacy-spec.json judges no contract (no contract field), so these contracts are judged without a spec: src/owner-fixed.compact",
+		expect(r.decision).toBeUndefined();
+		expect(r.systemMessage).toContain(
+			"plan/privacy-spec.json judges no contract (no contract field), and these contracts have no spec, so this hook does not check them: src/owner-fixed.compact",
 		);
 		expect(await stop()).toEqual({});
 	}, 120_000);
@@ -324,7 +483,10 @@ describe.skipIf(!bash)("Stop hook", () => {
 		// Codex review of PR 27: the last run's table still listed the deleted contract.
 		mkdirSync(join(project, "src"));
 		mkdirSync(join(project, "plan"));
-		copyFileSync(join(sources, "member-holed.compact"), join(project, "src", "member-holed.compact"));
+		copyFileSync(
+			join(sources, "member-holed.compact"),
+			join(project, "src", "member-holed.compact"),
+		);
 		writeFileSync(
 			join(project, "plan", "privacy-spec.json"),
 			JSON.stringify({ contract: "src/member-holed.compact", hidden: [] }),
@@ -337,6 +499,8 @@ describe.skipIf(!bash)("Stop hook", () => {
 		const r = await stop();
 		expect(r.decision).toBeUndefined();
 		expect(JSON.stringify(r)).not.toContain("does not compile");
+		// No spec left: the next stop does nothing.
+		expect(await stop()).toEqual({});
 	}, 120_000);
 
 	it("drops a spec-not-applied warning once the spec judges the contract it names", async () => {
@@ -355,6 +519,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(warned.systemMessage).toContain(
 			'plan/privacy-spec.json judges no contract (its contract field: "b.compact")',
 		);
+		expect(warned.systemMessage).not.toContain("a.compact:");
 		writeFileSync(join(project, "b.compact"), clean);
 		const r = await stop();
 		expect(r.decision).toBeUndefined();
@@ -362,7 +527,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 	}, 120_000);
 
 	it("keeps the results on the map when the spec is saved again unchanged", async () => {
-		// FAQ 12/12: the map hook drew every value back to 실행 전, and nothing changed in git,
+		// FAQ 12/12: the map hook drew every value back to "not run yet", and nothing changed in git,
 		// so the Stop hook never put the results back.
 		addContract("member-holed");
 		const spec = JSON.stringify({ hidden: [] });
@@ -381,7 +546,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 		// contract though git lists nothing as changed.
 		rmSync(join(project, ".proofkit-cache"), { recursive: true });
 		writeFileSync(join(project, "privacy-spec.json"), spec);
-		expect(await saved(join(project, "privacy-spec.json"))).toContain("실행 전");
+		expect(await saved(join(project, "privacy-spec.json"))).toContain("not run yet");
 		expect(readFileSync(join(project, "privacy-map.html"), "utf8")).toContain('"pending":true');
 		const r = await stop();
 		expect(r.decision).toBe("block");
@@ -392,7 +557,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 
 	it("judges a contract with the spec in another folder that names it", async () => {
 		// FAQ 12/12: the engine only looked beside the contract, so the hole passed (no spec, every
-		// disclose declared) and the map beside the spec stayed 실행 전.
+		// disclose declared) and the map beside the spec stayed "not run yet".
 		mkdirSync(join(project, "contracts"));
 		mkdirSync(join(project, "plan"));
 		copyFileSync(
@@ -445,7 +610,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 		);
 	}, 120_000);
 
-	it("blocks a contract judged without a spec while a spec in the project judges no contract", async () => {
+	it("does not check a contract without a spec while a spec in the project judges no contract", async () => {
 		mkdirSync(join(project, "contracts"));
 		mkdirSync(join(project, "plan"));
 		copyFileSync(
@@ -455,11 +620,12 @@ describe.skipIf(!bash)("Stop hook", () => {
 		writeFileSync(join(project, "plan", "privacy-spec.json"), JSON.stringify(pinSpec));
 		const run = await runHook({}, { FAKE_BUILDS: managed });
 		const r = JSON.parse(run.stdout);
-		expect(r.decision).toBe("block");
-		expect(r.reason).toContain(
-			"plan/privacy-spec.json judges no contract (no contract field), so these contracts are judged without a spec: contracts/branch_unread.compact",
+		expect(r.decision).toBeUndefined();
+		expect(r.systemMessage).toContain(
+			"plan/privacy-spec.json judges no contract (no contract field), and these contracts have no spec, so this hook does not check them: contracts/branch_unread.compact",
 		);
-		expect(r.reason).toContain('set its "contract" field to that contract\'s path');
+		expect(r.systemMessage).toContain('set its "contract" field to that contract\'s path');
+		expect(r.systemMessage).not.toContain("failure(s)");
 		// Once the spec names the contract, it is judged with it.
 		writeFileSync(
 			join(project, "plan", "privacy-spec.json"),
@@ -467,10 +633,11 @@ describe.skipIf(!bash)("Stop hook", () => {
 		);
 		const fixed = JSON.parse((await runHook({}, { FAKE_BUILDS: managed })).stdout);
 		expect(fixed.reason).toContain("[fail-exposed] run · witness:pin");
-		expect(fixed.reason).not.toContain("judged without a spec");
+		expect(fixed.reason).not.toContain("judges no contract");
 	}, 120_000);
 
 	it("checks a contract again after a run that was cut short (hook timeout)", async () => {
+		addSpec();
 		addContract("member-holed");
 		// The hook is killed mid-check, as Claude Code does when its timeout passes.
 		const killed = await runHook({}, { KILL_HOOK: "1" });
@@ -484,15 +651,21 @@ describe.skipIf(!bash)("Stop hook", () => {
 		rmSync(join(project, "node_modules"), { recursive: true });
 		const quiet = await stop();
 		expect(quiet).toEqual({});
+		addSpec();
+		expect(await stop()).toEqual({});
 		addContract("member-holed");
 		const r = await stop();
 		expect(r.decision).toBeUndefined();
-		expect(r.systemMessage).toContain("1 changed contract(s) were not checked");
-		expect(r.systemMessage).toContain("npm install @midnight-ntwrk/compact-runtime");
+		expect(r.systemMessage).toContain("1 changed contract(s) with a privacy spec were not checked");
+		// The runtime the plugin's compact-toolchain.txt names for its compiler.
+		expect(r.systemMessage).toContain(
+			"npm install @midnight-ntwrk/compact-runtime@0.21.0 in the project (the runtime Compact compiler 0.36.1 output needs",
+		);
 		expect(await stop()).toEqual({});
 	}, 120_000);
 
 	it("says once, without blocking, that no compiler was found, and checks once there is one", async () => {
+		addSpec();
 		addContract("member-holed");
 		const missing = await runHook({}, { COMPACTC: `${slash(bin)}/no-such-compactc` });
 		expect(missing.status, missing.stderr).toBe(0);
@@ -513,11 +686,33 @@ describe.skipIf(!bash)("Stop hook", () => {
 		writeFileSync(join(project, "privacy-spec.json"), JSON.stringify({ hidden: [] }));
 		const r = await stop();
 		expect(r.decision).toBeUndefined();
-		expect(r.systemMessage).toContain("1 changed contract(s) were not checked");
+		expect(r.systemMessage).toContain("1 changed contract(s) with a privacy spec were not checked");
+	}, 120_000);
+
+	it("finds the project's runtime in a parent node_modules (a monorepo)", async () => {
+		// The project is a folder of a workspace whose runtime is installed at the top.
+		const app = join(project, "packages", "app");
+		mkdirSync(app, { recursive: true });
+		cpSync(join(project, "node_modules"), join(project, "workspace-modules"), {
+			recursive: true,
+			verbatimSymlinks: true,
+		});
+		rmSync(join(project, "node_modules"), { recursive: true });
+		const top = join(project, "node_modules");
+		cpSync(join(project, "workspace-modules"), top, { recursive: true, verbatimSymlinks: true });
+		rmSync(join(project, "workspace-modules"), { recursive: true });
+		copyFileSync(join(sources, "member-holed.compact"), join(app, "member-holed.compact"));
+		writeFileSync(join(app, "privacy-spec.json"), JSON.stringify({ version: 1, hidden: [] }));
+		const run = await runHook({}, { CLAUDE_PROJECT_DIR: slash(app) });
+		expect(run.status, run.stderr).toBe(0);
+		const r = JSON.parse(run.stdout);
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain("member-holed.compact: 1 failure(s)");
 	}, 120_000);
 
 	it("checks a contract again when only its spec changed, in a project without git", async () => {
 		rmSync(join(project, ".git"), { recursive: true, force: true });
+		addSpec();
 		addContract("member-holed");
 		expect((await stop()).decision).toBe("block");
 		writeFileSync(
@@ -530,16 +725,9 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(r.reason).not.toContain("[no-spec]");
 	}, 120_000);
 
-	it("says when a contract was judged without a spec", async () => {
-		addContract("member-holed");
-		const r = await stop();
-		expect(r.decision).toBe("block");
-		expect(r.reason).toContain("[no-spec]");
-	}, 120_000);
-
 	it("fills the plan map beside the spec with the run results, and leaves projects without a spec alone", async () => {
 		addContract("member-holed");
-		await stop();
+		expect(await stop()).toEqual({});
 		expect(existsSync(join(project, "privacy-map.html"))).toBe(false);
 
 		writeFileSync(join(project, "privacy-spec.json"), JSON.stringify({ hidden: [] }));
@@ -593,7 +781,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 		const r = await stop();
 		expect(r.decision).toBe("block");
 		expect(r.reason).toContain("member-holed.compact: does not compile, so it was not tested");
-		expect(r.reason).toContain("drawn from the spec alone, every value 실행 전");
+		expect(r.reason).toContain("drawn from the spec alone, every value not run yet");
 		expect(readFileSync(join(project, "privacy-map.html"), "utf8")).toContain('"pending":true');
 		// Put back to the contents checked before: not said again, but the map shows its
 		// result again instead of the spec alone.
@@ -723,6 +911,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 		);
 		writeFileSync(join(bin, "version"), "0.37.0\n");
 		writeFileSync(join(bin, "broken"), "");
+		addSpec();
 		copyFileSync(join(sources, "member-holed.compact"), join(project, "member-holed.compact"));
 		const env = { FAKE_DIR: slash(bin) };
 		const first = await runHook({}, env);
@@ -746,6 +935,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 		);
 		writeFileSync(join(bin, "version"), "0.37.0\n");
 		writeFileSync(join(bin, "broken"), "");
+		addSpec();
 		copyFileSync(join(sources, "member-holed.compact"), join(project, "member-holed.compact"));
 		const env = { FAKE_DIR: slash(bin) };
 		expect(JSON.parse((await runHook({}, env)).stdout).reason).toContain(
@@ -877,21 +1067,24 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(r.reason).not.toContain("was deleted");
 	}, 120_000);
 
-	it("checks the contracts again when the spec beside them is deleted", async () => {
+	it("stops checking the contracts whose spec was deleted, and says so once", async () => {
 		addContract("member-holed");
 		writeFileSync(
 			join(project, "privacy-spec.json"),
 			JSON.stringify({ hidden: [{ input: "witness:memberSecret" }], mayReveal: [] }),
 		);
+		expect((await stop()).decision).toBe("block");
 		git("add", "-A");
 		git("commit", "-q", "-m", "x");
 		expect(await stop()).toEqual({});
 		rmSync(join(project, "privacy-spec.json"));
 		const r = await stop();
-		expect(r.decision).toBe("block");
-		expect(r.reason).toContain("member-holed.compact: 1 failure(s)");
-		expect(r.reason).toContain("[no-spec]");
-		expect(r.reason).toContain("privacy-spec.json was deleted");
+		expect(r.decision).toBeUndefined();
+		expect(r.systemMessage).toContain(
+			"privacy-spec.json was deleted: the contracts it judged have no spec now, so this hook no longer checks them",
+		);
+		expect(r.systemMessage).not.toContain("failure(s)");
+		expect(await stop()).toEqual({});
 	}, 120_000);
 
 	it("checks the contract beside a changed spec again after a run that was cut short", async () => {

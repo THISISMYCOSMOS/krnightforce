@@ -215,6 +215,41 @@ describe("next-steps guide", () => {
 		expect(plain.some((i) => i.row === "public-declared")).toBe(true);
 	});
 
+	it("prints two findings that read the same once, with the count", () => {
+		// The same hidden input recovered at two places of one circuit gave the same item twice.
+		const finding = (location: string) => ({
+			kind: "RECOVERABLE",
+			where: "value",
+			location,
+			attack: "A2",
+			onChain: true,
+			failure: true,
+			derived: "hash",
+			disclosure: null,
+			detail: "recovered",
+			evidence: {},
+		});
+		const report = {
+			spec: "privacy-spec.json",
+			units: [
+				{
+					circuit: "register",
+					status: "tested",
+					inputs: [
+						{
+							input: "witness:plate",
+							status: "tested",
+							findings: [finding("op 3"), finding("op 9")],
+						},
+					],
+				},
+			],
+		};
+		const text = nextSteps.guideText(report, { hook: true });
+		expect(text.match(/\[fail-recoverable\]/g)).toHaveLength(1);
+		expect(text).toContain("- [fail-recoverable] register · witness:plate (2 findings)\n  Means:");
+	});
+
 	it("says when a circuit took no hidden input, and leaves it out of the hook", () => {
 		const report = {
 			spec: "privacy-spec.json",

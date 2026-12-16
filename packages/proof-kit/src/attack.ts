@@ -103,7 +103,7 @@ export interface Finding {
 
 /**
  * What an exported test replays and checks for one failure (see export.ts). The test fails
- * while the hole is there and passes once the contract is fixed.
+ * while the hole is there; against a fix that keeps the circuit's calls it passes.
  * - rejects: run 0 (the base run) must succeed and run 1 (the attack) must be rejected.
  * - notContains: run 0 must not hold `encoding` (the hidden value) at `key`.
  * - differs: runs 0 and 1 must differ at `key` ("shape" or "op n"; ledger cells for the

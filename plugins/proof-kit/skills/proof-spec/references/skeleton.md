@@ -1,6 +1,6 @@
 # Skeleton rules
 
-Step 4 writes a compilable Compact skeleton from the agreed design: ledger fields, witnesses, circuits, the hiding building blocks. Compile with `compact compile --skip-zk`; fix every error before going on. Each rule below has a one-line snippet using only constructs that appear in the bench fixed scenarios (compile with 0.36.0). Whole files to copy from: `bench/scenarios/car-club/fixed/club.compact`, `bench/scenarios/split-witness/fixed/pass.compact`, `bench/scenarios/constant-salt/fixed/bids.compact`, `bench/scenarios/vote-branch/fixed/poll.compact`.
+Step 4 writes a compilable Compact skeleton from the agreed design: ledger fields, witnesses, circuits, the hiding building blocks. Compile with `compact compile --skip-zk`; fix every error before going on. Each rule below has a one-line snippet using only constructs that appear in the bench fixed scenarios (compile with 0.36.1). Whole files to copy from: `bench/scenarios/car-club/fixed/club.compact`, `bench/scenarios/split-witness/fixed/pass.compact`, `bench/scenarios/constant-salt/fixed/bids.compact`, `bench/scenarios/vote-branch/fixed/poll.compact`.
 
 Header of every file: `pragma language_version >= 0.22;` and `import CompactStandardLibrary;`.
 
@@ -69,7 +69,7 @@ Example: `proveHeldYear` in `club.compact`; the wrong way (branching on a disclo
 
 ## 8. Bind every witness to something
 
-The most common real circuit mistake is an input nothing constrains (`docs/evidence.md`: 95 of 99 circuit bugs in the SNARK SoK). A witness is whatever the DApp returns. Every witness that changes a fact, a ledger write or an authorization must be checked against one of these: a commitment the issuer or operator wrote, ledger state, or a secret behind a stored key. In the design proposal (part 3), write for each witness what binds it. A witness with nothing to bind it is a design gap: stop and ask who vouches (criterion 10).
+The most common real circuit mistake is an input nothing constrains (95 of 99 circuit-layer bugs in Chaliasos et al., "SoK: What Don't We Know? Understanding Security Vulnerabilities in SNARKs", 2024, were under-constrained inputs). A witness is whatever the DApp returns. Every witness that changes a fact, a ledger write or an authorization must be checked against one of these: a commitment the issuer or operator wrote, ledger state, or a secret behind a stored key. In the design proposal (part 3), write for each witness what binds it. A witness with nothing to bind it is a design gap: stop and ask who vouches (criterion 10).
 
 ```
 assert(credentials.lookup(disclose(id)) == claim_commitment(age, condition, nonce), "claim does not match");
@@ -82,7 +82,7 @@ A nullifier set only prevents replay if the circuit checks membership before ins
 
 ## 10. Totals in `Uint`, bounds and state checked, fixed settings `sealed`
 
-`Field` arithmetic wraps around; `Uint` checks its range. Check amounts and the contract's state before using them, and mark settings that must never change `sealed`. All three compile with 0.36.0 (probe `p30_sealed_uint_range_nullifier`):
+`Field` arithmetic wraps around; `Uint` checks its range. Check amounts and the contract's state before using them, and mark settings that must never change `sealed`. All three compile with 0.36.1 (probe `p30_sealed_uint_range_nullifier`):
 
 ```
 export sealed ledger fee_cap: Uint<32>;
@@ -105,4 +105,4 @@ Example: `act` in `docs/design-guide/examples/member-fixed.compact` (its nullifi
 
 ## Out of scope
 
-The skeleton rules cover the contract's own circuits. They do not address proof-system or verifier flaws, trusted setup, or compiler bugs; Compact's compiler generates the constraints, so Circom-specific mistakes (assigned but unconstrained signals, curve-specific templates) do not apply. See `docs/evidence.md`.
+The skeleton rules cover the contract's own circuits. They do not address proof-system or verifier flaws, trusted setup, or compiler bugs; Compact's compiler generates the constraints, so Circom-specific mistakes (assigned but unconstrained signals, curve-specific templates) do not apply.

@@ -61,7 +61,9 @@ export function loadSpec(path: string): LoadedSpec {
 	const versionAssumed = spec.version === undefined;
 	const version = versionAssumed ? SPEC_VERSION : spec.version;
 	if (typeof version !== "number" || !Number.isInteger(version) || version < 1) {
-		throw new Error(`${abs}: version must be a whole number from 1 (got ${JSON.stringify(spec.version)})`);
+		throw new Error(
+			`${abs}: version must be a whole number from 1 (got ${JSON.stringify(spec.version)})`,
+		);
 	}
 	if (version > SPEC_VERSION) {
 		throw new Error(

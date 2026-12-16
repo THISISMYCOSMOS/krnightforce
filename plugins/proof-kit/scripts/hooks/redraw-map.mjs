@@ -18,22 +18,22 @@
  * PostToolUse hook (Write|Edit): when a privacy-spec.json is written, redraw the plan map
  * beside it (privacy-map.html, with --live so an open page reloads itself).
  *
- * This is what makes the map follow the planning talk: /proof:spec saves the spec as a
+ * This is what makes the map follow the planning talk: /proof-kit:spec saves the spec as a
  * draft after each agreed step (the story, then a place per value), and every save lands
- * on the page without anyone running /proof:map.
+ * on the page without anyone running /proof-kit:map.
  *
  * A spec that changed has not been run yet, so the page is drawn from the spec alone and
- * every value reads 실행 전; results come back when the contract is attacked again (the
+ * every value reads "not run yet"; results come back when the contract is attacked again (the
  * Stop hook redraws the same page with its report). A spec saved with contents the Stop hook
  * already checked (saved again unchanged, or put back) keeps the results it kept for them,
- * instead of turning every value back to 실행 전. When the spec judges contracts with no kept
+ * instead of turning every value back to "not run yet". When the spec judges contracts with no kept
  * result for the current contents, the spec is listed in maps.want, so the next stop checks
  * them even if git lists nothing as changed. Never blocks and never decides anything: on any
  * problem it says so in one line and exits 0.
  */
 
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { keptResult } from "./spec-for.mjs";
@@ -61,6 +61,9 @@ function kept(specPath, root) {
 		if (k.missing.length) {
 			const state = join(root, ".proofkit-cache", "stop-gate");
 			mkdirSync(state, { recursive: true });
+			// The cache is ours, not the user's: keep it out of their git status and commits.
+			const ignore = join(root, ".proofkit-cache", ".gitignore");
+			if (!existsSync(ignore)) writeFileSync(ignore, "*\n");
 			appendFileSync(join(state, "maps.want"), `${rel}\n`);
 		}
 		return k.pick ? k : null;
@@ -99,7 +102,7 @@ export function redraw(specPath, root) {
 		...(spec?.hidden ?? []).map((h) => h.input),
 		...(spec?.mayReveal ?? []).map((m) => m.input),
 	]).size;
-	const state = `${steps} plan step(s), ${placed} value(s) with a place, all 실행 전 (not run yet)`;
+	const state = `${steps} plan step(s), ${placed} value(s) with a place, all not run yet`;
 	return first
 		? `proof-kit: the plan map was drawn at ${out} (${state}). Tell the user once to open this file in a browser and keep it open: it redraws by itself each time the plan changes.`
 		: `proof-kit: the plan map at ${out} was redrawn (${state}). The open page reloads by itself; do not ask the user to reopen it.`;

@@ -323,12 +323,16 @@ function instrumented(indexJs: string, rtUrl: string): { url: string; logging: b
 	const roots = /^export class Contract\b/m.test(src)
 		? "\nfor (const k of Object.getOwnPropertyNames(Contract.prototype)) {\n  if (!/^_merkleTreePathRoot/.test(k)) continue;\n  const f = Contract.prototype[k];\n  Contract.prototype[k] = function (...a) { const v = f.apply(this, a); const r = globalThis.__proofkitMerkleRoots; if (r) r.push(v); return v; };\n}\n"
 		: "";
+	// The compiler's source map stays beside the original, so the copy drops its comment
+	// (a loader that follows it, such as vitest's, would report a missing file).
 	writeFileSync(
 		out,
-		src.replace(
-			line,
-			`import * as __compactRuntime from ${JSON.stringify(pathToFileURL(wrapper).href)};`,
-		) + roots,
+		src
+			.replace(
+				line,
+				`import * as __compactRuntime from ${JSON.stringify(pathToFileURL(wrapper).href)};`,
+			)
+			.replace(/^\/\/# sourceMappingURL=.*$/m, "") + roots,
 	);
 	return { url: pathToFileURL(out).href, logging: true };
 }

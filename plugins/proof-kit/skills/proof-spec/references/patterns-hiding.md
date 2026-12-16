@@ -1,6 +1,6 @@
 # Fix patterns: hiding values
 
-Read when a failure is EXPOSED, RECOVERABLE, PARTIAL or a path finding (A1, A2, A5), or UNBOUND from T2, and in step 3 for the building block of each value. Each pattern lists the pitfall first, then the fix, then the attack that checks it. Holed/fixed example pairs live in `bench/scenarios/` and `docs/design-guide/examples/` (repository only); probe ids (p04b, ...) refer to `docs/design-guide/compiler-probe/`.
+Read when a failure is EXPOSED, RECOVERABLE, PARTIAL or a path finding (A1, A2, A5), or UNBOUND from T2, and in step 3 for the building block of each value. Each pattern lists the pitfall first, then the fix, then the attack that checks it. Holed/fixed example pairs live in `bench/scenarios/` and `docs/design-guide/examples/` (repository only); probe ids (p04b, ...) name the compiler probes a rule was checked with (`criteria.md`).
 
 ## Hide a value: salted commitment
 
@@ -26,7 +26,7 @@ Read when a failure is EXPOSED, RECOVERABLE, PARTIAL or a path finding (A1, A2, 
 
 - Pitfall: a circuit that calls the same witness twice (once in an ownership check, once in a nullifier) gets two independent private inputs. The prover can return the real secret to the check and anything to the nullifier, so "one per owner" stops holding. It compiles. Probe p29 runs it: three repeat submissions with a split witness are all accepted; tests with an honest witness never notice.
 - Fix: read it once into a local and pass that local to every use (`const s = secret(); assert(key(s) == owner); ... hash([tag, scope, s])`). Probe p29b: the same split witness is rejected.
-- Checked by: T2 (split witness), `UNBOUND`. Example: `bench/scenarios/split-witness`. The diagnostic `packages/proof-kit/scripts/count-witness-reads.mts` lists read counts without a verdict. Three of the seven bench scenarios had this mistake until 2026-11-24 (`docs/design-guide/lessons-first-build.md`).
+- Checked by: T2 (split witness), `UNBOUND`. Example: `bench/scenarios/split-witness`. The diagnostic `packages/proof-kit/scripts/count-witness-reads.mts` lists read counts without a verdict. Three of the seven bench scenarios had this mistake in their first version.
 
 ## Recompute in the circuit; do not accept a result
 
