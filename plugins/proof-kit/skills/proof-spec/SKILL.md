@@ -14,8 +14,10 @@ A contract is two things (Kachina): what it does, and what it reveals. You help 
 
 ## When NOT to use
 
-- Running or reading attack tests: `proof-kit:proof-attack`. Full access-control audits: `compact-core:audit-compact`.
-- Compile errors about `disclose()`: fix the compile first.
+- Running or reading attack tests: `proof-kit:proof-attack`.
+- A security review of the code (access control, witness trust): `compact-core:compact-security`, or the full audit `/compact-core:audit-compact`; a checklist code review: `compact-core:compact-review`.
+- How `disclose()` works, fixing a disclosure compile error, or general questions about commitments, nullifiers and Midnight's privacy model: `compact-core:compact-privacy-disclosure`; this skill writes the spec for one contract.
+- Checking one claim about Compact or Midnight: `midnight-verify` (`/midnight-verify:verify`).
 - Wallets, proving servers, fees, unshielded tokens, network metadata: out of scope. Say so.
 
 ## Language

@@ -81,8 +81,17 @@ command -v node >/dev/null 2>&1 || {
 	exit 2
 }
 
-dir="$(cd "$(dirname "$src")" && pwd)"
-name="$(basename "$src" .compact)"
+# compactc 0.36.1 writes the contract's file name, unescaped, into single-quoted strings of the
+# compiled JavaScript, so a name with a quote compiles into code that does not load (or worse).
+case "$(basename -- "$src")" in
+*"'"*)
+	echo "STOP: cannot test: the contract's file name contains a quote ('), which the Compact compiler writes unescaped into the compiled JavaScript. Rename the file without the quote, then run this again. No verdict."
+	exit 2
+	;;
+esac
+
+dir="$(cd -- "$(dirname -- "$src")" && pwd)"
+name="$(basename -- "$src" .compact)"
 [ -n "$out" ] || out="$dir/managed/$name"
 
 # 1. Compile.
@@ -116,6 +125,9 @@ if [ -z "$spec" ] && [ -e "$ROOT/scripts/hooks/spec-for.mjs" ]; then
 	found="$(node "$ROOT/scripts/hooks/spec-for.mjs" . 2>/dev/null | c="$rel" awk -F '\t' '$1 == "C" && $2 == ENVIRON["c"] { print $3; exit }')"
 	[ -n "$found" ] && spec="$found"
 fi
+# A spec named like an option (-lead.privacy-spec.json, as spec-for.mjs prints a root-level
+# one) must reach the engine as a path.
+case "$spec" in -*) spec="./$spec" ;; esac
 args=(attack "$out" --source "$src" --json --out "$out/report.json")
 [ -n "$spec" ] && args+=(--spec "$spec")
 # One garbage-collector thread: about half the CPU, no slower (the engine would start itself

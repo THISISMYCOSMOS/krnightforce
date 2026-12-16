@@ -20,11 +20,14 @@ The proof-kit engine runs a compiled Compact contract in the local runtime and a
 
 ## When NOT to use
 
-- Access-control and witness-trust audits (`ownPublicKey()` gating, missing authorization): `compact-core:audit-compact`.
+- A security review of the code (witness trust, `ownPublicKey()` gating, missing authorization, sealed fields): `compact-core:compact-security`, or the full audit `/compact-core:audit-compact`.
+- A checklist code review of a contract, its witnesses or tests: `compact-core:compact-review`.
+- How `disclose()` works, fixing a disclosure compile error, or Midnight's privacy model in general: `compact-core:compact-privacy-disclosure`.
+- Checking one claim about Compact or Midnight ("does this circuit reveal x?", "is this API real?"): `midnight-verify` (`/midnight-verify:verify`); this skill tests a whole contract against its spec.
 - Deciding what to hide, or how to fix a leak: `proof-kit:proof-spec` (fix patterns).
 - The privacy map: `proof-kit:proof-map`.
 - Fee addresses, unshielded tokens, network metadata, wallets, proving servers: out of scope. Say so.
-- Compile errors about `disclose()`: the compiler's job; fix the compile first.
+- Compile errors about `disclose()`: fix the compile first (`compact-core:compact-privacy-disclosure` explains the rules).
 
 ## Rules
 

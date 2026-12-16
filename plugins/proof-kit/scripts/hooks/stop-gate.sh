@@ -27,13 +27,17 @@ set -euo pipefail
 # notice. A project with no spec at all exits before anything is written. Never looked at:
 # hidden folders, node_modules, target, dist, build, vendor, Library, and every path a pattern
 # in .proofkit-ignore at the project root matches (spec-for.mjs gives the rules).
-# PROOFKIT_STOP_HOOK=off (or 0, false, no) turns the hook off.
+# PROOFKIT_STOP_HOOK=off (or 0, false, no, in any letter case) turns the hook off.
 #
 # Changed means: the contents were never checked. Each judged contract is hashed with its spec
 # and the plugin's engine at every stop (spec-for.mjs --hash, one node process), and a hash
 # that .proofkit-cache/stop-gate/checked does not hold is checked, whatever git says: a
 # contract committed in the same turn, one in a git-ignored folder, or one outside git is
 # checked like a modified one. At the first stop with a spec, every contract it judges is new.
+# The first run after the plugin was installed in the project, or after its engine changed, is
+# a baseline: a contract that neither it nor its spec was written since the session began (the
+# first timestamp of the session's transcript) has its problems said to the user once instead of
+# blocking, so a turn that touched no contract is not blocked (see BASELINE below).
 # At most PROOFKIT_STOP_MAX contracts (default 3) are compiled and attacked in one stop; the
 # rest wait for the next stop, and the message says which.
 # Each content is attacked once: its hash goes to checked (the last 8 per path are kept), so
@@ -44,8 +48,8 @@ set -euo pipefail
 # checked and blocked like any stop.
 # Changed contracts are checked one after another, never in parallel, and the compiler and
 # the engine run at a lower CPU priority (see low below). One run at a time per project: a
-# second session's stop that finds the run lock taken exits at once and says nothing (its
-# changes are new hashes, so its next stop checks them). Exits 0 without blocking on native
+# second session's stop that finds the run lock taken exits at once and tells its user that
+# another run is checking (its changes are new hashes, so its next stop checks them). Exits 0 without blocking on native
 # Windows shells or when the project has no @midnight-ntwrk/compact-runtime (Node's resolution
 # from the project root, so a monorepo's parent node_modules counts), which the bundled engine
 # needs; when changed contracts are skipped for that reason, it says so to the user
@@ -79,13 +83,15 @@ set -euo pipefail
 # Three limits keep a stop inside the timeout: at most PROOFKIT_STOP_MAX (3) contracts per
 # stop; no new contract once PROOFKIT_STOP_BUDGET (20) seconds have passed since the hook
 # started (the first one always runs); and the compile and the engine run of each contract are
-# stopped (with every process they started) at BUDGET + 7 seconds, before the host's timeout.
+# stopped (with every process they started) at BUDGET + 4 seconds, 6 s before the host's timeout.
 # A contract stopped that way is recorded once as not tested ("ran out of time; run
 # /proof-kit:attack", which has no limit) when it was the first of the stop, so it had the
 # whole time; a later one is left for the next stop, where it runs first. The contracts left
 # over are named in the message. A run killed from outside (the host's timeout, Ctrl-C) stops
 # its compiler and engine too, and loses nothing: each contract is recorded only once its
-# result is saved, and the next stop picks up the rest.
+# result is saved, and the next stop picks up the rest. Known limitation: SIGKILL runs no trap,
+# so a hook killed that way leaves the compiler or engine running until it ends by itself (the
+# watchdog sees the hook gone and quits); the next stop takes over the stale lock.
 #
 # Next to compact-core: both Stop hooks run side by side and neither reads the other's state.
 # compact-core looks in the transcript for a compile Claude ran; this hook's own compile is not
@@ -101,9 +107,10 @@ set -euo pipefail
 source "$(dirname "$0")/_common.sh"
 
 INPUT=$(cat)
-# The kill switch, before anything else is read.
-case "${PROOFKIT_STOP_HOOK:-}" in
-off | OFF | 0 | false | no) exit 0 ;;
+# The kill switch, before anything else is read, in any letter case (Off, FALSE, No). tr, not
+# ${var,,}: macOS ships bash 3.2.
+case "$(printf '%s' "${PROOFKIT_STOP_HOOK:-}" | tr '[:upper:]' '[:lower:]')" in
+off | 0 | false | no) exit 0 ;;
 esac
 
 # Without node nothing can be hashed or run. In a Midnight project with a spec that is said to
@@ -144,6 +151,7 @@ if pk_windows_notice; then
 fi
 STOP_HOOK_ACTIVE=$(input_field stop_hook_active)
 SESSION_ID=$(input_field session_id)
+TRANSCRIPT=$(input_field transcript_path)
 cd "$PROJECT_ROOT" || exit 0
 # Node is back: a later node-missing notice is said again.
 rm -f .proofkit-cache/node-missing.stop
@@ -171,20 +179,27 @@ mkdir -p "$STATE" 2>/dev/null || mkdir -p "$STATE"
 # One run at a time per project (two sessions in one folder, or a stop that overlaps a run the
 # host gave up on): a lock folder holding the owner's pid. A lock whose owner is gone, or that
 # is older than two minutes (four times the hook timeout), is stale and taken over; a live one
-# means another run is checking this project now, so this stop exits at once, quietly.
+# means another run is checking this project now, so this stop exits at once, and tells its
+# user so (that run's result goes to the session it belongs to, so without this notice the
+# user of this one would hear nothing about contents the other run checked).
 LOCK="$STATE/lock"
 take_lock() {
 	mkdir "$LOCK" 2>/dev/null || return 1
 	printf '%s\n' "$$" >"$LOCK/pid"
+}
+busy() {
+	node -e 'process.stdout.write(JSON.stringify({ systemMessage: process.argv[1] }))' -- \
+		"proof-kit: another proof-kit run (another session in this project, or an earlier stop) is checking this project's contracts now, so this stop checked nothing. Its result goes to the session that started it; contents it did not cover are checked at this session's next stop, and /proof-kit:attack checks one now."
+	exit 0
 }
 if ! take_lock; then
 	owner=$(cat "$LOCK/pid" 2>/dev/null || true)
 	if { [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; } ||
 		[ -n "$(find "$STATE" -maxdepth 1 -name lock -mmin +2 2>/dev/null)" ]; then
 		rm -rf "${LOCK:?}"
-		take_lock || exit 0
+		take_lock || busy
 	else
-		exit 0
+		busy
 	fi
 fi
 # This run's own working files (reports, error output), never shared with another run.
@@ -238,6 +253,13 @@ touch "$STATE/checked"
 in_dir() {
 	if [ "$1" = . ]; then printf '%s\n' "$2"; else printf '%s/%s\n' "$1" "$2"; fi
 }
+# Paths are relative to the project root with no "./", so a root-level file can start with "-"
+# (-lead.compact, -lead.privacy-spec.json). Every command below that takes a path is given
+# "--" before it, and a path handed to a program with options of its own (the compiler, the
+# engine, plan-map.mjs) goes through as_arg, which puts "./" before such a name.
+as_arg() {
+	case "$1" in -*) printf './%s' "$1" ;; *) printf '%s' "$1" ;; esac
+}
 # Paths reach awk through ENVIRON, never -v (which would read a backslash as an escape).
 # The spec that judges a contract (empty when none, or when the contract is in a folder the
 # table skips: such a contract is never checked).
@@ -266,15 +288,15 @@ contracts_of() {
 related() {
 	local c
 	contracts_of "$1" prev
-	for c in "$(dirname "$1")"/*.compact; do
+	for c in "$(dirname -- "$1")"/*.compact; do
 		if [ -f "$c" ]; then printf '%s\n' "${c#./}"; fi
 	done
 }
 # The map of a spec: privacy-map.html beside it (pass.privacy-spec.json: pass.privacy-map.html).
 map_of() {
 	local b
-	b=$(basename "$1")
-	in_dir "$(dirname "$1")" "${b%privacy-spec.json}privacy-map.html"
+	b=$(basename -- "$1")
+	in_dir "$(dirname -- "$1")" "${b%privacy-spec.json}privacy-map.html"
 }
 
 # Contracts a spec judges whose contents (with the spec and the engine) were never checked,
@@ -341,7 +363,7 @@ limited() {
 compile() {
 	local src="$1" out="$2"
 	# A contract named like an option (-x.compact) must reach the compiler as a path.
-	case "$src" in -*) src="./$src" ;; esac
+	src=$(as_arg "$src")
 	mkdir -p "$out"
 	if [ -n "${COMPACTC:-}" ]; then
 		low "$COMPACTC" --skip-zk "$src" "$out"
@@ -569,7 +591,7 @@ while IFS= read -r s; do
 	elif [ -n "$IN_GIT" ]; then
 		before=$(git show "HEAD:./$s" 2>/dev/null || true)
 	else
-		before=$(cat "$s")
+		before=$(cat -- "$s")
 	fi
 	# shellcheck disable=SC2016 # the template literals are JavaScript, not shell
 	added=$(printf '%s' "$before" | node -e '
@@ -592,7 +614,7 @@ process.stdin.on("data", (d) => (old += d)).on("end", () => {
 		NOTICES+="- $s has no \"version\" field, so it was read as version 1 (this engine's rules). Add \"version\": 1 at its top once the user confirms the spec still says what they want, so a later engine can tell which rules they agreed to."$'\n'
 	fi
 	keep_pending "$PEND/$(contract_key "$s").spec" "${NOTICES:n0}"
-	cp "$s" "$seen.new"
+	cp -- "$s" "$seen.new"
 	mv "$seen.new" "$seen"
 	printf '%s\n' "$key" >>"$STATE/checked"
 done <<<"$SPECS"
@@ -638,6 +660,39 @@ if [ "$(cat "$STATE/engine" 2>/dev/null)" != "$ENGINE_NOW" ] &&
 	grep -qE '^[0-9a-f]{64} ' "$STATE/checked" && [ -n "$CONTRACTS" ]; then
 	ENGINE_CHANGED=1
 fi
+# The first run after proof-kit was installed in this project, or after its engine changed (a
+# plugin update), checks every contract a spec judges, though the user may have touched none of
+# them in this session. Such a run records each result as the baseline: a contract that was not
+# changed in this session (neither it nor its spec was written since the session began) has its
+# problems said to the user once, as a notice, instead of blocking a turn that never touched it.
+# A contract or spec written in this session is judged as at any stop. When the start of the
+# session is not known (no transcript), every contract counts as changed, as before.
+BASELINE=""
+SESSION_T0=""
+if [ "$(cat "$STATE/engine" 2>/dev/null)" != "$ENGINE_NOW" ]; then
+	BASELINE=1
+	# The session began at the first timestamp of its transcript (milliseconds since 1970).
+	if [ -n "$TRANSCRIPT" ] && [ -f "$TRANSCRIPT" ]; then
+		SESSION_T0=$(node -e '
+const lines = require("fs").readFileSync(process.argv[1], "utf8").split("\n");
+for (const l of lines.slice(0, 200)) {
+	try {
+		const t = Date.parse(JSON.parse(l).timestamp);
+		if (Number.isFinite(t)) { process.stdout.write(String(t)); break; }
+	} catch {}
+}' -- "$TRANSCRIPT" 2>/dev/null || true)
+	fi
+fi
+# untouched <contract> <spec>: true when neither file was written since the session began.
+untouched() {
+	[ -n "$SESSION_T0" ] || return 1
+	node -e '
+const fs = require("fs");
+const t0 = Number(process.argv[1]);
+for (const f of process.argv.slice(2)) {
+	try { if (fs.statSync(f).mtimeMs >= t0) process.exit(1); } catch {}
+}' -- "$SESSION_T0" "$1" ${2:+"$2"} 2>/dev/null
+}
 # Only the contracts a spec judges, whatever brought them here.
 CONTRACTS=$(printf '%s\n' "$CONTRACTS" | with_spec | sort -u || true)
 # At most MAX contracts are compiled and attacked in one stop, so a stop stays short; the rest
@@ -648,13 +703,15 @@ case "$MAX" in
 esac
 # And no new contract once BUDGET seconds have passed since the hook started (bash's SECONDS),
 # so the last one still ends inside the 30 s timeout; the first contract always runs. The
-# compile and the engine run each get the time left until DEADLINE, BUDGET + 7 (27 s by
-# default, 3 s before the host's timeout, for the maps and the message).
+# compile and the engine run each get the time left until DEADLINE, BUDGET + 4 (24 s by
+# default). That leaves 6 s before the host's timeout: up to 2 s for a stopped step to end
+# (TERM, then KILL), and the rest for the record, the maps and the message, with room for a
+# slower or loaded machine, so the out-of-time result is saved before the host kills the hook.
 BUDGET=${PROOFKIT_STOP_BUDGET:-20}
 case "$BUDGET" in
 '' | *[!0-9]*) BUDGET=20 ;;
 esac
-DEADLINE=$((BUDGET + 7))
+DEADLINE=$((BUDGET + 4))
 time_left() {
 	local left=$((DEADLINE - SECONDS))
 	if [ "$left" -lt 1 ]; then left=1; fi
@@ -673,6 +730,13 @@ finish_item() {
 		NOTICES=${NOTICES:0:n0}
 		return
 	fi
+	# A baseline: what would have blocked is said once to the user instead (see BASELINE).
+	local base_text=""
+	if [ -n "$base" ] && [ -n "${PROBLEMS:p0}" ]; then
+		base_text="${PROBLEMS:p0}"
+		PROBLEMS=${PROBLEMS:0:p0}
+	fi
+	keep_pending "$PEND/$ckey.baseline" "$base_text"
 	keep_pending "$PEND/$ckey.problems" "${PROBLEMS:p0}"
 	keep_pending "$PEND/$ckey.notices" "${NOTICES:n0}"
 	# The contents they are about: a contract changed since (put back to contents checked
@@ -747,10 +811,25 @@ while IFS= read -r f; do
 	fi
 	RAN=$((RAN + 1))
 	t0=$SECONDS
+	base=""
+	if [ -n "$BASELINE" ] && untouched "$f" "$spec"; then base=1; fi
 	# Recorded only once the check has finished, so a run cut short (hook timeout) is
 	# checked again at the next stop instead of passing from then on.
 	p0=${#PROBLEMS}
 	n0=${#NOTICES}
+	# compactc 0.36.1 writes the contract's file name, unescaped, into single-quoted strings of
+	# the compiled JavaScript, which then does not load (and a crafted name lands in it as code):
+	# such a contract is never compiled or run, and the message says why instead of pointing at
+	# the runtime.
+	case "${f##*/}" in
+	*"'"*)
+		PROBLEMS+="- $f: cannot test: path contains a quote ('). The Compact compiler writes the file name unescaped into the compiled JavaScript, so this contract cannot be compiled and run safely; nothing about it is known."$'\n'
+		PROBLEMS+="  Next: rename the file without the quote (and update the spec's \"contract\" field if it names it); the check runs at the next stop."$'\n'
+		map_entry "$f" 4 "$hash"
+		finish_item
+		continue
+		;;
+	esac
 	out="$STATE/build/$ckey"
 	rm -rf "${out:?}"
 	code=0
@@ -772,7 +851,7 @@ while IFS= read -r f; do
 	# would start itself again with this flag; given here, it starts once). Its stdout goes
 	# nowhere: this hook's stdout is the JSON Claude Code reads.
 	code=0
-	limited "$(time_left)" low node --single-threaded-gc "$ENGINE" attack "$out" --source "$f" ${spec:+--spec "$spec"} --json --out "$RUN/report.json" >/dev/null 2>"$RUN/attack.err" || code=$?
+	limited "$(time_left)" low node --single-threaded-gc "$ENGINE" attack "$out" --source "$(as_arg "$f")" ${spec:+--spec "$(as_arg "$spec")"} --json --out "$RUN/report.json" >/dev/null 2>"$RUN/attack.err" || code=$?
 	if [ "$code" = 124 ]; then
 		timed_out engine || continue
 		finish_item
@@ -897,15 +976,15 @@ if [ -s "$STATE/maps.specs" ]; then
 		drawn=""
 		# The map's reload stamp (plan-map.mjs --live: .proofkit-cache/<map>.live.js in the map's
 		# folder) is a hash of what it shows: a map that came out the same is not listed again.
-		live_file="$(dirname "$map_file")/.proofkit-cache/$(basename "$map_file").live.js"
+		live_file="$(dirname -- "$map_file")/.proofkit-cache/$(basename -- "$map_file").live.js"
 		before=$(cat "$live_file" 2>/dev/null || true)
 		if [ ! -f "$rep" ]; then
-			if node "$PK_PLUGIN_ROOT/scripts/plan-map.mjs" --spec "$spec_file" --live \
-				--out "$map_file" >/dev/null 2>&1; then
+			if node "$PK_PLUGIN_ROOT/scripts/plan-map.mjs" --spec "$(as_arg "$spec_file")" --live \
+				--out "$(as_arg "$map_file")" >/dev/null 2>&1; then
 				drawn="drawn from the spec alone, every value not run yet: $pick was not tested"
 			fi
-		elif node "$PK_PLUGIN_ROOT/scripts/plan-map.mjs" --spec "$spec_file" "$rep" --live \
-			--out "$map_file" >/dev/null 2>&1; then
+		elif node "$PK_PLUGIN_ROOT/scripts/plan-map.mjs" --spec "$(as_arg "$spec_file")" "$rep" --live \
+			--out "$(as_arg "$map_file")" >/dev/null 2>&1; then
 			drawn="results of $pick"
 		fi
 		if [ -n "$drawn" ]; then
@@ -931,18 +1010,24 @@ for m in "$PEND"/*.hash; do
 	[ -f "$m" ] || continue
 	IFS=$'\t' read -r was path <"$m" || true
 	if [ "$(chash "$path" "$(spec_of "$path")")" != "$was" ]; then
-		rm -f "${m%.hash}.problems" "${m%.hash}.notices"
+		rm -f "${m%.hash}.problems" "${m%.hash}.notices" "${m%.hash}.baseline"
 	fi
 done
 PROBLEMS=""
 NOTICES=""
-for m in "$PEND"/*.spec "$PEND"/*.notices "$PEND"/*.problems; do
+BASE=""
+for m in "$PEND"/*.spec "$PEND"/*.notices "$PEND"/*.problems "$PEND"/*.baseline; do
 	[ -f "$m" ] || continue
 	case "$m" in
 	*.problems) PROBLEMS+="$(cat "$m")"$'\n' ;;
+	*.baseline) BASE+="$(cat "$m")"$'\n' ;;
 	*) NOTICES+="$(cat "$m")"$'\n' ;;
 	esac
 done
+# The baseline results, for the user: said once, never a block.
+if [ -n "$BASE" ]; then
+	BASE="First check since proof-kit was installed in this project or its engine changed: these contracts were not changed in this session, so their results are recorded as the baseline and said here once instead of blocking. A change to one of them, or to its spec, is checked and blocks as usual; /proof-kit:attack gives the full report."$'\n'"$BASE"
+fi
 if [ -n "$ENGINE_CHANGED" ]; then
 	NOTICES+="- The plugin's engine changed since the last check, so every contract checked before is checked again with it; earlier verdicts no longer apply."$'\n'
 fi
@@ -995,7 +1080,7 @@ if grep -qE '^(O|A)	' "$STATE/specs.tsv"; then
 				else
 					NOTICES+="- $a judges no contract ($why), so the promises in it are applied to nothing."$'\n'
 				fi
-				NOTICES+="  Next: move the spec beside the contract it is for, or set its \"contract\" field to that contract's path; the check runs at the next stop."$'\n'
+				NOTICES+="  Next: move the spec beside the contract it is for, or set its \"contract\" field to that contract's path (from the spec's own folder, as ../contracts/x.compact); the check runs at the next stop."$'\n'
 				;;
 			esac
 		done <<<"$pairs"
@@ -1025,7 +1110,8 @@ prune_checked() {
 # second block could loop. The map already shows this check; the user is told now, and the
 # problems stay pending, so the next stop blocks with them unless they were fixed by then.
 if [ -n "$REATTEMPT" ]; then
-	rm -f "$PEND"/*.spec "$PEND"/*.notices
+	rm -f "$PEND"/*.spec "$PEND"/*.notices "$PEND"/*.baseline
+	NOTICES="$BASE$NOTICES"
 	prune_checked
 	if [ -n "$PROBLEMS" ]; then
 		[ -z "$NOTICES" ] || PROBLEMS+="Also:"$'\n'"$NOTICES"
@@ -1041,6 +1127,7 @@ ${NOTICES}${MAPS}"
 fi
 if [ -n "$PROBLEMS" ]; then
 	[ -z "$NOTICES" ] || PROBLEMS+="Also:"$'\n'"$NOTICES"
+	[ -z "$BASE" ] || PROBLEMS+="Also, not blocking: $BASE"
 	PROBLEMS+="$MAPS"
 	REASON="proof-kit: changed contracts are not clean.
 ${PROBLEMS}Tell the user, in their words, what each item above means for their app and its next step (Means / Next). Fix the failures, or tell the user why they stay. An untestable input was not checked, so it is not a pass; say so instead of calling the contract safe. /proof-kit:attack gives the full report.
@@ -1048,6 +1135,10 @@ After you change a contract, compile it yourself in its own Bash call (compact c
 	# The next stop of this session with stop_hook_active is this block's reattempt.
 	printf '%s' "$SESSION_ID" >"$STATE/blocked"
 	node -e 'process.stdout.write(JSON.stringify({ decision: "block", reason: process.argv[1] }))' -- "$REASON"
+elif [ -n "$BASE" ]; then
+	[ -z "$NOTICES" ] || BASE+="Also:"$'\n'"$NOTICES"
+	node -e 'process.stdout.write(JSON.stringify({ systemMessage: process.argv[1] }))' -- \
+		"proof-kit: ${BASE}${MAPS}"
 elif [ -n "$NOTICES" ]; then
 	node -e 'process.stdout.write(JSON.stringify({ systemMessage: process.argv[1] }))' -- \
 		"proof-kit: changed contracts have no failure. Read these before relying on that:

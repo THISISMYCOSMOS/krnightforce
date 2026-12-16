@@ -183,7 +183,8 @@ describe("spec-for", () => {
 			"a.compact": "",
 			"b.compact": "",
 			"privacy-spec.json": { hidden: [] },
-			"specs/strict.privacy-spec.json": { contract: "b.compact", hidden: [] },
+			// A relative field is read from the spec's own folder.
+			"specs/strict.privacy-spec.json": { contract: "../b.compact", hidden: [] },
 		});
 		expect(table(dir)).toEqual([
 			"C\ta.compact\tprivacy-spec.json",
@@ -195,13 +196,13 @@ describe("spec-for", () => {
 		const dir = project({
 			"b.compact": "",
 			"b.privacy-spec.json": { hidden: [] },
-			"specs/one.privacy-spec.json": { contract: "b.compact", hidden: [] },
-			"specs/two.privacy-spec.json": { contract: "b.compact", hidden: [] },
+			"specs/one.privacy-spec.json": { contract: "../b.compact", hidden: [] },
+			"specs/two.privacy-spec.json": { contract: "../b.compact", hidden: [] },
 		});
 		expect(table(dir)).toEqual([
 			"C\tb.compact\tspecs/one.privacy-spec.json",
 			"O\tb.privacy-spec.json\t",
-			"O\tspecs/two.privacy-spec.json\tb.compact",
+			"O\tspecs/two.privacy-spec.json\t../b.compact",
 			"A\tb.compact\tspecs/one.privacy-spec.json\tspecs/two.privacy-spec.json",
 			"A\tb.compact\tspecs/one.privacy-spec.json\tb.privacy-spec.json",
 		]);
@@ -213,11 +214,11 @@ describe("spec-for", () => {
 		const skipped = project({
 			"build/token.compact": "",
 			"src/token.compact": "",
-			"plan/privacy-spec.json": { contract: "build/token.compact", hidden: [] },
+			"plan/privacy-spec.json": { contract: "../build/token.compact", hidden: [] },
 		});
 		expect(table(skipped)).toEqual([
 			"C\tsrc/token.compact\t",
-			"O\tplan/privacy-spec.json\tbuild/token.compact",
+			"O\tplan/privacy-spec.json\t../build/token.compact",
 		]);
 		// A field naming a path where nothing is yet still finds the contract by its name.
 		const planned = project({
@@ -225,5 +226,53 @@ describe("spec-for", () => {
 			"plan/privacy-spec.json": { contract: "lib/token.compact", hidden: [] },
 		});
 		expect(table(planned)).toEqual(["C\tsrc/token.compact\tplan/privacy-spec.json"]);
+	});
+
+	it("reads a contract field from the spec's own folder only, never also from the project root", () => {
+		// pkg's spec names its sibling; the root contract of the same name has no spec.
+		const dir = project({
+			"poll.compact": "",
+			"pkg/poll.compact": "",
+			"pkg/privacy-spec.json": { contract: "poll.compact", hidden: [] },
+		});
+		expect(table(dir)).toEqual([
+			"C\tpkg/poll.compact\tpkg/privacy-spec.json",
+			// No spec ("C<TAB>poll.compact<TAB>", the last tab trimmed).
+			"C\tpoll.compact",
+		]);
+		// "./poll.compact" is the same path.
+		const dotted = project({
+			"poll.compact": "",
+			"pkg/poll.compact": "",
+			"pkg/privacy-spec.json": { contract: "./poll.compact", hidden: [] },
+		});
+		expect(table(dotted)).toEqual([
+			"C\tpkg/poll.compact\tpkg/privacy-spec.json",
+			// No spec ("C<TAB>poll.compact<TAB>", the last tab trimmed).
+			"C\tpoll.compact",
+		]);
+		// With a spec in both folders, each judges its own contract and no conflict is made up.
+		const both = project({
+			"poll.compact": "",
+			"privacy-spec.json": { hidden: [] },
+			"pkg/poll.compact": "",
+			"pkg/privacy-spec.json": { contract: "poll.compact", hidden: [] },
+		});
+		expect(table(both)).toEqual([
+			"C\tpkg/poll.compact\tpkg/privacy-spec.json",
+			"C\tpoll.compact\tprivacy-spec.json",
+		]);
+		// A contract elsewhere is named from the spec's folder ("../"), or by an absolute path.
+		const up = project({
+			"contracts/poll.compact": "",
+			"plan/privacy-spec.json": { contract: "../contracts/poll.compact", hidden: [] },
+		});
+		expect(table(up)).toEqual(["C\tcontracts/poll.compact\tplan/privacy-spec.json"]);
+		const abs = project({ "contracts/poll.compact": "", "plan/privacy-spec.json": "{}" });
+		writeFileSync(
+			join(abs, "plan", "privacy-spec.json"),
+			JSON.stringify({ contract: join(abs, "contracts", "poll.compact"), hidden: [] }),
+		);
+		expect(table(abs)).toEqual(["C\tcontracts/poll.compact\tplan/privacy-spec.json"]);
 	});
 });

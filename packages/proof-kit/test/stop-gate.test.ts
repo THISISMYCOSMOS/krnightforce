@@ -25,6 +25,7 @@ import {
 	readdirSync,
 	rmSync,
 	symlinkSync,
+	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -280,6 +281,84 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(await updated()).toEqual({});
 	}, 120_000);
 
+	/** A transcript whose session began at `start`, and files last written an hour before it. */
+	function session(start: Date, ...untouched: string[]): string {
+		const t = join(project, ".fakebin", "transcript.jsonl");
+		writeFileSync(
+			t,
+			`${JSON.stringify({ type: "summary" })}\n${JSON.stringify({ type: "user", timestamp: start.toISOString() })}\n`,
+		);
+		const old = new Date(start.getTime() - 3_600_000);
+		for (const f of untouched) utimesSync(join(project, f), old, old);
+		return slash(t);
+	}
+
+	it("says an untouched contract's failure once, without blocking, at the first run after install", async () => {
+		addSpec();
+		addContract("member-holed");
+		// The files were there before this session began; this session wrote neither.
+		const transcript_path = session(new Date(), "member-holed.compact", "privacy-spec.json");
+		const first = await stop({ transcript_path });
+		expect(first.decision).toBeUndefined();
+		expect(first.systemMessage).toContain(
+			"First check since proof-kit was installed in this project or its engine changed",
+		);
+		expect(first.systemMessage).toContain("member-holed.compact: 1 failure(s)");
+		// Recorded as the baseline: not said again.
+		expect(await stop({ transcript_path })).toEqual({});
+		// A change in this session is checked and blocks as at any stop.
+		appendFileSync(join(project, "member-holed.compact"), "\n// edited\n");
+		const edited = await stop({ transcript_path });
+		expect(edited.decision).toBe("block");
+		expect(edited.reason).toContain("member-holed.compact: 1 failure(s)");
+		expect(edited.reason).not.toContain("First check since");
+	}, 120_000);
+
+	it("blocks at the first run after install when the contract was written in this session", async () => {
+		addSpec();
+		addContract("member-holed");
+		// The session began an hour ago; the contract was written since.
+		const transcript_path = session(new Date(Date.now() - 3_600_000));
+		const r = await stop({ transcript_path });
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain("member-holed.compact: 1 failure(s)");
+		expect(r.reason).not.toContain("First check since");
+	}, 120_000);
+
+	it("says, without blocking, what an engine change finds in contracts this session did not touch", async () => {
+		aliasContracts({ a: "member-holed", b: "member-holed" });
+		addSpec();
+		for (const n of ["a", "b"])
+			copyFileSync(join(sources, "member-holed.compact"), join(project, `${n}.compact`));
+		expect((await stop()).decision).toBe("block");
+		git("add", "-A");
+		git("commit", "-q", "-m", "x");
+		const plugin = join(project, ".fakebin", "plugin");
+		cpSync(fileURLToPath(new URL("../../../plugins/proof-kit/", import.meta.url)), plugin, {
+			recursive: true,
+		});
+		appendFileSync(join(plugin, "engine", "proofkit.mjs"), "\n// another engine\n");
+		// A new session after the plugin update; this session edits b only.
+		const transcript_path = session(
+			new Date(Date.now() - 60_000),
+			"a.compact",
+			"b.compact",
+			"privacy-spec.json",
+		);
+		appendFileSync(join(project, "b.compact"), "\n// edited\n");
+		const r = await runHook({ transcript_path }, { CLAUDE_PLUGIN_ROOT: slash(plugin) });
+		expect(r.status, r.stderr).toBe(0);
+		const out = JSON.parse(r.stdout);
+		// The edited one blocks; the untouched one is said once, not blocking.
+		expect(out.decision).toBe("block");
+		const [blocking, baseline] = out.reason.split("Also, not blocking: ");
+		expect(blocking).toContain("- b.compact: 1 failure(s)");
+		expect(blocking).not.toContain("- a.compact:");
+		expect(baseline).toContain("First check since proof-kit was installed");
+		expect(baseline).toContain("- a.compact: 1 failure(s)");
+		expect(baseline).not.toContain("- b.compact:");
+	}, 120_000);
+
 	it("blocks when a changed contract has an untestable input and no failure", async () => {
 		addSpec();
 		addContract("issuer-fixed");
@@ -339,10 +418,13 @@ describe.skipIf(!bash)("Stop hook", () => {
 	it("does nothing with PROOFKIT_STOP_HOOK=off", async () => {
 		addSpec();
 		addContract("member-holed");
-		const off = await runHook({}, { PROOFKIT_STOP_HOOK: "off" });
-		expect(off.status, off.stderr).toBe(0);
-		expect(off.stdout.trim()).toBe("");
-		expect(existsSync(join(project, ".proofkit-cache"))).toBe(false);
+		// In any letter case: Off and FALSE turned nothing off before.
+		for (const v of ["off", "OFF", "Off", "0", "false", "FALSE", "No"]) {
+			const off = await runHook({}, { PROOFKIT_STOP_HOOK: v });
+			expect(off.status, off.stderr).toBe(0);
+			expect(off.stdout.trim(), v).toBe("");
+			expect(existsSync(join(project, ".proofkit-cache")), v).toBe(false);
+		}
 		expect((await stop()).decision).toBe("block");
 	}, 120_000);
 
@@ -636,7 +718,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 		);
 		writeFileSync(
 			join(project, "plan", "privacy-spec.json"),
-			JSON.stringify({ contract: "src/member-holed.compact", hidden: [] }),
+			JSON.stringify({ contract: "../src/member-holed.compact", hidden: [] }),
 		);
 		expect((await stop()).decision).toBe("block");
 		git("add", "-A");
@@ -713,7 +795,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 		);
 		writeFileSync(
 			join(project, "plan", "privacy-spec.json"),
-			JSON.stringify({ contract: "contracts/branch_unread.compact", ...pinSpec }),
+			JSON.stringify({ contract: "../contracts/branch_unread.compact", ...pinSpec }),
 		);
 		const run = await runHook({}, { FAKE_BUILDS: managed });
 		expect(run.status, run.stderr).toBe(0);
@@ -776,7 +858,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 		// Once the spec names the contract, it is judged with it.
 		writeFileSync(
 			join(project, "plan", "privacy-spec.json"),
-			JSON.stringify({ contract: "contracts/branch_unread.compact", ...pinSpec }),
+			JSON.stringify({ contract: "../contracts/branch_unread.compact", ...pinSpec }),
 		);
 		const fixed = JSON.parse((await runHook({}, { FAKE_BUILDS: managed })).stdout);
 		expect(fixed.reason).toContain("[fail-exposed] run · witness:pin");
@@ -1226,9 +1308,61 @@ describe.skipIf(!bash)("Stop hook", () => {
 		const r = await stop();
 		expect(r.decision).toBe("block");
 		expect(r.reason).toContain("- -lead.compact: 1 failure(s)");
-		// The fake compiler knows no build for the other name, so it reads as not compiled.
-		expect(r.reason).toContain("- a $(touch pwned) 'q'.compact: does not compile");
+		// A quote in the file name: never compiled or run (compactc writes the name unescaped
+		// into the compiled JavaScript), and said as such.
+		expect(r.reason).toContain(
+			"- a $(touch pwned) 'q'.compact: cannot test: path contains a quote (')",
+		);
 		expect(existsSync(join(project, "pwned"))).toBe(false);
+	}, 120_000);
+
+	it("says a contract whose file name has a quote cannot be tested, instead of runtime advice", async () => {
+		aliasContracts({ "it's": "member-holed" });
+		addSpec();
+		copyFileSync(join(sources, "member-holed.compact"), join(project, "it's.compact"));
+		const r = await stop();
+		expect(r.decision).toBe("block");
+		expect(r.reason).toContain("- it's.compact: cannot test: path contains a quote (')");
+		expect(r.reason).toContain("rename the file without the quote");
+		expect(r.reason).not.toContain("npm install");
+		expect(r.reason).not.toContain("1 failure(s)");
+		// Said once per content.
+		expect(await stop()).toEqual({});
+	}, 120_000);
+
+	it("reads a spec whose name starts with a dash as a file, never as an option (X4, H14)", async () => {
+		// -lead.privacy-spec.json judges -lead.compact; the root spec judges the other contract.
+		aliasContracts({ "-lead": "member-holed", other: "member-holed" });
+		addSpec();
+		copyFileSync(join(sources, "member-holed.compact"), join(project, "-lead.compact"));
+		copyFileSync(join(sources, "member-holed.compact"), join(project, "other.compact"));
+		writeFileSync(
+			join(project, "-lead.privacy-spec.json"),
+			JSON.stringify({ version: 1, hidden: [{ input: "witness:memberSecret" }], mayReveal: [] }),
+		);
+		const r = await runHook({});
+		expect(r.status, r.stderr).toBe(0);
+		expect(r.stderr).not.toMatch(/invalid option|unrecognized option/);
+		const out = JSON.parse(r.stdout);
+		expect(out.decision).toBe("block");
+		expect(out.reason).toContain("- -lead.compact: 1 failure(s)");
+		expect(out.reason).toContain("- other.compact: 1 failure(s)");
+		// Its own map is drawn beside it, from its own result.
+		expect(out.reason).toContain("-lead.privacy-map.html (results of -lead.compact)");
+		expect(existsSync(join(project, "-lead.privacy-map.html"))).toBe(true);
+		// The same contents are not said again, and a changed spec is read again without a crash.
+		expect(await stop()).toEqual({});
+		writeFileSync(
+			join(project, "-lead.privacy-spec.json"),
+			JSON.stringify({
+				version: 1,
+				hidden: [{ input: "witness:memberSecret" }],
+				mayReveal: [{ circuit: "join", input: "witness:memberSecret", why: "loosened" }],
+			}),
+		);
+		const again = await runHook({});
+		expect(again.status, again.stderr).toBe(0);
+		expect(again.stdout).toContain("-lead.privacy-spec.json changed and allows more");
 	}, 120_000);
 
 	it("stops checking the contracts whose spec was deleted, and says so once", async () => {
@@ -1283,6 +1417,9 @@ describe.skipIf(!bash)("Stop hook", () => {
 		const out = JSON.parse(r.stdout);
 		expect(out.decision).toBe("block");
 		expect(out.reason).toContain("member-holed.compact: not tested: the compiler ran out of time");
+		// Stopped at BUDGET + 4 s, which leaves 6 s of the host's 30 s timeout (24 s by default)
+		// to record it on a slower machine.
+		expect(out.reason).toContain("at 5 s into this stop");
 		expect(out.reason).toContain("/proof-kit:attack");
 		// The compiler it started is gone, with nothing left behind.
 		const pid = Number(readFileSync(join(bin, "pid"), "utf8"));
@@ -1342,7 +1479,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(next.reason).toContain("member-holed.compact: 1 failure(s)");
 	}, 120_000);
 
-	it("runs one check at a time per project: a second stop exits quietly, never crashes (review #3)", async () => {
+	it("runs one check at a time per project: a second stop says another run is checking, never crashes (review #3)", async () => {
 		addSpec();
 		addContract("member-holed");
 		addContract("owner-holed");
@@ -1354,10 +1491,14 @@ describe.skipIf(!bash)("Stop hook", () => {
 			const [ra, rb] = await Promise.all([a, b]);
 			expect(ra.status, ra.stderr).toBe(0);
 			expect(rb.status, rb.stderr).toBe(0);
-			const outs = [ra.stdout, rb.stdout].filter((o) => o.trim());
-			expect(outs).toHaveLength(1);
-			const said = JSON.parse(outs[0]);
-			expect(said.reason).toContain("member-holed.compact: 1 failure(s)");
+			const outs = [ra.stdout, rb.stdout].map((o) => (o.trim() ? JSON.parse(o) : {}));
+			// One run checks and blocks; the other tells its user that a run is checking now.
+			const blocks = outs.filter((o) => o.decision === "block");
+			expect(blocks).toHaveLength(1);
+			expect(blocks[0].reason).toContain("member-holed.compact: 1 failure(s)");
+			const other = outs.find((o) => o.decision !== "block");
+			expect(other?.systemMessage).toContain("another proof-kit run");
+			expect(other?.systemMessage).toContain("is checking this project's contracts now");
 			expect(existsSync(join(project, ".proofkit-cache", "stop-gate", "lock"))).toBe(false);
 		}
 		// A lock whose owner is gone is taken over; a live one is left alone.
@@ -1365,7 +1506,7 @@ describe.skipIf(!bash)("Stop hook", () => {
 		const lock = join(project, ".proofkit-cache", "stop-gate", "lock");
 		mkdirSync(lock);
 		writeFileSync(join(lock, "pid"), `${process.pid}\n`);
-		expect((await runHook({})).stdout).toBe("");
+		expect(JSON.parse((await runHook({})).stdout).systemMessage).toContain("another proof-kit run");
 		const checked = join(project, ".proofkit-cache", "stop-gate", "checked");
 		expect(readFileSync(checked, "utf8")).not.toContain("issuer-holed.compact");
 		writeFileSync(join(lock, "pid"), "2147483646\n");
@@ -1383,11 +1524,11 @@ describe.skipIf(!bash)("Stop hook", () => {
 		mkdirSync(join(project, "specs"));
 		writeFileSync(
 			join(project, "specs", "strict.privacy-spec.json"),
-			JSON.stringify({ version: 1, contract: "b.compact", hidden: [] }),
+			JSON.stringify({ version: 1, contract: "../b.compact", hidden: [] }),
 		);
 		writeFileSync(
 			join(project, "specs", "twin.privacy-spec.json"),
-			JSON.stringify({ version: 1, contract: "b.compact", hidden: [] }),
+			JSON.stringify({ version: 1, contract: "../b.compact", hidden: [] }),
 		);
 		writeFileSync(
 			join(project, "specs", "lost.privacy-spec.json"),

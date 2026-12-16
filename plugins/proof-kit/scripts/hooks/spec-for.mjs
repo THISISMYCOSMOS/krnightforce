@@ -19,8 +19,11 @@
  * both read the same result for the same contents.
  *
  * A contract is judged with the first of:
- *   1. a spec whose "contract" field names it: a path from the project root or from the
- *      spec's folder (what the user wrote wins over where a file happens to sit),
+ *   1. a spec whose "contract" field names it: a path from the spec's own folder, or an
+ *      absolute path inside the project (what the user wrote wins over where a file happens
+ *      to sit). A relative field is never also tried from the project root, so a package's
+ *      spec that names its sibling never claims a root contract of the same name, which has
+ *      no spec of its own and is left alone,
  *   2. <name>.privacy-spec.json beside it (a second spec in one folder, as for pass.compact),
  *   3. privacy-spec.json beside it (what the engine finds by itself),
  *   4. a spec whose "contract" field has the same file name, when nothing exists at the path
@@ -137,7 +140,10 @@ function walk(root) {
 
 const inDir = (dir, name) => (dir === "." ? name : `${dir}/${name}`);
 
-/** The contract field of a spec, as a path relative to the root and to the spec's folder. */
+/**
+ * The contract field of a spec, as a path from the project root: a relative field is read from
+ * the spec's folder only; an absolute one is taken as written (and dropped outside the root).
+ */
 function named(root, spec) {
 	let field = "";
 	try {
@@ -146,10 +152,12 @@ function named(root, spec) {
 	} catch {}
 	if (!field) return { field, paths: [] };
 	const f = field.replace(/\\/g, "/");
-	const fromRoot = isAbsolute(field) ? relative(root, field).replace(/\\/g, "/") : f;
-	const paths = [posix.normalize(fromRoot), posix.normalize(posix.join(posix.dirname(spec), f))]
+	const path = isAbsolute(field)
+		? relative(root, field).replace(/\\/g, "/")
+		: posix.join(posix.dirname(spec), f);
+	const paths = [posix.normalize(path)]
 		.map((p) => p.replace(/^\.\//, ""))
-		.filter((p) => !p.startsWith("../"));
+		.filter((p) => p !== ".." && !p.startsWith("../") && !isAbsolute(p));
 	return { field, paths, base: posix.basename(f) };
 }
 

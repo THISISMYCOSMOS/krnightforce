@@ -14,6 +14,8 @@ The map shows each hidden input, the circuits that use it, and what each circuit
 
 - Deciding what should be hidden or how to fix a leak: use `proof-kit:proof-spec`.
 - Running attacks or reading individual findings: use `proof-kit:proof-attack`.
+- A code-reading security review or audit, with no spec: `compact-core:compact-security` or `/compact-core:audit-compact`; a checklist code review: `compact-core:compact-review`.
+- Midnight's privacy model or `disclose()` rules in general: `compact-core:compact-privacy-disclosure`. Checking one claim: `midnight-verify` (`/midnight-verify:verify`).
 - Network, wallet, proving-server or fee privacy: out of scope. Say so.
 
 ## Language
