@@ -1515,6 +1515,34 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect(existsSync(lock)).toBe(false);
 	}, 240_000);
 
+	it("lets one run in even where mkdir checks, then creates (uutils): the claim is an O_EXCL pid file", async () => {
+		addSpec();
+		addContract("member-holed");
+		// A mkdir that checks the folder is missing, waits, then creates it, as the Rust coreutils
+		// on ubuntu-26.04 runners can: two at once both succeed, so a mkdir lock lets both in.
+		const real = existsSync("/bin/mkdir") ? "/bin/mkdir" : "/usr/bin/mkdir";
+		writeFileSync(
+			join(bin, "mkdir"),
+			`#!/usr/bin/env bash\np=0; a=()\nfor x in "$@"; do case "$x" in -p) p=1 ;; *) a+=("$x") ;; esac; done\nfor d in "\${a[@]}"; do if [ "$p" = 0 ] && [ -e "$d" ]; then echo "mkdir: $d: File exists" >&2; exit 1; fi; done\nsleep 0.3\nexec ${real} -p "\${a[@]}"\n`,
+			{ mode: 0o755 },
+		);
+		for (let round = 0; round < 3; round++) {
+			rmSync(join(project, ".proofkit-cache"), { recursive: true, force: true });
+			const [ra, rb] = await Promise.all([
+				runHook({ session_id: "a" }),
+				runHook({ session_id: "b" }),
+			]);
+			expect(ra.status, ra.stderr).toBe(0);
+			expect(rb.status, rb.stderr).toBe(0);
+			const outs = [ra.stdout, rb.stdout].map((o) => (o.trim() ? JSON.parse(o) : {}));
+			expect(outs.filter((o) => o.decision === "block")).toHaveLength(1);
+			expect(outs.find((o) => o.decision !== "block")?.systemMessage).toContain(
+				"another proof-kit run",
+			);
+			expect(existsSync(join(project, ".proofkit-cache", "stop-gate", "lock"))).toBe(false);
+		}
+	}, 240_000);
+
 	it("judges a contract with the spec whose contract field names it, and says when a spec is applied to nothing (review #5)", async () => {
 		aliasContracts({ a: "owner-fixed", b: "owner-fixed" });
 		const clean = readFileSync(join(sources, "owner-fixed.compact"), "utf8");

@@ -182,10 +182,17 @@ mkdir -p "$STATE" 2>/dev/null || mkdir -p "$STATE"
 # means another run is checking this project now, so this stop exits at once, and tells its
 # user so (that run's result goes to the session it belongs to, so without this notice the
 # user of this one would hear nothing about contents the other run checked).
+# The claim itself is the pid file, created by bash with noclobber (open with O_EXCL), so only
+# one run can make it: mkdir is not relied on to be atomic, since some coreutils (the Rust
+# uutils that newer Ubuntu ships) check that a folder is missing and then create it, and two
+# runs at once can both succeed.
 LOCK="$STATE/lock"
 take_lock() {
-	mkdir "$LOCK" 2>/dev/null || return 1
-	printf '%s\n' "$$" >"$LOCK/pid"
+	mkdir -p "$LOCK" 2>/dev/null || mkdir -p "$LOCK" 2>/dev/null || return 1
+	(
+		set -C
+		printf '%s\n' "$$" >"$LOCK/pid"
+	) 2>/dev/null
 }
 busy() {
 	node -e 'process.stdout.write(JSON.stringify({ systemMessage: process.argv[1] }))' -- \
@@ -216,7 +223,12 @@ stop_children() {
 # shellcheck disable=SC2329 # called through trap or limited
 release() {
 	rm -rf "${RUN:?}"
-	if [ "$(cat "$LOCK/pid" 2>/dev/null || true)" = "$$" ]; then rm -rf "${LOCK:?}"; fi
+	# The pid file first, then the folder only if it is empty: a run that claimed the lock in
+	# between keeps its claim (rmdir fails on a folder holding its pid file).
+	if [ "$(cat "$LOCK/pid" 2>/dev/null || true)" = "$$" ]; then
+		rm -f "$LOCK/pid"
+		rmdir "$LOCK" 2>/dev/null || true
+	fi
 }
 # Stopped from outside (the host's timeout, Ctrl-C, a closed terminal): stop the compiler or
 # engine running now with everything it started, and leave the state as a run cut short leaves
