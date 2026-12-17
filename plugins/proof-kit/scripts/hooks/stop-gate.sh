@@ -363,8 +363,16 @@ limited() {
 	DOG=$!
 	set +m
 	wait "$CHILD" || rc=$?
-	kill -TERM -- "-$DOG" 2>/dev/null || true
-	wait "$DOG" 2>/dev/null || true
+	# wait returns when the direct child is gone, which TERM can do while something it started
+	# (a compiler or node that ignores TERM) still runs. On a time-out the watchdog's KILL must
+	# still happen, and in every case nothing of the group may outlive the step.
+	if [ -f "$RUN/timed-out" ]; then
+		wait "$DOG" 2>/dev/null || true
+	else
+		kill -TERM -- "-$DOG" 2>/dev/null || true
+		wait "$DOG" 2>/dev/null || true
+	fi
+	kill -KILL -- "-$CHILD" 2>/dev/null || true
 	CHILD=""
 	DOG=""
 	if [ -f "$RUN/timed-out" ]; then return 124; fi

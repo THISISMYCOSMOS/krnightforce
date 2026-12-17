@@ -1430,6 +1430,21 @@ describe.skipIf(!bash)("Stop hook", () => {
 		expect((await runHook({}, env)).stdout).toBe("");
 	}, 120_000);
 
+	it("kills a compiler that ignores TERM before it reports the time-out (Codex review on PR 37)", async () => {
+		addSpec();
+		addContract("member-holed");
+		writeFileSync(
+			join(bin, "fake-compactc"),
+			'#!/usr/bin/env bash\ntrap "" TERM\necho $$ > "$FAKE_DIR/pid"\nwhile :; do sleep 1; done\n',
+			{ mode: 0o755 },
+		);
+		const r = await runHook({}, { FAKE_DIR: slash(bin), PROOFKIT_STOP_BUDGET: "1" });
+		expect(JSON.parse(r.stdout).reason).toContain("the compiler ran out of time");
+		const pid = Number(readFileSync(join(bin, "pid"), "utf8"));
+		await sleep(300);
+		expect(alive(pid)).toBe(false);
+	}, 120_000);
+
 	it("leaves a later contract that runs out of time for the next stop, where it runs first (review #2)", async () => {
 		addSpec();
 		addContract("member-holed");
