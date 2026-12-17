@@ -18,6 +18,9 @@ import { configDefaults, defineConfig } from "vitest/config";
 export default defineConfig({
 	test: {
 		testTimeout: 60_000,
+		// Output is checked in English, the default; tests that cover Korean set PROOFKIT_LANG
+		// themselves. An empty value overrides one set in the developer's shell.
+		env: { PROOFKIT_LANG: "" },
 		hookTimeout: 120_000,
 		// On CI, run one test file at a time. The attack and bench files are CPU-bound; run
 		// side by side on a small runner they slow each other until one synchronous stretch

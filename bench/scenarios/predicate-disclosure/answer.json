@@ -1,6 +1,6 @@
 {
 	"id": "predicate-disclosure",
-	"compilerVersion": "0.36.0",
+	"compilerVersion": "0.36.1",
 	"spec": "privacy-spec.json",
 	"contracts": [
 		{

@@ -1,6 +1,6 @@
 # Midnight terms
 
-Use these terms in the design, each with a one-line explanation the first time. Names are as in Compact compiler 0.36.0 (checked by compiling).
+Use these terms in the design, each with a one-line explanation the first time. Names are as in Compact compiler 0.36.1 (checked by compiling).
 
 ## Where data lives
 
@@ -64,4 +64,4 @@ For the inventory and the gate. Give the precise term once, then this line. The 
 | `disclose()` | The line in the code where a value becomes public. Each one must match an agreed line of part 2. | — |
 | public ledger | What every node stores and anyone can read, forever. | — |
 
-Theory: the model behind all of this is Kachina (a contract = what it does + what it reveals; see `docs/design-guide.md`).
+Theory: the model behind all of this is Kachina (a contract = what it does + what it reveals; the second part is the leakage description, `privacy-spec.json`).

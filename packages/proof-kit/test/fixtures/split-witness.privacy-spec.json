@@ -32,25 +32,25 @@
 		}
 	],
 	"story": {
-		"actors": ["발급자", "회원"],
+		"actors": ["issuer", "member"],
 		"labels": {
-			"witness:issuer_secret": "발급자 비밀",
-			"witness:birth_year": "생년",
-			"witness:pass_secret": "패스 비밀",
-			"arg:season": "시즌"
+			"witness:issuer_secret": "issuer secret",
+			"witness:birth_year": "birth year",
+			"witness:pass_secret": "pass secret",
+			"arg:season": "season"
 		},
 		"steps": [
 			{
-				"actor": "발급자",
-				"does": "회원 패스 발급",
+				"actor": "issuer",
+				"does": "issue a member pass",
 				"circuit": "issue",
-				"keeps": "패스 커밋 (passes)"
+				"keeps": "pass commitment (passes)"
 			},
 			{
-				"actor": "회원",
-				"does": "시즌 입장, 2006년 이전 출생 증명, 시즌당 1회",
+				"actor": "member",
+				"does": "enter a season, prove birth in 2006 or earlier, once per season",
 				"circuit": "redeem",
-				"keeps": "시즌 사용 태그 (used)"
+				"keeps": "season use tag (used)"
 			}
 		]
 	}

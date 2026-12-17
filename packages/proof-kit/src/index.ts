@@ -52,6 +52,8 @@ export {
 	renderMermaid,
 } from "./map.js";
 export type { MapClass, MapRow } from "./map.js";
+export { LABELS, labels, lang } from "./labels.js";
+export type { Labels, Lang } from "./labels.js";
 export { covers, findSpec, loadSpec } from "./spec.js";
 export type { LoadedSpec, PrivacySpec } from "./spec.js";
 export {

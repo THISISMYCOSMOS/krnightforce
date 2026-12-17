@@ -24,6 +24,7 @@ import { compareJson, compareMarkdown, runCompare } from "./compare.js";
 import { exportTests } from "./export.js";
 import { formatText } from "./format.js";
 import { loadCompiled } from "./harness.js";
+import { labels } from "./labels.js";
 import { renderMapMarkdown } from "./map.js";
 import { findSpec, loadSpec } from "./spec.js";
 
@@ -57,7 +58,8 @@ proof-attack.test.ts) that replays it with the Compact runtime alone: it fails w
 there. Exit 0 when every failure was written (or there was none), 1 when some could not be.
 <compiled-dir> is the output directory given to \`compact compile\` (it holds contract/ and compiler/).
 Exit code of attack: 0 no failures and every input tested, 1 failures found, 2 usage or load error,
-3 no failures but some inputs untestable (not checked, so not a pass).`;
+3 no failures but some inputs untestable (not checked, so not a pass).
+Markdown output (map, compare, bench) is in English; set PROOFKIT_LANG=ko for Korean.`;
 
 async function main(argv: string[]): Promise<number> {
 	const [cmd, dir, ...rest] = argv;
@@ -281,7 +283,8 @@ async function mapMain(args: string[]): Promise<number> {
 			process.stderr.write(`cannot read ${src}: ${(e as Error).message}\n`);
 			return 2;
 		}
-		const fallback = sources.length === 2 ? (i === 0 ? "구멍 판" : "고친 판") : "결과";
+		const L = labels();
+		const fallback = sources.length === 2 ? (i === 0 ? L.holed : L.fixed) : L.result;
 		maps.push({ title: titles[i] ?? fallback, report });
 	}
 	const md = renderMapMarkdown(maps, heading);
@@ -409,8 +412,22 @@ if (process.env[RELAUNCHED] === "1" && process.channel) {
 	delete process.env[RELAUNCHED];
 }
 
+/**
+ * The process that runs the attack ends on a stop signal through process.exit, so its exit
+ * handlers run: the temp folder of instrumented copies (harness.ts, instrumentDir) is removed
+ * even when the Stop hook or the user stops the run.
+ */
+function exitOnSignals(): void {
+	for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+		process.once(s, () => process.exit(128 + (constants.signals[s] ?? 0)));
+}
+
 relaunched()
-	.then((code) => code ?? main(process.argv.slice(2)))
+	.then((code) => {
+		if (code !== null) return code;
+		exitOnSignals();
+		return main(process.argv.slice(2));
+	})
 	.then(
 		(code) => process.exit(code),
 		(e) => {

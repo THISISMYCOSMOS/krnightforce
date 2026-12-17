@@ -1,6 +1,6 @@
 # Plan check, before the inventory
 
-Run this in step 1, before asking "Is this right?". A first-time builder writes the plan as sentences about the service; some of those sentences do not hold as one circuit, and some sentences the design will need are missing. Nothing in this part is tested by `/proof:attack`: it is a reading of the plan. Say so.
+Run this in step 1, before asking "Is this right?". A first-time builder writes the plan as sentences about the service; some of those sentences do not hold as one circuit, and some sentences the design will need are missing. Nothing in this part is tested by `/proof-kit:attack`: it is a reading of the plan. Say so.
 
 ### 1. Conflicts to name
 
@@ -50,4 +50,4 @@ Two promises that cannot both hold go to `story.conflicts[]` as `between` (the t
 
 ### 5. How to report it
 
-In Korean, plain nouns: `기획 점검` for this part, one line per item as `{유형} · {기획 문장} · {필요한 것}`; an item still open is `미결정`, counted as `미결정 {n}건`; lifecycle answers the user did not handle are `미처리`. All items of this part are `미시험`.
+Plain nouns: `plan check` for this part, one line per item as `{type} · {plan sentence} · {what it needs}`; an item still open is `undecided`, counted as `undecided {n}`; lifecycle answers the user did not handle are `not handled`. All items of this part are `untested`. These match the plan map's English labels. In Korean, use the twins of these labels that the map draws with `PROOFKIT_LANG=ko` (the `ko` table in `scripts/labels.mjs`), as plain nouns with no verb endings.

@@ -1,6 +1,6 @@
 # Verdicts
 
-Every verdict comes from executing the contract. The engine varies one hidden input at a time (witness values and circuit arguments; struct fields and vector elements separately), holding everything else fixed, and compares what lands on chain: the public transcript of the call, or the ledger state after the constructor.
+Every verdict comes from executing the contract in the local runtime (compiled with `--skip-zk`; no proof is made). Each attack runs single calls; the engine varies one hidden input at a time (witness values and circuit arguments; struct fields and vector elements separately), holding everything else fixed, and compares what lands on chain: the public transcript of the call, or the ledger state after the constructor.
 
 ## Report fields
 
@@ -40,7 +40,7 @@ Verdicts rest only on runs that happened:
 
 ## Failure rule
 
-A failure is leakage outside the leakage description (`docs/design-guide.md`, chapter 5). Each finding also carries:
+A failure is leakage outside the leakage description: something lands on chain that `privacy-spec.json` does not allow (`mayReveal`), or a value is recovered through a hash or commitment, which fails with or without a spec. Each finding also carries:
 
 - `derived`: `"hash"` when every differing value was an output of the runtime's hash or commitment functions in that run (the engine logs `persistentHash`, `persistentCommit`, `transientHash`, `transientCommit` while it runs), otherwise `"direct"`.
 - `disclosure`: why a failure kind is not a failure — `"declared"` (no spec; the code disclosed it directly) or `"spec"` (`mayReveal` allows it) — or `null`. A `"spec"` finding with `derived: "hash"` keeps the mark but is still a failure, printed as "allowed by spec, but recovered from a hash".
@@ -50,7 +50,7 @@ A failure is leakage outside the leakage description (`docs/design-guide.md`, ch
 | Value, fact or path revealed directly (`derived: "direct"`) | Fails unless `mayReveal` covers it | `disclosure: "declared"`, not a failure |
 | Value recovered through a hash or commitment (`derived: "hash"`) | Fails, even when `mayReveal` covers it | Fails (the compiler trusted it to hide) |
 | Masked by a secret, or a tag | Pass | Pass |
-| Linked actions listed in `unlinkable` | Not checked (A3, planned); counted in `summary.unchecked` | — |
+| Linked actions listed in `unlinkable` | Not checked (no linking attack); counted in `summary.unchecked` | — |
 
 `mayReveal` coverage is by circuit + input: `kind: "value"` covers `EXPOSED` and `RECOVERABLE`, `"fact"` covers `PARTIAL`, `"path"` covers any failure at `where: "path"`. The `fact` text is for people; the engine does not evaluate it.
 
@@ -60,18 +60,20 @@ The CLI takes `--spec <file>`; without it, `privacy-spec.json` next to the contr
 
 For each `hidden` entry with `shareWith` in the leakage description, the report has a `verifierChecks` entry: `ok` with the circuits where a finding on that input has `onChain: true` and kind `MASKED` or `TAG` (a nonce-masked or hashed value of it lands on chain, so the named party can check the opening it gets off chain), or `missing` when there is none. Struct fields count for their parent input. These come from findings only, never from the source.
 
-A `missing` check is not a privacy failure: it does not change `failure`, `summary.failures` or the exit code. It is counted in `summary.verifierMissing` and printed as `verifier check: <input> → <party>: MISSING`. On the map, the input node shows `검증자: <party>`.
+A `missing` check is not a privacy failure: it does not change `failure`, `summary.failures` or the exit code. It is counted in `summary.verifierMissing` and printed as `verifier check: <input> → <party>: MISSING`. On the map, the input node shows `verifier: <party>` (its Korean twin with `PROOFKIT_LANG=ko`).
 
 ## Map colors
 
+The labels below are the English ones; with `PROOFKIT_LANG=ko` the map uses their twins in the `ko` table of `scripts/labels.mjs`.
+
 | Color | Kinds |
 | --- | --- |
-| 숨김 (hidden) | no difference in any sample |
-| 증명만 (proof only) | `MASKED`, `TAG` (except a `TAG` with `evidence.entropyAssumed`) |
-| 공개 (public) | `disclosure` is `"spec"` or `"declared"` |
-| 위험 (at risk) | failures |
-| 시험 못 함 (gray) | untestable, or a `TAG` with `evidence.entropyAssumed` (recovery not tried) |
+| `hidden` | no difference in any sample |
+| `proof only` | `MASKED`, `TAG` (except a `TAG` with `evidence.entropyAssumed`) |
+| `public` | `disclosure` is `"spec"` or `"declared"` |
+| `at risk` | failures |
+| `not tested`, gray | untestable, or a `TAG` with `evidence.entropyAssumed` (recovery not tried) |
 
 ## Scope
 
-T2 covers only witnesses read more than once in a call, and T4 only Merkle path witnesses answered from the ledger. Other false-witness, impersonation and caller-time attacks (T1–T3) are out of scope (midnight-expert covers them). A pass means "not reproduced by this attack list", not "safe". Fee addresses, unshielded tokens, network metadata, wallets and proving servers are out of scope.
+Each attack runs single calls with one hidden input varied at a time; leaks that need several inputs varied together, or several calls compared, are not tried, and linking across calls is not tested. `MASKED` and an entropy-assumed `TAG` depend on identifier names (secret words such as `secret`, `key`, `salt`, `nonce`), so a misleading name can change them. Of the witness-trust attacks, T2 covers only witnesses read more than once in a call, and T4 only Merkle path witnesses answered from the ledger; other false-witness, impersonation and caller-time attacks are out of scope (code review covers them: `compact-core:audit-compact`). A pass means "not reproduced by this attack list", not "safe". Fee addresses, unshielded tokens, network metadata, wallets and proving servers are out of scope.

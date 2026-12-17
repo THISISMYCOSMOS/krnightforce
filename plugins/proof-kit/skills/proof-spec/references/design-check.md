@@ -2,7 +2,7 @@
 
 Most design mistakes a first-time builder makes are ones the engine does not test yet; for those, this reading is the only check, so say so.
 
-Run these against `circuit-design.md` and `privacy-spec.json` once, right after both are saved in step 3 and before the skeleton. Show only the items that apply, in the user's words, most important first; for each, give the row, the fix (from `patterns.md`) and whether `/proof:attack` tests it. If a fix changes what a circuit reveals (items 7, 11), show part 2 of the proposal again and ask for agreement before updating the files. Do not write "pass" for any item: this is a reading of the design, not a test.
+Run these against `circuit-design.md` and `privacy-spec.json` once, right after both are saved in step 3 and before the skeleton. Show only the items that apply, in the user's words, most important first; for each, give the row, the fix (from `patterns.md`) and whether `/proof-kit:attack` tests it. If a fix changes what a circuit reveals (items 7, 11), show part 2 of the proposal again and ask for agreement before updating the files. Do not write "pass" for any item: this is a reading of the design, not a test.
 
 | # | Mistake | How to spot it in the design table | Fix (`patterns.md`) | Engine |
 | --- | --- | --- | --- | --- |
@@ -29,9 +29,9 @@ Example (`bench/scenarios/split-witness/fixed/pass.compact`; `answer.json` expec
 
 ## How to report it
 
-1. After the design check, list the items that apply, grouped: **tested** (these will be decided by `/proof:attack`) and **untested** (only this reading checks them).
-2. After `/proof:attack` passes, say "the engine found no failures in what it tests", then list the untested items that applied. Never say the design is safe, and never drop the untested list because the attack passed.
-3. In Korean, use these labels (plain nouns, no verb endings): `시험 대상` for tested items, `미시험` for untested items, counted as `미시험 {n}건`. For each untested item: `미시험 · {row} · {mistake} · {fix}`. `미시험` here means the engine has no attack for it; the map's `시험 못 함` means an attack exists but could not run on that input. Keep the two apart.
+1. After the design check, list the items that apply, grouped: **tested** (these will be decided by `/proof-kit:attack`) and **untested** (only this reading checks them).
+2. After `/proof-kit:attack` passes, say "the engine found no failures in what it tests", then list the untested items that applied. Never say the design is safe, and never drop the untested list because the attack passed.
+3. Use these labels (plain nouns): `tested` for tested items, `untested` for untested items, counted as `untested {n}`; for each untested item: `untested · {row} · {mistake} · {fix}`. `untested` here means the engine has no attack for it; the map's `not tested` means an attack exists but could not run on that input. Keep the two apart. When the conversation is in Korean, give these labels as plain Korean nouns with no verb endings, and use the map's own Korean word for `not tested` (the `ko` table in `scripts/labels.mjs`), so the two stay apart there too.
 4. Attack ids (A2, T4) in the Engine column are for you and the files. Toward the user, say "the attack test checks this" or "no attack test checks this" (`SKILL.md`, "Talking to a first-time builder", rule 2).
-5. Report every row of `## App promises (not checked)` in `circuit-design.md` with the untested items, as `미시험 · 앱 약속 · {promise}`, before and after the attack run. A run of the contract cannot see the DApp's witness code, so a pass never covers them.
+5. Report every row of `## App promises (not checked)` in `circuit-design.md` with the untested items, as `untested · app promise · {promise}` (in Korean, the same line with the Korean label), before and after the attack run. A run of the contract cannot see the DApp's witness code, so a pass never covers them.
 6. When the user accepts an untested item as it is, write it in `acceptedLeakage` (for a leak) or as `accepted: <reason>` in `## Design gaps` (for a missing binding).

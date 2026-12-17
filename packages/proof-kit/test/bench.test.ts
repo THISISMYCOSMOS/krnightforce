@@ -79,7 +79,7 @@ describe("proofkit bench", () => {
 		expect(b.totals.holedFound).toBe(b.totals.holedExpected);
 		expect(b.totals.fixedFalseFailures).toBe(0);
 		const md = scenarioMarkdown(b);
-		expect(md).toContain(`정답표 충족 ${names.length}/${names.length}`);
+		expect(md).toContain(`answer keys met ${names.length}/${names.length}`);
 	}, 600_000);
 
 	it("corpus mode aggregates without throwing and keeps names out of the summary", async () => {
@@ -103,6 +103,6 @@ describe("proofkit bench", () => {
 		expect(b.totals.timeouts).toBe(1);
 		expect(b.totals.loadErrors).toBe(0);
 		expect(b.rows[0].status).toBe("timeout");
-		expect(corpusMarkdown(b)).toContain("시간 초과 1");
+		expect(corpusMarkdown(b)).toContain("timeouts 1");
 	}, 60_000);
 });

@@ -39,10 +39,10 @@ import { pathToFileURL } from "node:url";
 export const GUIDE = {
 	"fail-exposed": {
 		meaning: "Anyone reading the chain sees {input} of {circuit} as it is.",
-		next: 'If it may be public, record it in privacy-spec.json `mayReveal` with the reason (/proof:spec). If not, apply "Hide a value: salted commitment", or "Reveal only a fact" when only a property is needed.',
+		next: 'If it may be public, record it in privacy-spec.json `mayReveal` with the reason (/proof-kit:spec). If not, apply "Hide a value: salted commitment", or "Reveal only a fact" when only a property is needed.',
 		ko: {
 			meaning: "{circuit} 단계에서 체인에 남긴 {input} 값을 누구나 그대로 읽을 수 있습니다.",
-			next: "공개해도 되는 값이면 /proof:spec으로 privacy-spec.json의 mayReveal에 값과 이유를 기록하세요. 값을 숨겨야 하면 “Hide a value: salted commitment”, 조건만 공개하면 되면 “Reveal only a fact” 패턴을 적용하세요.",
+			next: "공개해도 되는 값이면 /proof-kit:spec으로 privacy-spec.json의 mayReveal에 값과 이유를 기록하세요. 값을 숨겨야 하면 “Hide a value: salted commitment”, 조건만 공개하면 되면 “Reveal only a fact” 패턴을 적용하세요.",
 		},
 	},
 	"fail-recoverable": {
@@ -127,11 +127,11 @@ export const GUIDE = {
 	"public-declared": {
 		meaning:
 			"{circuit} puts {input} (or a fact about it) on chain on purpose (the code discloses it), and no privacy-spec.json says whether that is intended.",
-		next: "Write privacy-spec.json with /proof:spec so the engine can tell an intended disclosure from a leak.",
+		next: "Write privacy-spec.json with /proof-kit:spec so the engine can tell an intended disclosure from a leak.",
 		ko: {
 			meaning:
 				"{circuit} 단계는 {input} 값이나 그 값에 관한 사실을 코드에서 직접 공개합니다. 공개가 의도된 것인지 판단할 프라이버시 명세가 없습니다.",
-			next: "/proof:spec으로 privacy-spec.json을 작성하세요. 엔진이 명세를 기준으로 의도한 공개와 누출을 구분합니다.",
+			next: "/proof-kit:spec으로 privacy-spec.json을 작성하세요. 엔진이 명세를 기준으로 의도한 공개와 누출을 구분합니다.",
 		},
 	},
 	"public-spec": {
@@ -156,18 +156,18 @@ export const GUIDE = {
 	},
 	"note-spec-version": {
 		meaning:
-			'privacy-spec.json has no "version" field, so it was read as version 1, the rules of this engine. A later engine with new attacks (linking, A3) may read fields such as unlinkable differently; the version says which rules the user agreed to.',
+			'privacy-spec.json has no "version" field, so it was read as version 1, the rules of this engine. A later engine may read fields such as unlinkable differently; the version says which rules the user agreed to.',
 		next: 'Add "version": 1 at the top of privacy-spec.json after the user confirms the spec still says what they want.',
 		ko: {
 			meaning:
-				"privacy-spec.json에 version 칸이 없어 현재 엔진 규칙(버전 1)으로 읽었습니다. 이후 엔진에 연결 공격(A3) 같은 새 검사가 추가되면 unlinkable 같은 항목을 다르게 판정할 수 있습니다. version은 사용자가 어떤 규칙에 동의했는지 기록합니다.",
+				"privacy-spec.json에 version 칸이 없어 현재 엔진 규칙(버전 1)으로 읽었습니다. 이후 엔진은 unlinkable 같은 항목을 다르게 판정할 수 있습니다. version은 사용자가 어떤 규칙에 동의했는지 기록합니다.",
 			next: '명세 내용이 지금도 맞는지 사용자와 확인한 뒤, privacy-spec.json 맨 위에 "version": 1을 추가하세요.',
 		},
 	},
 	"untestable-circuit": {
 		meaning:
 			"{circuit} could not be run from the engine's setup, so nothing in it was tested. This is not a pass.",
-		next: "Read the error in the reason. Usually the circuit needs an earlier call or a second user. Check its inputs by hand with the design check (proof:proof-spec, design-check.md) and say so in the report.",
+		next: "Read the error in the reason. Usually the circuit needs an earlier call or a second user. Check its inputs by hand with the design check (proof-kit:proof-spec, design-check.md) and say so in the report.",
 		ko: {
 			meaning:
 				"엔진이 준비 과정에서 {circuit} 단계를 실행하지 못했습니다. 이 단계의 모든 값은 테스트하지 않은 상태입니다.",
@@ -177,7 +177,7 @@ export const GUIDE = {
 	"untestable-type": {
 		meaning:
 			"The engine cannot build values of the type of {input} in {circuit}, so it was not varied. This is not a pass.",
-		next: "Check this input by hand with the design check (proof:proof-spec, design-check.md) and list it as untested.",
+		next: "Check this input by hand with the design check (proof-kit:proof-spec, design-check.md) and list it as untested.",
 		ko: {
 			meaning:
 				"엔진이 {input} 값의 타입에 맞는 테스트 값을 만들 수 없어, {circuit} 단계에서 이 값을 바꿔 보는 테스트를 하지 못했습니다.",
@@ -197,10 +197,10 @@ export const GUIDE = {
 	"untestable-run-cap": {
 		meaning:
 			"The run limit for {circuit} was reached before every attack run on {input} happened. This is not a pass.",
-		next: "Run /proof:attack again with a larger `--budget` (the run limit is the budget plus 2000).",
+		next: "Run /proof-kit:attack again with a larger `--budget` (the run limit is the budget plus 2000).",
 		ko: {
 			meaning: "{circuit} 단계가 실행 한도에 도달해 {input} 값의 테스트를 끝내지 못했습니다.",
-			next: "--budget을 높여 /proof:attack을 다시 실행하세요. 실행 한도는 budget + 2000입니다.",
+			next: "--budget을 높여 /proof-kit:attack을 다시 실행하세요. 실행 한도는 budget + 2000입니다.",
 		},
 	},
 	"untestable-budget": {
@@ -216,11 +216,11 @@ export const GUIDE = {
 	"untestable-hash-log": {
 		meaning:
 			"The engine could not recognize the compiled contract's runtime import, so it could not tell hashes from plain values for {input} in {circuit}. This is not a pass.",
-		next: "Compile with Compact compiler 0.36.0 and the matching @midnight-ntwrk/compact-runtime, then run again.",
+		next: "Compile with the compiler and @midnight-ntwrk/compact-runtime pair listed in the plugin's compact-toolchain.txt, then run again.",
 		ko: {
 			meaning:
 				"엔진이 컴파일된 계약의 런타임 import를 인식하지 못해 {circuit} 단계의 {input} 값이 해시인지 평문인지 구분하지 못했습니다.",
-			next: "Compact 컴파일러 0.36.0과 호환되는 @midnight-ntwrk/compact-runtime을 사용해 다시 컴파일한 뒤 실행하세요.",
+			next: "플러그인의 compact-toolchain.txt에 적힌 컴파일러와 @midnight-ntwrk/compact-runtime 조합으로 다시 컴파일한 뒤 실행하세요.",
 		},
 	},
 	"note-ledger-path": {
@@ -236,7 +236,7 @@ export const GUIDE = {
 	"untestable-unread": {
 		meaning:
 			"{input} was not read in any run, so it was not attacked. The engine tries other values of a circuit's inputs to reach a branch that reads a value; none of its runs reached one that reads {input}. This is not a pass.",
-		next: "Find where the code reads {input}. If only some branch reads it, check that branch by hand with the design check (proof:proof-spec, design-check.md) and list it as untested. If the code no longer uses it, update privacy-spec.json.",
+		next: "Find where the code reads {input}. If only some branch reads it, check that branch by hand with the design check (proof-kit:proof-spec, design-check.md) and list it as untested. If the code no longer uses it, update privacy-spec.json.",
 		ko: {
 			meaning:
 				"어느 실행에서도 {input} 값을 읽지 않아 테스트하지 않았습니다. 엔진은 회로 입력에 다른 값을 넣어 값을 읽는 분기까지 가 보지만, {input} 값을 읽는 분기에 닿은 실행이 없었습니다.",
@@ -295,11 +295,11 @@ export const GUIDE = {
 	},
 	"link-clue": {
 		meaning:
-			"privacy-spec.json says {circuit} must not be linkable, but {input} goes on chain there as a fixed tag: calls that use the same {input} leave the same tag, so they can be linked. No attack checks linking yet (A3 is planned); this only reads the tags already found.",
+			"privacy-spec.json says {circuit} must not be linkable, but {input} goes on chain there as a fixed tag: calls that use the same {input} leave the same tag, so they can be linked. No attack in this engine checks linking; this only reads the tags already found.",
 		next: 'Apply "One action per member, unlinkable: scoped nullifier": mix a scope (round, season) into the tag. If the link is acceptable after all, move it from `unlinkable` to `acceptedLeakage`.',
 		ko: {
 			meaning:
-				"명세에 따르면 {circuit} 단계의 호출은 서로 연결할 수 없어야 합니다. 현재는 같은 {input} 값을 쓴 호출이 체인에 같은 태그를 남겨 연결 단서가 됩니다. 이 결과는 이미 관찰한 태그를 바탕으로 했으며, 연결 공격(A3) 테스트는 계획 단계입니다.",
+				"명세에 따르면 {circuit} 단계의 호출은 서로 연결할 수 없어야 합니다. 현재는 같은 {input} 값을 쓴 호출이 체인에 같은 태그를 남겨 연결 단서가 됩니다. 이 결과는 이미 관찰한 태그만 바탕으로 했으며, 이 엔진에는 연결을 시험하는 공격이 없습니다.",
 			next: "“One action per member, unlinkable: scoped nullifier” 패턴을 적용해 태그에 회차나 시즌 같은 범위를 포함하세요. 연결을 허용하기로 했다면 unlinkable 항목을 acceptedLeakage로 옮기세요.",
 		},
 	},
@@ -336,11 +336,11 @@ export const GUIDE = {
 	"note-t2-only": {
 		meaning:
 			"{circuit} rejects every other whole value of {input}, so only the split-read test ran on it, and it showed the reads are not tied together (the failure above). Exposure and recovery were not tested on this input.",
-		next: "Fix the split-read failure first, then run /proof:attack again so the whole-value tests can run.",
+		next: "Fix the split-read failure first, then run /proof-kit:attack again so the whole-value tests can run.",
 		ko: {
 			meaning:
 				"{circuit} 단계는 {input} 자리에 넣은 다른 값을 모두 거절했습니다. 이번에는 나눠 읽기만 테스트했고, 두 읽기에 서로 다른 값을 써도 통과하는 것을 확인했습니다. 노출과 복원은 테스트하지 않았습니다.",
-			next: "나눠 읽기 문제를 먼저 고친 뒤 /proof:attack을 다시 실행해 이 값의 나머지 테스트도 확인하세요.",
+			next: "나눠 읽기 문제를 먼저 고친 뒤 /proof-kit:attack을 다시 실행해 이 값의 나머지 테스트도 확인하세요.",
 		},
 	},
 	"verifier-missing": {
@@ -355,28 +355,28 @@ export const GUIDE = {
 	},
 	"unchecked-spec": {
 		meaning:
-			"The spec entry {input} is not checked by any attack in this engine (linking, accepted leakage and vouching are planned).",
-		next: "Review it by hand with the design check (proof:proof-spec, design-check.md) and list it as untested.",
+			"The spec entry {input} is not checked by any attack in this engine (it has no attack for linking, accepted leakage or vouching).",
+		next: "Review it by hand with the design check (proof-kit:proof-spec, design-check.md) and list it as untested.",
 		ko: {
 			meaning:
-				"현재 엔진의 테스트 범위에 명세 항목({input})이 포함되지 않습니다. 연결, 감수한 노출, 값 보증은 계획 단계에 있습니다.",
+				"현재 엔진의 테스트 범위에 명세 항목({input})이 포함되지 않습니다. 이 엔진에는 연결, 감수한 노출, 값 보증을 시험하는 공격이 없습니다.",
 			next: "설계 점검 문서(design-check.md)를 따라 직접 확인하고 테스트하지 않은 항목으로 표시하세요.",
 		},
 	},
 	"stop-compile": {
 		meaning: "{input} changed and does not compile, so it was not tested.",
-		next: "Fix the compile error, then let the check run again (or run /proof:attack).",
+		next: "Fix the compile error, then let the check run again (or run /proof-kit:attack).",
 		ko: {
 			meaning: "변경한 계약({input})이 컴파일되지 않아 테스트하지 못했습니다.",
-			next: "컴파일 오류를 고친 뒤 다시 확인하거나 /proof:attack을 실행하세요.",
+			next: "컴파일 오류를 고친 뒤 다시 확인하거나 /proof-kit:attack을 실행하세요.",
 		},
 	},
 	"stop-engine": {
 		meaning: "{input} changed and the engine could not run on it, so it was not tested.",
-		next: "Read the engine error. If it says @midnight-ntwrk/compact-runtime is missing, or `Version mismatch: compiled code expects X`, run `npm install @midnight-ntwrk/compact-runtime@X` in the project (0.21.0 for Compact compiler 0.36.0; a newer runtime rejects that compiler's output).",
+		next: "Read the engine error. If it says @midnight-ntwrk/compact-runtime is missing, or `Version mismatch: compiled code expects X`, run `npm install @midnight-ntwrk/compact-runtime@X` in the project (X is the runtime that compiler's output needs; the plugin's compact-toolchain.txt lists the tested pair).",
 		ko: {
 			meaning: "변경한 계약({input})에서 엔진이 실행되지 않아 테스트하지 못했습니다.",
-			next: "엔진 오류를 확인하세요. @midnight-ntwrk/compact-runtime이 없거나 `Version mismatch: compiled code expects X`가 나오면 프로젝트에서 npm install @midnight-ntwrk/compact-runtime@X를 실행하세요. Compact 컴파일러 0.36.0에는 0.21.0이 맞고, 더 새 런타임은 이 컴파일러의 결과를 거부합니다.",
+			next: "엔진 오류를 확인하세요. @midnight-ntwrk/compact-runtime이 없거나 `Version mismatch: compiled code expects X`가 나오면 프로젝트에서 npm install @midnight-ntwrk/compact-runtime@X를 실행하세요. X는 그 컴파일러의 결과가 요구하는 런타임이며, 검증된 조합은 플러그인의 compact-toolchain.txt에 있습니다.",
 		},
 	},
 };
@@ -475,7 +475,7 @@ export function classify(report, { spec } = {}) {
 	// Hidden inputs of the spec that no circuit read in this run were never attacked: the engine
 	// attacks what one base run reads, so a value read only in another branch is left out.
 	// An input the compiled contract does not declare at all is the plan and code drifting
-	// apart (the map says 코드에 없음), not an untested value.
+	// apart (the map says "not in the code"), not an untested value.
 	// A Merkle path looked up in the ledger is never an input of its own, read or not: the
 	// engine attacks the leaf it proves and reports the path only when another member's path
 	// (T4) is accepted. The report cannot say whether the path was read or T4 ran, so the path
@@ -648,10 +648,15 @@ export function describe(item) {
 }
 
 /**
- * Items sorted: no spec first, then failures, untestable, allowed disclosures and notes.
+ * Items sorted: no spec first, then failures, untestable, allowed disclosures and notes; items
+ * whose text is the same are printed once, with the count.
  * `hook` keeps what the Stop hook shows: no spec, failures, linking clues on actions the spec
- * calls unlinkable, untestable, allowed disclosures (the spec's words next to what the engine saw),
- * and tags not shown hidden (recovery not tried, or not a hash output): none of these is a pass.
+ * calls unlinkable, untestable, a value the spec shares with a verifier that has nothing on
+ * chain to check it against (verifier-missing, not tested like an untestable input), allowed
+ * disclosures (the spec's words next to what the engine saw), and tags not shown hidden
+ * (recovery not tried, or not a hash output): none of these is a pass. A linking clue is read
+ * from tags the run found, not from an attack that linked two calls, so the Stop hook says it
+ * without blocking on it.
  */
 export function guideText(report, { hook = false } = {}) {
 	const rank = (row) =>
@@ -659,7 +664,7 @@ export function guideText(report, { hook = false } = {}) {
 			? 0
 			: row === null || row.startsWith("fail-") || row === "link-clue"
 				? 1
-				: row.startsWith("untestable")
+				: row.startsWith("untestable") || row === "verifier-missing"
 					? 2
 					: row === "public-spec"
 						? 3
@@ -669,12 +674,18 @@ export function guideText(report, { hook = false } = {}) {
 			(i) =>
 				!hook ||
 				i.row === null ||
-				/^(no-spec|fail-|link-clue|untestable|public-spec|note-assumed-entropy|note-tag-direct|note-ledger-path)/.test(
+				/^(no-spec|fail-|link-clue|untestable|verifier-missing|public-spec|note-assumed-entropy|note-tag-direct|note-ledger-path)/.test(
 					i.row,
 				),
 		)
 		.sort((a, b) => rank(a.row) - rank(b.row));
-	return items.map(describe).join("\n");
+	// Two findings that read the same (one input caught at two places in one circuit) are one
+	// item with a count, so the same text is never printed twice.
+	const count = new Map();
+	for (const t of items.map(describe)) count.set(t, (count.get(t) ?? 0) + 1);
+	return [...count]
+		.map(([t, n]) => (n > 1 ? t.replace(/(\n|$)/, ` (${n} findings)$1`) : t))
+		.join("\n");
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

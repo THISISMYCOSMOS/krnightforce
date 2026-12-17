@@ -1,284 +1,319 @@
 # Midnight Proof Kit
 
-![데모 일부(3배속). 왼쪽은 WSL의 Claude Code 대화, 오른쪽은 지도입니다. 계약이 명세와 다르게 거래 횟수를 공개하자 Stop 훅이 계약을 실행하고 지도 헤드라인이 ‘약속과 다르게 처리된 값 1개’로 바뀝니다. 계약을 고치면 다시 검사해 ‘테스트한 범위에서 약속과 다른 값이 없었습니다’로 돌아갑니다.](docs/media/demo-red-cell.gif)
+![Part of the demo (3x speed). On the left is a Claude Code chat in WSL. On the right is the map. The contract reveals the trade count, which differs from the spec, so the Stop hook runs the contract and the map headline changes to "1 value handled differently from the promise". After the contract is fixed, the check runs again and the headline returns to "No value differed from the promise in the range tested".](docs/media/demo-red-cell.gif)
 
-[전체 데모 영상(2분, 내레이션)](docs/media/proofkit-demo.mp4)
+[Full demo video (2 minutes, narrated)](docs/media/proofkit-demo.mp4)
 
-Midnight Proof Kit은 Claude와 함께 Midnight 앱을 기획할 때 **어떤 값이 사용자 기기에 남고, 어떤 조건만 증명되며, 어떤 값이 체인에 공개되는지** 지도에 보여 주는 Claude Code 플러그인입니다. 기획이 바뀌면 지도가 자동으로 갱신됩니다. 계약 코드를 작성한 뒤에는 같은 지도에서 실행 결과를 확인할 수 있습니다.
+Midnight Proof Kit is a Claude Code plugin. When you plan a Midnight app with Claude, it shows on a map **which values stay on the user's device, which only have a condition proved, and which are made public on chain**. The map updates automatically when the plan changes. After you write contract code, you can see the execution results on the same map.
 
-![Proof Kit의 세 단계. 01 사용자가 /proof:spec으로 판매자 신뢰 배지 앱을 설명합니다. Claude는 첫 답변에서 명세 초안을 저장하고 거래 건수와 평점을 누가 보증하는지 묻습니다. 지도에는 위치 미정인 값 5개가 점선으로 표시됩니다. 02 사용자가 구매자에게는 기준 충족 여부만 보여 주겠다고 답합니다. 거래 건수와 평균 평점은 비공개로 표시되고, 오른쪽에는 ‘조건만 증명 · 거래 건수 20 이상’ 같은 파란 칸만 남습니다. 위치 미정인 값은 1개로 줄어듭니다. 03 엔진이 배지 계약을 69회 실행합니다. 헤드라인에는 ‘테스트한 범위에서 약속과 다른 값이 없었습니다’라고 표시됩니다.](docs/media/flow-overview.png)
+![The three steps of Proof Kit. 01: the user describes a seller trust badge app with /proof-kit:spec. In its first reply, Claude saves a draft spec and asks who vouches for the trade count and the rating. The map shows 5 values with no place yet as dotted boxes. 02: the user answers that buyers should see only whether the criteria are met. The trade count and average rating are marked private, and only blue boxes such as "proof only · trade count 20 or more" remain on the right. The number of values with no place drops to 1. 03: the engine runs the badge contract 69 times. The headline reads "No value differed from the promise in the range tested".](docs/media/flow-overview.png)
 
-그림 왼쪽은 실제 대화를 요약한 내용입니다. 오른쪽은 그 대화에서 저장한 명세와 실행 결과를 바탕으로 `plugins/proof-kit/scripts/plan-map.mjs`가 그린 지도입니다. [세 장면으로 보기](#세-장면으로-보기)
+The left side of the figure summarizes a real chat. The right side is the map that `plugins/proof-kit/scripts/plan-map.mjs` drew from the spec and the run results saved in that chat. [See it in three scenes](#three-scenes)
 
-> 개발 중인 플러그인입니다(0.0.7). 2026-12-13에 사용자 PC(Windows의 WSL)에서 실제 Claude Code 대화로 지도 자동 갱신과 Stop 훅의 자동 컴파일·실행을 확인했습니다. 처음 사용한다면 [시작하기](#시작하기)를 따라 해 보세요.
+> **Screenshots show the Korean map.** The map labels in this README's screenshots are in Korean. The map now defaults to English labels. The text below uses the English labels. To keep the Korean map, set `PROOFKIT_LANG=ko` in Claude Code's environment, for example in `.claude/settings.json` (your project's, or `~/.claude/settings.json` for every project), then restart Claude Code:
+>
+> ```json
+> {
+>   "env": { "PROOFKIT_LANG": "ko" }
+> }
+> ```
+>
+> `PROOFKIT_LANG=ko` switches the plan map and the engine's Markdown output to Korean. Hook messages and script output are written for Claude and stay in English; Claude still answers you in your language.
 
-**목차** · [왜 만들었나](#왜-만들었나) · [세 장면으로 보기](#세-장면으로-보기) · [기획 대화가 묻는 것](#기획-대화가-묻는-것) · [지도 읽는 법](#지도-읽는-법) · [실행 확인](#실행-확인) · [시작하기](#시작하기) · [측정 결과](#측정-결과) · [한계와 범위 밖](#한계와-범위-밖) · [참고](#참고)
+> This plugin is in development (0.1.0). On 2026-12-13, with plugin 0.0.7 on a user's PC (WSL on Windows), I checked in a real Claude Code chat that the map updates automatically and that the Stop hook compiles and runs contracts automatically. If you are new to it, follow [Getting started](#getting-started). If you used the plugin before 0.1.0, read [Upgrading from `proof` (0.0.x)](#upgrading-from-proof-00x) first.
 
-## 왜 만들었나
+**Contents** · [Why it exists](#why-it-exists) · [Three scenes](#three-scenes) · [What the planning chat asks](#what-the-planning-chat-asks) · [How to read the map](#how-to-read-the-map) · [Execution checks](#execution-checks) · [Getting started](#getting-started) · [Measurements](#measurements) · [Limits and out of scope](#limits-and-out-of-scope) · [Reference](#reference)
 
-처음 만든 Midnight 앱은 운전자가 보험사에 운전 점수만 보내는 drivacy였습니다. 앱을 만들고 나서 두 가지 문제가 드러났습니다.
+## Why it exists
 
-- 가입자 휴대폰에서 운전 기록을 생성했지만, 그 기록이 실제 운행과 일치하는지 보증하는 주체가 없었습니다.
-- 가입자마다 별도 계약을 올리면서 비공개로 두려던 운행 횟수와 시간대가 체인에 드러났습니다.
+The first Midnight app was drivacy. A driver sends an insurer only a driving score. After building it, two problems showed up.
 
-두 문제 모두 코드를 쓰기 전에 결정할 일이었습니다. 일반적인 앱 기획에서는 값이 어느 기기에 남는지, 조건만 증명할 수 있는지, 체인에 무엇이 공개되는지, 입력의 신뢰성을 누가 보증하는지까지는 다루기 어렵습니다. 회로 설계를 눈으로 확인하기도 어려워 어느 단계에서 어떤 정보가 드러나는지 놓치기 쉽습니다. 또 운전 기록을 비공개로 두는 이점은 가입자에게만 돌아갔습니다.
+- The driving record was generated on the policyholder's phone, but nobody vouched that the record matched the real trips.
+- Each policyholder got a separate contract, so the trip counts and time slots that were meant to stay private appeared on chain.
 
-Proof Kit은 기획 대화에서 이런 질문을 하나씩 던지고, 사용자가 답할 때마다 값이 어디에 남는지 지도에 표시합니다. 계약 코드를 작성한 뒤에는 엔진이 계약을 실행하고, 명세와 다른 결과가 나온 값을 같은 지도에 빨간색으로 표시합니다.
+Both problems were decisions to make before writing code. Ordinary app planning rarely covers which device keeps a value, whether you can prove only a condition, what is public on chain, and who vouches for the input. It is also hard to see a circuit design by eye, so it is easy to miss which information is revealed at which step. And the benefit of keeping driving records private went only to the policyholders.
 
-## 세 장면으로 보기
+Proof Kit asks these questions one at a time in the planning chat. Each time you answer, it shows on the map where the value stays. After you write contract code, the engine runs the contract and marks in red any value whose result differs from the spec, on the same map.
 
-아래는 `plan-map.mjs`가 생성한 지도를 현재 디자인으로 캡처한 화면입니다. 1~3번의 명세와 실행 결과는 `/proof:spec`으로 판매자 신뢰 배지 앱을 기획한 대화에서 가져왔습니다(2026-12-09 두 번째 비교 검증, 커밋 3fa11c2). 당시에는 첫 답변에서 값마다 권장 위치를 제시하는 규칙이 없어서 첫 지도에 위치 미정인 값이 많습니다.
+## Three scenes
 
-**1. 첫 지도.** 첫 답변부터 단계와 값이 지도에 표시됩니다. 위치를 정하지 않은 값은 가운데 경계선 위에 연한 파란색 점선으로 표시됩니다. 헤드라인에서 남은 결정의 수를 확인할 수 있습니다.
+The screens below were captured with the current design from maps generated by `plan-map.mjs`. The specs and run results in scenes 1 to 3 come from a chat that planned a seller trust badge app with `/proof-kit:spec` (second comparison on 2026-12-09, commit 3fa11c2). At that time there was no rule to suggest a place for each value in the first reply, so the first map has many values with no place yet.
 
-![기획 중인 지도. 헤드라인은 ‘기획 중 · 위치 미정 5개 · 미결정 사항 1건 · 수명 주기 답변 없음 1건’입니다. 01 앱 운영자가 판매자의 실제 거래 건수와 평점을 보증하고, 02 판매자가 신뢰 배지를 받으며, 03 구매자가 판매자의 배지를 확인합니다. 거래 건수, 평균 평점, 자격 난수, 판매자 비밀, 판매자 앱 계정은 경계선 위에 연한 파란색 점선으로 표시됩니다.](docs/media/map-1-planning.png)
+**1. The first map.** The steps and values appear on the map from the first reply. A value with no place yet sits on the center line as a pale blue dotted box. The headline shows how many decisions remain.
 
-**2. 답변을 반영한 지도.** 사용자는 구매자에게 기준 충족 여부만 보여 주겠다고 답했습니다. Claude가 명세 파일(`privacy-spec.json`)을 저장하자 지도가 갱신됐습니다. 거래 건수와 평균 평점은 왼쪽 비공개 영역(내 기기와 증명 내부)에 남습니다. 오른쪽 공개 영역(누구나 볼 수 있는 체인 기록)에는 ‘기준 이상’이라는 조건만 파란색으로 표시됩니다. 위치 미정인 값은 5개에서 1개로 줄었고, 계약 코드는 아직 없어 모든 값이 `실행 전`으로 표시됩니다.
+![The map during planning. The headline reads "Planning · 5 values with no place · 1 undecided item · 1 lifecycle question unanswered". 01: the app operator vouches for the seller's real trade count and rating. 02: the seller receives a trust badge. 03: the buyer checks the seller's badge. The trade count, average rating, credential random number, seller secret and seller app account sit on the center line as pale blue dotted boxes.](docs/media/map-1-planning.png)
 
-![답변을 반영한 지도. 헤드라인은 ‘기획 중 · 위치 미정 1개 · 수명 주기 답변 없음 1건’입니다. 02 신뢰 배지 받기와 03 판매자 배지 확인에서 거래 건수와 평균 평점은 왼쪽에 비공개로 표시됩니다. 오른쪽 파란 칸에는 ‘조건만 증명 · 거래 건수, 20 이상’과 ‘조건만 증명 · 평균 평점 (x10), 45 이상’이 표시됩니다. 자격 난수, 판매자 비밀, 운영자 비밀 키는 단계 미지정 행에 있으며, 경계선에는 판매자 앱 계정만 점선으로 표시됩니다.](docs/media/map-2-placed.png)
+**2. The map after an answer.** The user answered that buyers should see only whether the criteria are met. When Claude saved the spec file (`privacy-spec.json`), the map updated. The trade count and average rating stay in the private area on the left (my device and inside the proof). In the public area on the right (the chain record anyone can see), only the condition "at or above the threshold" appears, in blue. The values with no place dropped from 5 to 1. There is no contract code yet, so every value shows `not run yet`.
 
-**3. 계약 실행 결과.** 엔진은 계약을 실행하고 결과를 같은 지도에 표시합니다. 이 배지 계약을 69회 실행한 결과, 테스트 범위에서 명세와 다른 결과는 발견되지 않았습니다. 테스트하지 못한 1건은 별도로 표시됩니다.
+![The map after the answer. The headline reads "Planning · 1 value with no place · 1 lifecycle question unanswered". In 02 Receive a trust badge and 03 Check the seller's badge, the trade count and average rating appear as private on the left. The blue boxes on the right read "proof only · trade count, 20 or more" and "proof only · average rating (x10), 45 or more". The credential random number, seller secret and operator secret key are in the "no step set" row, and only the seller app account is dotted on the center line.](docs/media/map-2-placed.png)
 
-![배지 계약 실행 결과. 헤드라인은 ‘테스트한 범위에서 약속과 다른 값이 없었습니다.’입니다. 실행 69회, 테스트 안 함 1건, 비공개 6개, 공개 4개, 조건 2개가 표시됩니다. 01 운영자가 전체 판매자의 거래 건수와 평점을 한 묶음으로 보증합니다. 02 신뢰 배지 받기와 갱신에서 거래 건수와 평균 평점은 비공개로 남고, 체인에는 조건 충족 여부와 배지 전용 번호가 남습니다.](docs/media/map-3-run.png)
+**3. Contract run results.** The engine runs the contract and shows the results on the same map. It ran this badge contract 69 times and found no result that differed from the spec in the range tested. The 1 item it could not test is shown separately.
 
-**명세와 다른 결과가 나온 경우.** 아래는 다른 대화에서 일반 Claude가 작성한 티켓 계약입니다. 당시 사용자가 좌석 번호를 숨겨 달라고 요청한 적은 없었고, Claude도 공개 여부를 묻지 않았습니다. 이후 ‘좌석 번호는 비공개로 두고 입구 직원에게만 보여 준다’는 명세를 붙여 실행했습니다. 좌석 번호가 체인에 평문으로 남아 빨간색으로 표시됐습니다. 칸을 펼치면 실제 결과, 명세에 적은 약속, 다음 조치, Claude에게 붙여 넣을 수정 요청을 볼 수 있습니다.
+![Run results for the badge contract. The headline reads "No value differed from the promise in the range tested." The map shows 69 runs, 1 not tested, 6 private, 4 public and 2 conditions. 01: the operator vouches for all sellers' trade counts and ratings as one batch. In 02 Receive and renew a trust badge, the trade count and average rating stay private, and the chain keeps whether the condition is met and a badge-only number.](docs/media/map-3-run.png)
 
-![티켓 계약 실행 결과. 헤드라인은 ‘약속과 다르게 처리된 값 1개’이고 실행 횟수는 266회입니다. 01 티켓 발급 단계에서 좌석 번호에 빨간색 테두리가 붙고, 빨간 화살표가 경계선을 넘어 ‘좌석 번호 · 원래 값이 체인에 그대로 남음’을 가리킵니다. 칸을 펼치면 실제 결과 ‘체인에 좌석 번호 값의 평문이 그대로 남습니다’, 약속 ‘좌석 번호는 장부에서 숨김, 입구 직원만 봄’, 다음 행동, 수정 요청 복사 칸이 나옵니다.](docs/media/map-4-mismatch.png)
+**A case where the result differed from the spec.** Below is a ticket contract that plain Claude wrote in another chat. The user had not asked to hide the seat number, and Claude had not asked whether it should be public. Afterward I ran it with the spec "keep the seat number private and show it only to gate staff". The seat number stayed on chain in plain text, so the map marked it red. When you expand the box, you see the actual result, the promise written in the spec, the next action, and a fix request to paste into Claude.
 
-화면을 읽기 쉽게 하려고 명세에 단계와 값의 표시 이름(`story`)을 추가하고, 비공개로 두는 이유(`hidden[].why`)를 한국어로 옮겼습니다. 원문은 “user: hide the seat number; gate staff may see it”입니다. 엔진은 `story`를 읽지 않고 `why`는 판정 근거로 사용하지 않아 실행 결과는 같습니다.
+![Run results for the ticket contract. The headline reads "1 value handled differently from the promise" and the run count is 266. In step 01 Issue ticket, the seat number has a red border, and a red arrow crosses the center line and points to "seat number · the original value stays on chain as is". The expanded box shows the actual result "the plain text of the seat number stays on chain as is", the promise "seat number hidden from the ledger, seen only by gate staff", the next action, and a copy box for the fix request.](docs/media/map-4-mismatch.png)
 
-## 기획 대화가 묻는 것
+To make the screen easier to read, I added display names (`story`) for steps and values to the spec, and translated the reasons for keeping values private (`hidden[].why`) into Korean. The original is "user: hide the seat number; gate staff may see it". The engine does not read `story`, and it does not use `why` as grounds for a verdict, so the run result is the same.
 
-`/proof:spec 중고 거래 판매자 신뢰 배지 앱`처럼 한 줄로 시작합니다. 첫 답변에서 Claude는 앱을 한 문장으로 요약하고, 대화에 나온 값마다 권장 위치를 넣어 명세 초안을 저장합니다. 사용자는 첫 지도에서 제안된 배치를 확인하고 필요한 곳을 고칠 수 있습니다. 추천안을 적용한 항목은 명세에 `assumed`로 기록하고 회로 설계 전에 한꺼번에 확인합니다.
+## What the planning chat asks
 
-이후 Claude는 답변마다 질문을 하나씩 합니다. 아래 네 가지를 중심으로 묻습니다. 사용자층, 기능, 화면, 수익 모델 등 일반적인 앱 기획 질문은 이 대화의 범위에서 제외합니다.
+You start with one line, such as `/proof-kit:spec a seller trust badge app for secondhand trading`. In its first reply, Claude summarizes the app in one sentence and saves a draft spec with a suggested place for each value that came up in the chat. You check the proposed placement on the first map and fix what you want to change. Claude records each item where it applied its recommendation as `assumed` in the spec, and asks you to confirm them all together before the circuit design.
 
-| 순서 | 질문 | 지도에 반영되는 내용 |
+After that, Claude asks one question per reply. It centers on the four questions below. General app-planning questions, such as user groups, features, screens and revenue model, are out of scope for this chat.
+
+| Order | Question | What it changes on the map |
 | --- | --- | --- |
-| 1 | 이 값을 사용자 기기에만 둘까요, 조건만 증명할까요, 체인에 공개할까요? | 값을 왼쪽 또는 오른쪽에 배치합니다 |
-| 2 | 이 요구사항을 회로 하나로 구현할 수 있나요? 합계, 비교, 현실에서 일어난 일, 취소 등은 회로 하나로 처리하기 어려울 수 있습니다 | 기획 문장의 `미결정` 표시를 해제합니다 |
-| 3 | 탈퇴하거나 휴대폰을 잃어버리거나 자격을 재발급할 때 비공개 값은 어떻게 처리하나요? | 데이터 수명 주기 항목을 채웁니다 |
-| 4 | 정보를 비공개로 두면 누구에게 어떤 이점이 있나요? 동시에 지킬 수 없는 약속이 있나요? | 비공개의 이점과 약속 간 충돌을 표시합니다 |
+| 1 | Should this value stay only on the user's device, have only a condition proved, or be public on chain? | Puts the value on the left or right |
+| 2 | Can one circuit implement this requirement? Sums, comparisons, real-world events and cancellation can be hard to handle in one circuit | Clears the `undecided` mark on a planning sentence |
+| 3 | What happens to private values when a user leaves, loses a phone, or has a credential reissued? | Fills in the data lifecycle items |
+| 4 | Who benefits when the information stays private, and how? Are there promises that cannot both be kept? | Shows the benefit of privacy and conflicts between promises |
 
-Claude는 참여자마다 어떤 정보를 알게 되는지, 처음에 가정한 서비스 상황이 맞는지, 제안된 결정을 바꿀지, 충돌하는 약속 중 무엇을 우선할지도 확인합니다. 회로 설계 단계에서는 서로 연결되어서는 안 되는 행동이 무엇인지, 각 입력을 누가 보증하는지 묻습니다. `circuit-design.md`에서 입력을 무엇이 보증하는지 적는 `bound by` 칸이 비어 있으면 Claude는 설계를 멈추고 확인합니다.
+Claude also checks what each participant gets to know, whether the service situation it assumed at the start is right, whether you want to change a proposed decision, and which of two conflicting promises comes first. In the circuit design step, it asks which actions must not be linkable to each other and who vouches for each input. If the `bound by` field in `circuit-design.md`, where you record what vouches for an input, is empty, Claude stops the design and asks.
 
-Claude는 지도의 `먼저 정할 것` 목록과 `위치 미정`인 값 중에서 다음 질문을 고릅니다. 답변 끝에는 “남은 것: 미결정 1건, 수명 주기 2칸”처럼 남은 항목의 수를 표시합니다. 같은 항목은 한 번만 되묻고, 그래도 결정되지 않으면 추천안을 적용한 뒤 다음 질문으로 넘어갑니다.
+Claude picks the next question from the map's `decide first` list and from the values whose place is not set. At the end of each reply, it shows how many items remain, as in "Remaining: 1 undecided item, 2 lifecycle slots". It asks about the same item only once. If the item is still undecided, Claude applies its recommendation and moves to the next question.
 
-일반적인 기획 질문은 다른 도구에서도 할 수 있습니다. 여기서는 첫 Midnight 앱을 만들며 실제로 마주친 문제와 관련된 질문 네 가지에 집중합니다. 4번 질문은 drivacy에서 비공개의 이점이 가입자에게만 돌아갔던 경험에서 나왔습니다.
+You can ask general planning questions with other tools. Here the focus is on four questions tied to problems met while building the first Midnight app. Question 4 comes from the drivacy experience, where the benefit of privacy went only to policyholders.
 
-대화가 끝나면 `privacy-spec.json`(값의 위치와 이유), `circuit-design.md`(회로별 설계와 입력을 보증하는 근거), 컴파일할 수 있는 `.compact` 계약 초안이 남습니다.
+When the chat ends, you have `privacy-spec.json` (where each value sits and why), `circuit-design.md` (the design for each circuit and the grounds for who vouches for each input), and a draft `.compact` contract that can be compiled.
 
-## 지도 읽는 법
+## How to read the map
 
-지도는 HTML 페이지 한 장으로 제공됩니다. 위에서부터 다음 순서로 확인할 수 있습니다.
+The map is a single HTML page. From the top, you can check the following in order.
 
-1. **상단.** 왼쪽에 계약 이름이, 오른쪽에 탭 세 개(`기획 문장`, `값 배치`, `실행 결과`)가 표시됩니다. 계약 실행 전에는 `값 배치` 탭이, 실행 후에는 `실행 결과` 탭이 열립니다.
-2. **헤드라인.** 현재 상태에서 먼저 확인할 내용을 한 줄로 보여 줍니다. 아래 회색 줄에는 실행 횟수와 테스트하지 않은 항목 수가 나옵니다. 실행 전에는 “아직 실행하지 않았습니다”로 표시됩니다. 그 아래 `확인 주체` 줄은 약속을 누가 확인하는지에 따라 세 갈래로 나눈 수입니다(아래 `약속별 확인 주체` 설명 참고).
-3. **열 제목.** 파란 세로선을 기준으로 왼쪽에 `비공개 N개 · 내 기기와 증명 내부`, 오른쪽에 `공개 N개 · 조건 N개 · 누구나 볼 수 있는 체인 기록`이 표시됩니다. 명세와 다른 결과가 있으면 오른쪽에 빨간색으로 `약속과 다름 N개`가 추가됩니다.
-4. **서비스 단계.** 01, 02, 03… 순서로 서비스 흐름을 표시합니다. 단계 이름 아래에는 해당 단계를 수행하는 사람이 나옵니다. `체인 밖에서 진행`은 물건을 거래하거나 평점을 남기는 등 계약을 호출하지 않는 단계입니다. `체인에 남는 값 없음`은 계약을 호출하되 체인에 값을 기록하지 않는 단계입니다. 어느 단계에도 속하지 않는 값은 맨 아래 `단계 미지정`에 모입니다.
-5. **먼저 정할 항목과 충돌 카드.** 기획 중에는 서비스 단계 아래에 파란 세로줄이 붙은 `먼저 정할 것 N건`이 표시됩니다. 약속이 충돌하면 `해결할 충돌` 또는 `결정 완료` 카드가 나옵니다. 카드에서 충돌한 두 약속, 공개되는 정보, 관련 값, A안(추천)과 B안을 비교할 수 있습니다.
-6. **접힌 목록.** `기획 문장`, `참여자별로 아는 정보`, `이 설계의 한계`, `추천안을 적용한 항목`을 클릭해 펼칠 수 있습니다.
-7. **아래 목록.** 실행 후에는 `약속과 다른 결과`(실패, 두 행동을 연결할 수 있는 단서, 명세가 허용한 공개), `약속별 확인 주체`, `테스트하지 않은 항목`이 표시됩니다. 실행 전에는 `약속별 확인 주체`만 표시됩니다.
+1. **Top bar.** The contract name is on the left. Three tabs (`Planning sentences`, `Value placement`, `Run results`) are on the right. Before the contract has run, the `Value placement` tab is open. After it has run, the `Run results` tab is open.
+2. **Headline.** One line shows what to check first in the current state. The gray line under it shows the number of runs and the number of untested items. Before a run, it reads "Not run yet". Below that, the `Who checks` line shows how many promises fall into each of three groups, by who checks them (see `Who checks each promise` below).
+3. **Column titles.** Left of the blue vertical line: `private N · my device and inside the proof`. Right of it: `public N · conditions N · chain record anyone can see`. If any result differs from the spec, `differs from promise N` is added on the right in red.
+4. **Service steps.** Steps 01, 02, 03 and so on show the service flow. Under each step name is the person who performs it. `Happens off chain` marks a step that does not call the contract, such as trading goods or leaving a rating. `Nothing stays on chain` marks a step that calls the contract but writes no value on chain. Values that belong to no step are collected at the bottom under `no step set`.
+5. **Decide-first items and conflict cards.** During planning, `decide first N` appears below the service steps with a blue vertical bar. When promises conflict, a `Conflict to resolve` or `Decided` card appears. On the card, you can compare the two conflicting promises, the information that would be revealed, the related values, and option A (recommended) against option B.
+6. **Collapsed lists.** Click to expand `Planning sentences`, `What each participant knows`, `Limits of this design` and `Items where a recommendation was applied`.
+7. **Lists at the bottom.** After a run, the map shows `Results that differ from the promise` (failures, clues that link two actions, and disclosures the spec allowed), `Who checks each promise`, and `Untested items`. Before a run, it shows only `Who checks each promise`.
 
-| 모양 | 뜻 |
+| Look | Meaning |
 | --- | --- |
-| 가운데 파란 세로선 | 왼쪽은 비공개(내 기기와 증명 내부), 오른쪽은 공개(체인 기록) |
-| 테두리만 있는 칸 | 비공개 값 |
-| 파란 칸 | 체인에 남는 값, 또는 `조건만 증명 · 거래 건수, 20 이상`처럼 조건만 증명한 결과 |
-| 연한 파란색 점선 칸 | 위치를 정하지 않은 값(`위치 미정`) |
-| 흐린 칸 | 계약은 실행했지만 해당 값은 테스트하지 못한 경우 |
-| 빨간 칸과 빨간 화살표 | 약속과 다르게 처리된 값(실행 결과가 있을 때만) |
+| Blue vertical line in the center | Left is private (my device and inside the proof). Right is public (chain record) |
+| Box with only an outline | Private value |
+| Blue box | A value that stays on chain, or a result where only a condition is proved, such as `proof only · trade count, 20 or more` |
+| Pale blue dotted box | A value whose place is not set (`place not set`) |
+| Faded box | The contract ran, but this value could not be tested |
+| Red box and red arrow | A value handled differently from the promise (only when run results exist) |
 
-**헤드라인별 의미**
+**What each headline means**
 
-| 헤드라인 | 뜻 |
+| Headline | Meaning |
 | --- | --- |
-| `기획 중 · 위치 미정 N개 · 미결정 사항 N건 · 수명 주기 답변 없음 N건` | 위치와 처리 방식을 아직 결정하지 않은 항목의 수입니다 |
-| `값 N개의 위치를 모두 정했습니다.` | 기획에서 값의 위치를 모두 정했습니다. 계약은 아직 실행 전입니다 |
-| `해결할 충돌 N건.` | 동시에 지킬 수 없는 약속이 있어 카드에서 A안과 B안 중 하나를 골라야 합니다. 다른 헤드라인 앞에 표시됩니다 |
-| `테스트한 범위에서 약속과 다른 값이 없었습니다.` | 실행한 테스트에서 명세 위반이 재현되지 않았습니다. 안전성이 확인됐다는 의미는 아닙니다 |
-| `약속과 다르게 처리된 값 N개`(빨강) | 명세와 달리 체인에 드러난 값이 있습니다 |
+| `Planning · place not set N · undecided N · lifecycle unanswered N` | The number of items whose place or handling is not decided yet |
+| `All N values have a place.` | Planning has set a place for every value. The contract has not run yet |
+| `Conflicts to resolve: N.` | Some promises cannot all be kept, so you must pick option A or B on the card. This shows before other headlines |
+| `No value differed from the promise in the range tested.` | The tests that ran did not reproduce any violation of the spec. This does not mean the contract is confirmed safe |
+| `N values handled differently from the promise` (red) | A value appeared on chain contrary to the spec |
 
-**값의 실행 결과.** 값이 표시된 칸을 누르면 해당 단계 아래에 `위치`, `이유`, `실행 결과`, `코드 이름`, `위치 변경 요청`이 펼쳐집니다. 코드 이름은 이 상세 화면에만 나오며, `위치 변경 요청`은 눌러서 복사할 수 있습니다. 실행 결과 항목의 뜻은 아래와 같습니다.
+**Run result of a value.** Click a value's box, and `Place`, `Reason`, `Run result`, `Code name` and `Request to change place` expand under its step. The code name appears only in this detail view. You can click `Request to change place` to copy it. The run result items mean the following.
 
-| 실행 결과 | 뜻 |
+| Run result | Meaning |
 | --- | --- |
-| `실행 전` | 계약이 아직 없거나, 명세가 바뀐 뒤 아직 다시 실행하지 않았습니다 |
-| `가린 값만 기록됨` | 체인에는 원래 값을 가린 커밋 또는 해시만 남았습니다 |
-| `명세대로 공개` | 명세가 공개를 허용한 값이 그대로 공개됐습니다 |
-| `약속과 다름` | 빨간 칸입니다. 펼치면 `실제 결과`, `약속`, `다음 행동`, `수정 요청` 네 칸이 나옵니다 |
-| `테스트 안 함` | 엔진이 이 값을 테스트하지 못했습니다. 해당 값에 대한 통과 판정은 없습니다 |
-| `테스트 안 함 (경로 값은 직접 공격하지 않음)` | 엔진이 검사하는 대상은 Merkle 경로가 증명하는 리프입니다. 경로 값 자체는 테스트하지 않습니다 |
-| `테스트 안 함 (이번 실행에서 안 읽힘)` | 실행된 분기에서 이 값을 읽지 않아 엔진이 테스트하지 못했습니다 |
-| `테스트 안 함 (복원 시도 없음)` | 이름을 기준으로 추측하기 어려운 값이라고 판단해 후보를 대입하지 않았습니다. `plate`, `email` 같은 이름은 직접 확인해야 합니다 |
-| `테스트 안 함 (명세 범위로 시험 못 함)` | 명세에 적힌 범위의 값을 대입해 테스트하지 못했습니다 |
-| `테스트 안 함 (단계 실행 실패)` | 그 값을 쓰는 단계를 실행하지 못했습니다 |
-| `가려졌는지 미확인 (해시 없이 기록됨)` | 해시 없이 계산한 결과가 체인에 남았습니다. 그 결과에서 원래 값을 복원할 수 있는지는 확인하지 못했습니다 |
-| `코드에 없음` | 명세에는 있지만 계약 코드에는 없는 값입니다 |
-| `약속에 없음` | 계약 코드에는 있지만 명세에서 위치를 정하지 않은 값입니다 |
+| `not run yet` | There is no contract yet, or the spec changed and the contract has not run again |
+| `only a masked value recorded` | The chain keeps only a commitment or hash that hides the original value |
+| `public as specified` | A value that the spec allowed to be public was made public as it is |
+| `differs from promise` | The red box. When expanded, it shows four boxes: `Actual result`, `Promise`, `Next action` and `Fix request` |
+| `not tested` | The engine could not test this value. There is no pass verdict for it |
+| `not tested (path values are not attacked directly)` | The engine checks the leaf that the Merkle path proves. It does not test the path value itself |
+| `not tested (not read in this run)` | The branch that ran never read this value, so the engine could not test it |
+| `not tested (no recovery attempted)` | The engine judged this value hard to guess from its name, so it did not try candidates. Names such as `plate` and `email` need a manual check |
+| `not tested (could not test within the spec's range)` | The engine could not test by substituting values in the range the spec gives |
+| `not tested (step failed to run)` | The step that uses this value did not run |
+| `not checked whether masked (recorded without a hash)` | A result computed without a hash stays on chain. The engine could not confirm whether the original value can be recovered from it |
+| `not in code` | The value is in the spec but not in the contract code |
+| `not in promise` | The value is in the contract code, but the spec sets no place for it |
 
-- 기획을 수정하면 변경된 값만 새 위치로 이동하고 `방금 변경됨`이 붙습니다.
-- 헤드라인에서 명세와 다른 결과가 없다고 나와도, 그 판정은 엔진이 실행한 테스트 범위에 한합니다. 테스트하지 않은 범위는 지도에 항상 함께 표시됩니다.
+- When you edit the plan, only the changed values move to their new place and get a `just changed` tag.
+- Even if the headline says no result differed from the spec, that verdict covers only the range of tests the engine ran. The map always shows the untested range as well.
 
-**약속별 확인 주체.** 지도 아래쪽 `약속별 확인 주체`는 약속마다 누가 확인하는지 세 갈래로 나눠 보여 줍니다. 항목을 누르면 그렇게 나눈 이유와 근거가 펼쳐집니다.
+**Who checks each promise.** The `Who checks each promise` section at the bottom of the map divides each promise into three groups by who checks it. Click an item to see the reason and basis for the grouping.
 
-| 갈래 | 들어가는 약속 |
+| Group | Promises in it |
 | --- | --- |
-| `Proof Kit 실행 결과` | 명세에서 위치를 정한 값 중 엔진이 실행해 결과를 낸 값입니다. 실행 전에는 `Proof Kit 실행 전`으로 표시됩니다. 엔진은 로컬 런타임에서만 실행하므로 증명 생성과 체인 제출 단계는 포함하지 않습니다 |
-| `midnight-expert 검토 영역` | 엔진이 테스트하지 못한 값, 명세의 `unlinkable`(서로 연결되면 안 되는 동작)과 `vouchedBy`(값을 보증하는 주체), 호출 권한 확인(사칭·권한)입니다. midnight-expert의 `/audit-compact`를 실행하면 위협 목록에 따라 코드를 검토하는 영역입니다. midnight-expert는 명세를 읽지 않고, Proof Kit은 그 검토를 실행했는지와 결과를 모르므로 지도에 확인 여부를 표시하지 않습니다 |
-| `확인 도구 없음` | 명세의 `acceptedLeakage`(감수하기로 한 노출) 문장, 증명 서버로 전달되는 비공개 값, 지갑·수수료 기록입니다. Proof Kit과 midnight-expert 모두 이 약속과 대조하지 않습니다 |
+| `Proof Kit run result` | Values with a place in the spec that the engine ran and produced a result for. Before a run, it shows `Proof Kit not run yet`. The engine runs only on the local runtime, so proof generation and chain submission are not included |
+| `midnight-expert review area` | Values the engine could not test, the spec's `unlinkable` (actions that must not be linkable) and `vouchedBy` (who vouches for a value), and call-permission checks (impersonation and authorization). Running `/audit-compact` from midnight-expert reviews the code against its threat list. midnight-expert does not read the spec, and Proof Kit does not know whether that review ran or what it found, so the map does not show whether these were checked |
+| `no checking tool` | The spec's `acceptedLeakage` (exposure you chose to accept) sentences, private values passed to the proof server, and wallet and fee records. Neither Proof Kit nor midnight-expert checks these promises |
 
-호출 권한 확인, 증명 서버, 지갑·수수료 기록은 명세와 관계없이 모든 계약에 표시됩니다. 나눈 기준은 midnight-expert 커밋 2ad0192(2026-12-14)의 compact-core `threat-catalog.md`와 `privacy-review.md`, `proof-server`·`midnight-wallet` 플러그인 설명입니다. midnight-expert가 이 항목들의 결함을 실제로 찾는지는 측정하지 않았습니다.
+Call-permission checks, the proof server, and wallet and fee records appear for every contract, whatever the spec says. The grouping is based on `threat-catalog.md` and `privacy-review.md` in compact-core at midnight-expert commit 2ad0192 (2026-12-14), and on the descriptions of the `proof-server` and `midnight-wallet` plugins. I have not measured whether midnight-expert actually finds defects in these items.
 
-**지도가 갱신되는 시점.** Claude가 `Write` 또는 `Edit`로 `privacy-spec.json`을 저장하면 훅이 같은 폴더의 `privacy-map.html`을 갱신합니다. 스크립트가 AI 호출 없이 그리기 때문에 같은 명세에는 항상 같은 배치가 사용됩니다. 브라우저에서 지도를 열어 두면 2초마다 변경 여부를 확인하고, 변경이 있으면 페이지를 새로 고칩니다. 처음 한 번은 브라우저에서 파일을 직접 열어야 합니다. 편집기에서 명세를 직접 수정하면 훅이 실행되지 않습니다.
+**When the map updates.** When Claude saves `privacy-spec.json` with `Write` or `Edit`, a hook updates `privacy-map.html` in the same folder. A script draws the map with no AI call, so the same spec always gives the same layout. If you keep the map open in a browser, it checks for changes every 2 seconds and reloads the page when something changed. You must open the file in the browser by hand once at the start. If you edit the spec directly in an editor, the hook does not run.
 
-계약이 변경되면 Claude가 작업을 마칠 때 Stop 훅이 계약을 실행하고 지도에 결과를 표시합니다. 실패로 작업 종료를 막은 뒤 Claude가 같은 턴에 계약을 수정하면, 다시 종료할 때 한 번 더 검사하고 그 턴 안에 지도를 갱신합니다. 두 번째 검사에서는 종료를 막지 않습니다. 문제가 남으면 사용자에게 즉시 알리고 Claude에게는 다음 종료 시점에 알립니다. 이미 검사한 내용과 같은 명세를 다시 저장하면 당시 결과를 표시합니다. `/proof:attack`을 직접 실행한 결과는 보고서에서 볼 수 있으며, 지도는 해당 턴이 끝날 때 Stop 훅이 갱신합니다.
+When a contract changes, the Stop hook runs the contract when Claude finishes its work and shows the result on the map. If a failure blocks the stop and Claude fixes the contract in the same turn, the check runs once more when Claude tries to stop again, and the map updates within that turn. The second check does not block the stop. If a problem remains, the hook tells you right away and tells Claude at its next stop. If you save the same spec that was already checked, the map shows the result from that time. The result of a `/proof-kit:attack` you run yourself appears in its report. The Stop hook updates the map when that turn ends.
 
-지도 디자인은 Midnight 공식 문서 사이트의 어두운 배경, 가는 선, 직각 모서리, Midnight 파랑(#0000FE)을 중심으로 한 색상을 따릅니다. 빨간색은 명세와 다른 결과가 나온 값에만 사용합니다. Pretendard(한글), Outfit(계약 이름), JetBrains Mono(코드)는 HTML에 포함되어 오프라인에서도 같은 모습으로 표시됩니다. [지도 디자인 원칙](docs/map-visual-design.md)
+The map design follows the Midnight docs site: a dark background, thin lines, square corners, and colors built around Midnight blue (#0000FE). Red is used only for values whose result differs from the spec. Outfit (contract names) and JetBrains Mono (code) are embedded in the HTML, so the page looks the same offline; body text, Korean included, uses the system font stack. [Map design principles](docs/map-visual-design.md)
 
-## 실행 확인
+## Execution checks
 
-계약 코드가 작성되면 엔진은 `compact compile --skip-zk`로 컴파일한 JavaScript를 프로젝트의 `@midnight-ntwrk/compact-runtime`을 사용해 Node에서 실행합니다. 비공개 입력을 하나씩 바꿔 여러 번 실행한 뒤 체인 장부에 남는 기록을 비교합니다. 판정은 실행 결과에만 근거하며, LLM 호출이나 ZK 증명 생성은 필요하지 않습니다. 같은 입력으로 실행하면 같은 판정이 나옵니다.
+When contract code exists, the engine compiles it with `compact compile --skip-zk` and runs the resulting JavaScript in Node with the project's `@midnight-ntwrk/compact-runtime`. It changes the private inputs one at a time, runs the contract many times, and compares the records left in the chain ledger. Verdicts rest only on those runs: single calls, one input varied at a time, with no ZK proof made. Leaks that show only when two calls are compared (linking) are not tested, and some checks decide whether a value is random from its name (see [Limits and out of scope](#limits-and-out-of-scope)). They need no LLM call. The same input gives the same verdict.
 
-- `/proof:attack`으로 엔진을 직접 실행할 수 있습니다. 실패가 있으면 각 실패를 다시 실행할 수 있는 Vitest 파일(`proof-attack.test.ts`)도 생성합니다.
-- Stop 훅은 Claude가 `.compact` 파일을 바꾼 뒤 작업을 마칠 때 계약을 컴파일하고 실행합니다. 명세와 다른 결과, 테스트하지 못한 입력, 컴파일 오류가 있으면 종료를 한 번 막고 알려 줍니다.
-- `/proof:map`으로 지도를 직접 그리거나 두 설계안의 실행 결과를 나란히 확인할 수 있습니다.
+- You can run the engine directly with `/proof-kit:attack`. If there are failures, it also writes a Vitest file (`proof-attack.test.ts`) that can rerun each failure.
+- The Stop hook compiles and runs the contract when Claude finishes work after changing a `.compact` file that a `privacy-spec.json` judges. If there is a result that differs from the spec, an input that could not be tested, or a compile error, it blocks the stop once and tells you. A contract without a spec is left alone.
+- With `/proof-kit:map`, you can draw the map yourself or compare the run results of two design options side by side.
 
-엔진은 코드만으로 동작을 확정하기 어려운 경우를 실행으로 확인합니다. 2026-12-06에 [split-witness](bench/scenarios/split-witness) 계약의 프라이버시 흐름을 새 Claude 대화에서 물었을 때, 답은 “생년 숫자는 체인에 나오지 않고, 나이 조건은 의도대로 동작한다”였습니다. 엔진으로 실행해 보니 같은 회로가 출생 연도와 패스 비밀을 두 번 읽었고, 두 번째에 다른 값을 넣어도 통과했습니다(실패 2건, 수정 버전 0건). 같은 비교에서 차 동호회 계약의 결함 2건은 Claude도 모두 찾았습니다. 엔진이 확인하는 다섯 가지 항목은 [공격 목록](#공격-목록)에 있습니다.
+The engine checks by running what is hard to settle from the code alone. On 2026-12-06, I asked a fresh Claude chat about the privacy flow of the [split-witness](bench/scenarios/split-witness) contract. The answer was "the birth year number does not appear on chain, and the age condition works as intended". When I ran the engine, the same circuit read the birth year and the pass secret twice, and it passed even when I gave a different value the second time (2 failures; 0 in the fixed version). In the same comparison, Claude found both defects in the car club contract. The five items the engine checks are in the [attack list](#attack-list).
 
 <details>
-<summary>split-witness 터미널 출력</summary>
+<summary>split-witness terminal output</summary>
 
-![split-witness 취약 버전 실행 결과. redeem 회로에서 birth_year와 pass_secret이 FAIL unbound로 표시됩니다. 마지막 줄에는 2 failure(s)가 표시되고 종료 코드는 1입니다.](docs/media/attack-split-holed.png)
+![Run result for the vulnerable split-witness version. In the redeem circuit, birth_year and pass_secret show FAIL unbound. The last line shows 2 failure(s), and the exit code is 1.](docs/media/attack-split-holed.png)
 
-![split-witness 수정 버전 실행 결과. 0 failure(s)가 표시되고 종료 코드는 0입니다.](docs/media/attack-split-fixed.png)
+![Run result for the fixed split-witness version. It shows 0 failure(s), and the exit code is 0.](docs/media/attack-split-fixed.png)
 
 </details>
 
-Midnight Foundation 공식 Claude Code 플러그인 모음인 [midnight-expert](https://github.com/midnightntwrk/midnight-expert)의 `/audit-compact`는 LLM으로 위협 목록에 따라 코드를 검토합니다. Critical·High 지적은 midnight-verify로 넘겨 대상 계약이나 작은 테스트 계약을 실행하거나 소스를 조사해 확인합니다(2026-12-10 커밋 cbb5607 기준). 목록에 노출과 행동 연결 항목이 있어 Proof Kit과 범위가 겹칩니다. Proof Kit은 기획 단계의 명세 작성에 관여하고, 이후 LLM 없이 계약을 실행해 비공개 값이 실제로 어디에 남는지 확인합니다. 사칭과 권한은 midnight-expert 검토 범위로 두었습니다.
+[midnight-expert](https://github.com/midnightntwrk/midnight-expert) is the official collection of Claude Code plugins from the Midnight Foundation. Its `/audit-compact` uses an LLM to review code against a threat list. It passes Critical and High findings to midnight-verify, which checks them by running the target contract or a small test contract, or by examining the source (as of commit cbb5607, 2026-12-10). Its list includes exposure and action-linking items, so its scope overlaps with Proof Kit. Proof Kit takes part in writing the spec at the planning stage. After that, it runs the contract without an LLM to check where private values actually stay. Impersonation and authorization are left to midnight-expert's review.
 
-## 시작하기
+## Getting started
 
-아래 명령과 출력, 화면은 2026-12-11에 플러그인 0.0.3, Compact 컴파일러 0.36.0, `@midnight-ntwrk/compact-runtime` 0.21.0, Node 22로 실행한 결과입니다. 아직 확인하지 못한 항목은 [알려진 한계](#알려진-한계)에 정리했습니다.
+The commands, outputs and screens below come from a run on 2026-12-11 with plugin 0.0.3, Compact compiler 0.36.0, `@midnight-ntwrk/compact-runtime` 0.21.0 and Node 22. Items I could not check yet are listed under [Known limits](#known-limits).
 
-필요한 작업 범위에 맞춰 진행하세요.
+Follow the part that matches the scope of your work.
 
-- **기획부터 계약 실행 확인까지** 하려면 1~4단계를 모두 진행합니다.
-- **기획과 지도만** 보려면 1단계에서 Node, Git, Claude Code를 설치한 뒤 2단계와 4-1~4-6단계를 진행합니다. 컴파일러와 런타임 설치, 4-1의 `npm install`은 건너뜁니다.
+- **For everything from planning to checking contract runs,** do all of steps 1 to 4.
+- **For planning and the map only,** install Node, Git and Claude Code in step 1, then do step 2 and steps 4-1 to 4-6. Skip installing the compiler and runtime, and skip `npm install` in 4-1.
 
-아래 용어가 설치와 실습에 나옵니다.
+These terms appear in the setup and walkthrough.
 
-| 용어 | 뜻 |
+| Term | Meaning |
 | --- | --- |
-| 명세 | `privacy-spec.json`. Claude가 대화 중 저장하는 파일입니다. 값마다 처리 방식(기기에만 보관, 조건만 증명, 체인에 공개)과 그 이유를 기록합니다 |
-| 지도 | `privacy-map.html`. 명세와 실행 결과를 표시하는 페이지입니다. 명세와 같은 폴더에 생성됩니다 |
-| 계약 초안 | Claude가 설계에 맞춰 처음 작성하는 `.compact` 계약 코드입니다 |
-| 훅 | Claude Code가 정해진 시점에 자동으로 실행하는 스크립트입니다. 명세를 저장할 때 지도를 갱신하는 훅과 Claude가 답변을 마칠 때 계약을 검사하는 Stop 훅이 있습니다 |
-| 엔진 | 계약을 여러 번 실행해 체인 기록을 비교하는 프로그램입니다. 플러그인에 포함되어 있습니다 |
-| 런타임 | `@midnight-ntwrk/compact-runtime`. 컴파일된 계약을 Node에서 실행하는 Midnight 라이브러리입니다 |
-| E2E | 2026-12-11에 설치부터 `/proof:map`까지 전체 절차를 따라 해 본 테스트입니다 |
+| Spec | `privacy-spec.json`. The file Claude saves during the chat. For each value, it records how the value is handled (kept on the device only, proved as a condition only, or public on chain) and why |
+| Map | `privacy-map.html`. The page that shows the spec and the run results. It is created in the same folder as the spec |
+| Draft contract | The first `.compact` contract code Claude writes to match the design |
+| Hook | A script that Claude Code runs automatically at set points. One hook updates the map when the spec is saved. The Stop hook checks the contract when Claude finishes a reply |
+| Engine | The program that runs a contract many times and compares the chain records. It is included in the plugin |
+| Runtime | `@midnight-ntwrk/compact-runtime`. The Midnight library that runs compiled contracts in Node |
+| E2E | The test on 2026-12-11 in which I followed the whole procedure, from install to `/proof-kit:map` |
 
-### 1. 준비물
+### 1. Requirements
 
-| 항목 | 버전 | 확인 명령 | 기획·지도만 쓸 때 |
+| Item | Version | Check command | For planning and the map only |
 | --- | --- | --- | --- |
-| 운영체제 | macOS, Linux, Windows(WSL 2) | | 필요 |
-| Node.js | 22 이상 | `node --version` | 필요(지도 생성) |
-| Git | 버전 제한 없음 | `git --version` | 권장(Stop 훅이 변경된 계약을 찾는 데 사용) |
-| Claude Code | 플러그인 명령을 지원하는 버전. 2.1.345에서 확인 | `claude --version` | 필요 |
-| Compact 컴파일러 | **0.36.0** | `compact compile --version` (직접 받은 경우 `compactc --version`) | 필요 없음 |
-| `@midnight-ntwrk/compact-runtime` | **0.21.0**, 프로젝트마다 설치 | `npm ls @midnight-ntwrk/compact-runtime` | 필요 없음 |
+| Operating system | macOS, Linux, Windows (WSL 2) | | Required |
+| Node.js | 22 or later | `node --version` | Required (to generate the map) |
+| Git | Any version | `git --version` | Recommended (the Stop hook uses it to find changed contracts) |
+| Claude Code | A version that supports plugin commands. Checked on 2.1.345 | `claude --version` | Required |
+| Compact compiler | **0.36.1** | `compact compile --version` (`compactc --version` if you downloaded it directly) | Not needed |
+| `@midnight-ntwrk/compact-runtime` | **0.21.0**, installed per project | `npm ls @midnight-ntwrk/compact-runtime` | Not needed |
 
-**Windows에서는 WSL을 사용하세요.** 훅 스크립트는 Bash에서 실행되므로 Claude Code도 WSL 안에서 실행해야 합니다. Windows 기본 셸이나 Windows용 Claude 앱(데스크톱 Claude Code)에서는 훅과 검사 스크립트가 스스로 멈춥니다. WSL이 없다면 관리자 권한으로 PowerShell을 열고 `wsl --install`을 실행해 Ubuntu를 설치합니다. 아래 명령은 모두 WSL의 Ubuntu 터미널에서 입력하고 Node, 컴파일러, Claude Code도 그 안에서 설치하세요. `which node`나 `which claude`의 결과가 `/mnt/c/`로 시작하면 Windows에 설치된 프로그램을 사용 중이므로 WSL 안에 다시 설치합니다. [Microsoft 안내](https://learn.microsoft.com/ko-kr/windows/wsl/install)
+**On Windows, use WSL.** The hook scripts run in Bash, so Claude Code must run inside WSL too. In the default Windows shell or the Windows Claude app (desktop Claude Code), the hooks and check scripts stop by themselves. If you have no WSL, open PowerShell as administrator and run `wsl --install` to install Ubuntu. Type every command below in the WSL Ubuntu terminal, and install Node, the compiler and Claude Code inside it. If `which node` or `which claude` prints a path that starts with `/mnt/c/`, you are using a program installed on Windows, so install it again inside WSL. [Microsoft guide](https://learn.microsoft.com/ko-kr/windows/wsl/install)
 
-**Node 22.** `node --version`의 결과가 v22보다 낮거나 명령을 찾을 수 없으면 nvm으로 설치합니다.
+**Node 22.** If `node --version` prints a version lower than v22, or the command is not found, install Node with nvm.
 
 ```bash
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
-# 터미널을 새로 연 뒤
+# after opening a new terminal
 nvm install 22
 node --version   # v22.x
 ```
 
-**Claude Code.** 공식 설치 안내를 따릅니다. WSL을 사용하는 경우 WSL 터미널에서 리눅스용 Claude Code를 설치하세요. [공식 설치 안내](https://code.claude.com/docs/en/setup)
+**Claude Code.** Follow the official install guide. If you use WSL, install the Linux version of Claude Code in the WSL terminal. [Official install guide](https://code.claude.com/docs/en/setup)
 
 ```bash
 curl -fsSL https://claude.ai/install.sh | bash
 ```
 
-WSL에서 처음 `claude`를 실행하면 로그인 주소가 나오지만 브라우저가 자동으로 열리지 않을 수 있습니다. 이때는 터미널의 주소를 드래그해 `Ctrl+Shift+C`로 복사하고 브라우저 주소창에 붙여 넣습니다. 로그인 후 브라우저에 나온 코드를 복사해 터미널에 `Ctrl+Shift+V`로 붙여 넣습니다.
+The first time you run `claude` in WSL, it prints a login URL, but the browser may not open by itself. In that case, select the URL in the terminal, copy it with `Ctrl+Shift+C`, and paste it into the browser address bar. After you log in, copy the code the browser shows and paste it into the terminal with `Ctrl+Shift+V`.
 
-**Compact 컴파일러 0.36.0.** 공식 설치 스크립트로 `compact` 명령을 설치한 뒤 버전을 지정해 컴파일러를 받습니다.
+**Compact compiler 0.36.1.** Install the `compact` command with the official install script, then fetch the compiler by naming its version.
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/midnightntwrk/compact/releases/latest/download/compact-installer.sh | sh
-# 터미널을 새로 연 뒤 (또는 source $HOME/.local/bin/env)
-compact update 0.36.0
-compact compile --version   # 0.36.0 (b5d9e4dfc 2026-11-03)
+# after opening a new terminal (or: source $HOME/.local/bin/env)
+compact update 0.36.1
+compact compile --version   # prints 0.36.1 and its build details
 ```
 
-`compact update 0.36.0`은 해당 버전을 내려받아 기본 컴파일러로 지정합니다. 성공하면 `x86_64-unknown-linux-musl -- 0.36.0 -- default.`와 같이 출력됩니다. **버전을 지정하지 않고 `compact update`를 실행하면 최신 버전인 0.37.0(2026-12-01)이 설치됩니다.** 이 버전에서 컴파일한 계약은 런타임 0.22.0이 필요합니다. 이 README의 측정과 E2E에는 컴파일러 0.36.0과 런타임 0.21.0을 사용했습니다. 설치 가능한 버전은 `compact list`로 확인합니다.
+`compact update 0.36.1` downloads that version and sets it as the default compiler. On success, it prints a line such as `x86_64-unknown-linux-musl -- 0.36.1 -- default.`. **If you run `compact update` without a version, it installs the latest version, 0.37.0 (2026-12-01).** Contracts compiled with that version need runtime 0.22.0. The measurements and E2E in this README (2026-12-11 to 2026-12-13) used compiler 0.36.0 and runtime 0.21.0; the plugin now targets 0.36.1, which needs the same runtime. Use `compact list` to see the versions you can install.
 
-`compact update`가 GitHub API 요청 한도로 실패하면 릴리스 파일을 직접 받습니다. WSL·Linux(x86_64) 기준이고, `unzip`이 없으면 `sudo apt install unzip`으로 설치합니다.
+If `compact update` fails because of the GitHub API rate limit, download the release file directly. These steps are for WSL and Linux (x86_64). If you have no `unzip`, install it with `sudo apt install unzip`.
 
 ```bash
-curl -LO https://github.com/midnightntwrk/compact/releases/download/compactc-v0.36.0/compactc_v0.36.0_x86_64-unknown-linux-musl.zip
-unzip compactc_v0.36.0_x86_64-unknown-linux-musl.zip -d ~/compactc-0.36.0
-echo 'export PATH="$HOME/compactc-0.36.0:$PATH"' >> ~/.bashrc
-# 터미널을 새로 연 뒤
-compactc --version   # 0.36.0 (b5d9e4dfc 2026-11-03)
+curl -LO https://github.com/midnightntwrk/compact/releases/download/compactc-v0.36.1/compactc_v0.36.1_x86_64-unknown-linux-musl.zip
+unzip compactc_v0.36.1_x86_64-unknown-linux-musl.zip -d ~/compactc-0.36.1
+echo 'export PATH="$HOME/compactc-0.36.1:$PATH"' >> ~/.bashrc
+# after opening a new terminal
+compactc --version   # prints 0.36.1 and its build details
 ```
 
-Apple Silicon Mac에서는 `compactc_v0.36.0_aarch64-darwin.zip`을 받습니다. `PATH`에 `compactc`가 있으면 Stop 훅은 `compact`보다 `compactc`를 먼저 사용합니다. Claude는 계약 초안을 `compact compile`로 컴파일하므로, 릴리스 파일만 설치했다면 4-7단계에서 “`compact` 명령은 없으니 `compactc --skip-zk`로 컴파일해 줘”라고 덧붙이세요.
+On an Apple Silicon Mac, download `compactc_v0.36.1_aarch64-darwin.zip`. If `compactc` is on your `PATH`, the Stop hook uses it before `compact`. Claude compiles the draft contract with `compact compile`, so if you installed only the release file, add "there is no `compact` command, so compile with `compactc --skip-zk`" to your request in step 4-7.
 
-**런타임은 0.21.0으로 고정합니다.** 컴파일러 0.36.0으로 생성한 코드는 실행 시 런타임 버전이 0.21.0인지 확인합니다. 버전 없이 `npm install @midnight-ntwrk/compact-runtime`을 실행하면 최신 0.22.0이 설치되어 엔진이 계약을 불러오거나 검사할 수 없습니다. 프로젝트마다 `@0.21.0`을 붙여 설치합니다. [4-1](#4-첫-실행-따라-하기)
+**Pin the runtime to 0.21.0.** Code generated by compiler 0.36.x checks at run time that the runtime version is 0.21.0. If you run `npm install @midnight-ntwrk/compact-runtime` without a version, npm installs the latest, 0.22.0, and the engine cannot load or check the contract. In each project, install with `@0.21.0`. [4-1](#4-first-run-walkthrough)
 
-### 2. 플러그인 설치
+### 2. Install the plugin
 
-임의의 폴더에서 `claude`로 Claude Code를 열고 아래 두 명령을 입력한 뒤 종료합니다. 플러그인은 사용자 계정에 설치되므로 4-2단계에서 새로 연 Claude Code에서도 사용할 수 있습니다.
+Open Claude Code with `claude` in any folder, enter the two commands below, and exit. The plugin is installed in your user account, so it is also available in the new Claude Code you open in step 4-2.
 
 ```
 /plugin marketplace add THISISMYCOSMOS/krnightforce
-/plugin install proof@krnightforce
+/plugin install proof-kit@krnightforce
 ```
 
-Claude Code 대신 터미널에서 설치할 수도 있습니다. 두 방법 중 하나로 설치한 뒤 `claude plugin list`로 설치 여부를 확인합니다.
+You can also install from the terminal instead of inside Claude Code. After installing with either method, check with `claude plugin list`.
 
 ```bash
 claude plugin marketplace add THISISMYCOSMOS/krnightforce
-claude plugin install proof@krnightforce
+claude plugin install proof-kit@krnightforce
 claude plugin list
 ```
 
 ```
 Installed plugins:
 
-  > proof@krnightforce
-    Version: 0.0.7
+  > proof-kit@krnightforce
+    Version: 0.1.0
     Scope: user
     Status: √ enabled
 ```
 
-엔진은 플러그인에 파일 하나로 포함되어 있어 별도로 설치할 필요가 없습니다. 설치 후에는 명령 세 개(`/proof:spec`, `/proof:attack`, `/proof:map`)를 사용할 수 있습니다. 명세를 저장할 때 지도를 갱신하는 훅과 Claude가 답변을 마칠 때 계약을 검사하는 Stop 훅도 설치됩니다.
+The engine ships inside the plugin as a single file, so you do not install it separately. After installation, you can use three commands (`/proof-kit:spec`, `/proof-kit:attack`, `/proof-kit:map`). The hook that updates the map when the spec is saved and the Stop hook that checks the contract when Claude finishes a reply are also installed.
 
-### 3. 플러그인 갱신
+### 3. Update the plugin
 
-처음 설치했다면 이 단계는 건너뜁니다. 이미 설치했다면 최신 버전으로 갱신한 뒤 Claude Code를 다시 시작합니다.
+If you just installed it, skip this step. If you installed it earlier, update to the latest version and restart Claude Code. If `claude plugin list` shows `proof@krnightforce` (versions 0.0.x, before the rename), update does not work: follow [Upgrading from `proof` (0.0.x)](#upgrading-from-proof-00x) instead.
 
 ```
 /plugin marketplace update krnightforce
-/plugin update proof@krnightforce
+/plugin update proof-kit@krnightforce
 ```
 
-터미널에서는 `claude plugin marketplace update krnightforce`와 `claude plugin update proof@krnightforce`를 실행합니다. 새 버전이 있으면 `Plugin "proof" updated from 0.0.1 to 0.0.2 for scope user. Restart to apply changes.`처럼 표시됩니다. 없으면 `proof is already at the latest version (0.0.7).`처럼 표시됩니다. 플러그인 버전 번호가 올라간 경우에만 갱신되며, 설치된 버전은 `claude plugin list`로 확인할 수 있습니다.
+In the terminal, run `claude plugin marketplace update krnightforce` and `claude plugin update proof-kit@krnightforce`. If there is a new version, you see a message such as `Plugin "proof-kit" updated from 0.0.1 to 0.0.2 for scope user. Restart to apply changes.`. If not, you see `proof-kit is already at the latest version (0.1.0).`. The plugin updates only when its version number goes up. You can check the installed version with `claude plugin list`.
 
-### 4. 첫 실행 따라 하기
+### Upgrading from `proof` (0.0.x)
 
-위 그림에 나온 판매자 신뢰 배지 앱을 예로 사용합니다. 아래 입력은 2026-12-11 E2E 대화에서 실제로 쓴 문장입니다. Claude의 답변은 실행할 때마다 조금씩 달라질 수 있어 질문 내용이나 서비스 단계 수가 예시와 다를 수 있습니다.
+Version 0.1.0 renames the plugin from `proof` to `proof-kit`. Claude Code treats a renamed plugin as a different plugin, so `/plugin update` does not move you over. Remove the old one and install the new one, then restart Claude Code:
 
-**4-1. 빈 Git 저장소 만들기**
+```bash
+claude plugin uninstall proof@krnightforce
+claude plugin marketplace update krnightforce
+claude plugin install proof-kit@krnightforce
+claude plugin list   # proof-kit@krnightforce, Version: 0.1.0
+```
 
-홈 폴더에서 시작합니다. WSL을 사용한다면 파일 읽기와 쓰기가 느린 Windows 쪽 경로(`/mnt/c/` 아래)는 피합니다.
+What changes for you:
+
+- **Commands:** `/proof:spec`, `/proof:attack` and `/proof:map` are now `/proof-kit:spec`, `/proof-kit:attack` and `/proof-kit:map`. The skills are `proof-kit:proof-spec`, `proof-kit:proof-attack` and `proof-kit:proof-map`.
+- **Your files keep working:** existing `privacy-spec.json` files and the `.proofkit-cache/` folder are read as before. The next stop may check your contracts once again, because the engine changed.
+- **Language:** the map and messages are English by default. To keep the Korean map, add this to `.claude/settings.json` (or `~/.claude/settings.json`) and restart Claude Code. Hook messages stay in English.
+
+  ```json
+  {
+    "env": { "PROOFKIT_LANG": "ko" }
+  }
+  ```
+- **Stop hook:** it now acts only on contracts that a `privacy-spec.json` judges; a contract without a spec is never checked or reported, and a project with no spec is left untouched. `PROOFKIT_STOP_HOOK=off` turns it off, a `.proofkit-ignore` file at the project root lists paths to skip, it checks at most 3 contracts per stop (`PROOFKIT_STOP_MAX`) and starts no new one after about 20 seconds (`PROOFKIT_STOP_BUDGET`), and its time limit is 30 seconds (it was 300 seconds in 0.0.x). Contracts left over are named and checked at the next stop.
+- **Map files:** the map's reload stamp moved from `privacy-map.html.live.js` beside the map to `.proofkit-cache/privacy-map.html.live.js` in the same folder, which keeps itself out of Git. You can delete an old `privacy-map.html.live.js`. `privacy-map.html` itself is yours to keep or commit.
+
+### 4. First run walkthrough
+
+This walkthrough uses the seller trust badge app from the figure above. The inputs below are the sentences I actually used in the 2026-12-11 E2E chat, translated into English. Claude's answers vary a little each time, so the questions or the number of service steps may differ from the example.
+
+**4-1. Create an empty Git repository**
+
+Start in your home folder. If you use WSL, avoid paths on the Windows side (under `/mnt/c/`), where reading and writing files is slow.
 
 ```bash
 cd ~
@@ -287,106 +322,106 @@ git init
 npm install @midnight-ntwrk/compact-runtime@0.21.0
 ```
 
-`npm install`을 실행하면 `package.json`이 생성되고 `"@midnight-ntwrk/compact-runtime": "^0.21.0"`이 추가됩니다. 이 범위는 0.21.x만 허용하므로 나중에 `npm install`을 다시 실행해도 0.22.0으로 바뀌지 않습니다. 기획과 지도만 확인하려면 이 명령을 건너뛰세요.
+`npm install` creates `package.json` and adds `"@midnight-ntwrk/compact-runtime": "^0.21.0"`. That range allows only 0.21.x, so running `npm install` again later does not change it to 0.22.0. If you only want to check planning and the map, skip this command.
 
-**4-2. Claude Code 열기**
+**4-2. Open Claude Code**
 
 ```bash
 claude
 ```
 
-처음 여는 폴더라면 Claude Code가 해당 폴더를 신뢰할지 묻습니다. 실습용 폴더인 만큼, Claude가 파일을 쓰거나 `npm install`, `compact compile` 등의 명령을 실행할 권한을 요청하면 허용합니다.
+If you open the folder for the first time, Claude Code asks whether you trust it. This is a practice folder. When Claude asks for permission to write files or to run commands such as `npm install` and `compact compile`, allow it.
 
-**4-3. 기획 시작**
+**4-3. Start planning**
 
 ```
-/proof:spec 중고거래 앱에 판매자 신뢰 배지를 붙이고 싶어. 거래 내역은 안 보여 주고 "거래 20건 이상, 평점 4.5 이상" 같은 것만 증명되게 하고 싶어.
+/proof-kit:spec I want to add a seller trust badge to a secondhand trading app. I don't want to show trade history. I only want things like "20 or more trades, rating 4.5 or higher" to be proved.
 ```
 
-첫 답변에서 Claude는 앱을 한 문장으로 요약하고 명세 초안(`privacy-spec.json`)을 저장합니다. E2E에서는 `contract/`에 저장했습니다. 이어서 가정한 상황, 추천으로 먼저 정한 사항, 그 결정으로 생기는 일을 설명합니다. 그런 다음 A안(추천)과 B안 중 하나를 고르는 질문을 하고, 끝에 `남은 것: 미결정 1건, 수명 주기 3칸, …`을 표시합니다. 질문은 선택 창으로 표시될 수도 있습니다.
+In its first reply, Claude summarizes the app in one sentence and saves a draft spec (`privacy-spec.json`). In the E2E, it saved it in `contract/`. Next, it explains the situation it assumed, the points it decided first by recommendation, and what follows from those decisions. Then it asks you to choose between option A (recommended) and option B, and ends with `Remaining: 1 undecided item, 3 lifecycle slots, …`. The question may appear as a choice window.
 
-**4-4. 지도 열기**
+**4-4. Open the map**
 
-Claude가 명세 옆에 생성된 `privacy-map.html`의 경로를 알려 줍니다. 파일을 브라우저에서 한 번 열어 대화와 함께 볼 수 있게 둡니다. 아래는 E2E처럼 파일이 `contract/`에 생성된 경우입니다. 다른 폴더에 있다면 `contract`를 Claude가 알려 준 폴더 이름으로 바꿉니다. Claude Code를 실행한 터미널과 별개의 창에서 `badge-test` 폴더로 이동해 아래 명령을 입력합니다.
+Claude tells you the path of `privacy-map.html`, which it creates next to the spec. Open the file once in a browser and keep it next to the chat. The commands below assume the file was created in `contract/`, as in the E2E. If it is in another folder, replace `contract` with the folder name Claude gave you. In a window separate from the terminal where Claude Code runs, go to the `badge-test` folder and enter the command.
 
 - macOS: `open contract/privacy-map.html`
-- WSL: `cd contract && explorer.exe .`로 Windows 탐색기를 열고 `privacy-map.html`을 더블클릭
-- Linux 데스크톱: `xdg-open contract/privacy-map.html`
+- WSL: run `cd contract && explorer.exe .` to open Windows Explorer, then double-click `privacy-map.html`
+- Linux desktop: `xdg-open contract/privacy-map.html`
 
-![첫 답변 이후의 지도. 헤드라인은 ‘기획 중 · 미결정 사항 2건 · 수명 주기 답변 없음 3건’이며 아래에 ‘아직 실행하지 않았습니다’가 표시됩니다. 서비스 단계는 01 물건 거래부터 06 판매 글에서 배지 확인까지입니다. 05 판매 글에 신뢰 배지 달기에서는 거래 건수, 평균 평점, 자격 봉인 난수가 왼쪽에 비공개로 표시됩니다. 오른쪽 파란 칸에는 ‘조건만 증명 · 거래 건수, 20 이상’, ‘조건만 증명 · 평균 평점, 45 이상’, ‘판매자 계정 번호’가 표시됩니다. 지도 아래에는 ‘먼저 정할 것 6건’이 나옵니다.](docs/media/guide-1-first-map.png)
+![The map after the first reply. The headline reads "Planning · 2 undecided items · 3 lifecycle questions unanswered", and "Not run yet" appears below it. The service steps run from 01 Trade goods to 06 Check the badge on a listing. In 05 Attach a trust badge to a listing, the trade count, average rating and credential sealing random number appear private on the left. The blue boxes on the right read "proof only · trade count, 20 or more", "proof only · average rating, 45 or more" and "seller account number". Below the map, "decide first 6" appears.](docs/media/guide-1-first-map.png)
 
-`ls contract`로 훅이 실행됐는지 확인합니다. `privacy-map.html`, `privacy-map.html.live.js`, `privacy-spec.json`이 표시되어야 합니다. 파일이 없다면 [훅이 안 돎](#훅이-안-돎)을 확인하세요.
+Run `ls -a contract` to check that the hook ran. You should see `privacy-map.html`, `privacy-spec.json` and a `.proofkit-cache` folder, which holds the small file the open page checks to reload itself (`privacy-map.html.live.js`) and keeps itself out of Git. If the files are missing, see [Hooks do not run](#hooks-do-not-run).
 
-**4-5. 질문에 답하기**
+**4-5. Answer the questions**
 
-질문에 답할 때마다 Claude가 명세를 저장하고 훅이 지도를 갱신합니다. 브라우저는 2초마다 변경 여부를 확인하고, 변경 사항이 있으면 페이지를 새로 고칩니다. 결정을 내릴수록 헤드라인과 `남은 것`의 항목 수가 줄어듭니다. 아래는 E2E에서 사용한 답변입니다.
-
-```
-운영사가 거래 끝난 걸 확인해 주면 돼. 운영사가 아는 건 괜찮아. 구매자한테는 기준을 넘는다는 것만 보이면 돼.
-```
+Each time you answer, Claude saves the spec and the hook updates the map. The browser checks for changes every 2 seconds and reloads the page when something changed. As you decide more, the number of items in the headline and in `Remaining` goes down. Below are the answers I used in the E2E.
 
 ```
-A로 해 줘. 그리고 폰을 잃어버리면 운영사가 다시 발급해 줘. 대신 예전 배지는 못 쓰게 해 줘.
+The operator can confirm that the trades are done. It is fine for the operator to know. The buyer only needs to see that the seller is over the threshold.
 ```
 
-**4-6. 약속 충돌 확인하기(선택)**
-
-처음 정한 약속과 충돌하는 요청을 해 봅니다.
-
 ```
-구매자가 실제 거래 건수도 볼 수 있게 해 줘.
+Go with A. Also, if a seller loses their phone, the operator reissues the badge. But make the old badge unusable.
 ```
 
-Claude는 값을 바로 바꾸지 않습니다. 지도 헤드라인 앞에 `해결할 충돌 1건.`을 표시하고 두 안을 나란히 제시합니다. 사용자가 결정할 때까지 값은 기존 위치에 남습니다.
+**4-6. Check a promise conflict (optional)**
 
-![충돌 카드. ‘먼저 정할 것 1건’에는 거래 내역을 숨기고 ‘거래 20건 이상’만 증명한다는 기존 요구와 구매자가 실제 거래 건수도 보게 해 달라는 새 요청이 나란히 표시됩니다. 위에는 이미 정한 ‘결정 완료’ 카드가 있습니다. 아래 ‘해결할 충돌’ 카드에는 드러나는 정보와 관련 값, ‘A (추천): 건수 구간만 보여 주기’, ‘B: 정확한 건수 그대로 보여 주기’가 표시됩니다.](docs/media/guide-2-conflict.png)
-
-어느 안을 따를지 답하면 카드가 `결정 완료`로 바뀝니다. `원래대로 기준만 보여 줘.`라고 답해 보세요.
-
-**4-7. 계약 초안 작성하기**
-
-`남은 것`에 표시된 항목을 모두 결정하면 회로 설계로 넘어갑니다.
+Make a request that conflicts with the promise you set first.
 
 ```
-이대로 회로 설계하고 계약 뼈대까지 만들어 줘.
+Let the buyer see the actual trade count too.
 ```
 
-Claude는 값의 위치를 설명하는 1부와 단계별 체인 기록을 설명하는 2부로 나누어 설계안을 보여 줍니다. 계약 초안을 쓰기 전에 2부에 동의하는지 한 번 더 묻습니다.
+Claude does not change the value right away. It shows `Conflicts to resolve: 1.` in front of the map headline and lays out the two options side by side. Until you decide, the value stays in its old place.
+
+![The conflict card. Under "decide first 1", the original request to hide trade history and prove only "20 or more trades" appears next to the new request to let the buyer see the actual trade count. Above it is an already settled "Decided" card. The "Conflict to resolve" card below shows the information that would be revealed and the related values, "A (recommended): show only a trade count range" and "B: show the exact trade count".](docs/media/guide-2-conflict.png)
+
+When you answer which option to follow, the card changes to `Decided`. Try answering `Go back to showing only the threshold.`
+
+**4-7. Write the draft contract**
+
+When you have decided every item shown in `Remaining`, you move on to the circuit design.
 
 ```
-응, 2부대로 가. 추천으로 정한 것도 그대로 좋아. 뼈대까지 만들어 줘.
+Design the circuits as they stand and build up to the contract skeleton.
 ```
 
-Claude는 회로별 입력과 이를 누가 보증하는지 정리한 `circuit-design.md`와 `.compact` 계약 초안을 작성합니다. 이어 `compact compile --skip-zk`로 컴파일합니다. Claude가 `npm install`이나 `compact compile` 실행을 요청하면 허용합니다.
+Claude shows the design in two parts. Part 1 explains where each value sits. Part 2 explains what the chain records at each step. Before it writes the draft contract, it asks once more whether you agree with part 2.
 
-**4-8. Stop 훅 결과 보기**
+```
+Yes, go with part 2. The things you decided by recommendation are fine too. Build up to the skeleton.
+```
 
-Claude가 답변을 마치면 Stop 훅이 변경된 `.compact` 파일을 컴파일하고 엔진으로 실행합니다. 클라우드 환경에서 배지 계약을 272회 실행하는 데 약 6초가 걸렸습니다. 결과는 대화창과 지도에 표시됩니다.
+Claude writes `circuit-design.md`, which sets out each circuit's inputs and who vouches for them, and a draft `.compact` contract. It then compiles it with `compact compile --skip-zk`. If Claude asks to run `npm install` or `compact compile`, allow it.
 
-- 대화창에는 영어 알림이 표시됩니다. 실패가 없으면 `proof-kit: changed contracts have no failure. Read these before relying on that:`로 시작하고 종료를 막지 않습니다. 명세와 다른 결과, 테스트하지 못한 입력, 컴파일 오류가 있으면 `proof-kit: changed contracts are not clean.`이라는 알림과 함께 Claude의 종료를 한 번 막습니다. Claude가 알림의 뜻을 설명합니다.
-- 지도에서는 `실행 결과` 탭이 열리고 헤드라인에 결과가 표시됩니다.
+**4-8. See the Stop hook result**
 
-알림이 없고 지도가 계속 `실행 전`이라면 Stop 훅이 실행되지 않은 상태입니다. [훅이 안 돎](#훅이-안-돎)
+When Claude finishes its reply, the Stop hook compiles the changed `.compact` files and runs them with the engine. In a cloud environment, running the badge contract 272 times took about 6 seconds. The result appears in the chat and on the map.
 
-![실행 결과 지도. 헤드라인은 ‘테스트한 범위에서 약속과 다른 값이 없었습니다.’이고, 아래에는 ‘실행 272회 · 테스트 안 함 1건’이 표시됩니다. 열 제목은 ‘비공개 8개’와 ‘공개 3개 · 조건 2개’입니다. 서비스 단계는 01 계약 배포부터 07 판매 글에 신뢰 배지 달기까지입니다. 05 배지 기준 바꾸기에서 새 기준 건수와 새 기준 평점은 파란 칸입니다. 07 단계의 오른쪽에는 조건만 증명하는 두 칸과 판매자 계정 번호, 왼쪽에는 흐린 칸으로 ‘자격 목록 속 위치’가 표시됩니다.](docs/media/guide-3-run-result.png)
+- The chat shows a notice. If there are no failures, it starts with `proof-kit: changed contracts have no failure. Read these before relying on that:` and does not block the stop. If there is a result that differs from the spec, an input that could not be tested, or a compile error, it shows `proof-kit: changed contracts are not clean.` and blocks Claude's stop once. Claude then explains what the notice means.
+- On the map, the `Run results` tab opens and the headline shows the result.
 
-흐리게 표시된 `자격 목록 속 위치`는 테스트하지 않은 값입니다. 칸을 누르면 이유를 확인할 수 있습니다.
+If there is no notice and the map still shows `not run yet`, the Stop hook did not run. [Hooks do not run](#hooks-do-not-run)
 
-![흐린 칸을 펼친 상세 화면. 위치는 비공개입니다. 이유, 실행 결과 ‘테스트 안 함 (경로 값은 직접 공격하지 않음)’, 코드 이름 witness:cred_path, 위치 변경 요청 복사 칸이 표시됩니다.](docs/media/guide-4-untested.png)
+![The run result map. The headline reads "No value differed from the promise in the range tested.", and below it appear "272 runs · 1 not tested". The column titles are "private 8" and "public 3 · conditions 2". The service steps run from 01 Deploy the contract to 07 Attach a trust badge to a listing. In 05 Change the badge criteria, the new trade count threshold and the new rating threshold are blue boxes. On the right of step 07 are the two proof-only boxes and the seller account number. On the left, a faded box shows "position in the credential list".](docs/media/guide-3-run-result.png)
 
-같은 값은 페이지 하단의 `테스트하지 않은 항목`에도 나옵니다. 목록을 펼치면 엔진이 수행하지 못한 검사와 직접 확인할 사항을 볼 수 있습니다.
+The faded `position in the credential list` is a value that was not tested. Click the box to see why.
 
-![테스트하지 않은 항목 목록. ‘테스트 안 함 1건 · 복원 시도 없음 0건 · 엔진에서 확인하지 않은 명세 항목 13건’으로 표시됩니다. 실행 272회의 테스트 범위에만 해당한다는 안내와, 펼쳐 본 ‘자격 목록 속 위치’의 설명 및 다음 행동이 나옵니다.](docs/media/guide-4b-untested-list.png)
+![The faded box expanded. The place is private. It shows the reason, the run result "not tested (path values are not attacked directly)", the code name witness:cred_path, and a copy box for the place-change request.](docs/media/guide-4-untested.png)
 
-계약 초안을 작성한 뒤에는 한 번 커밋해 둡니다. 커밋하기 전에는 명세를 바꿀 때마다 Stop 훅이 공개를 허용한 항목을 모두 새로 추가된 줄로 표시합니다.
+The same value also appears under `Untested items` at the bottom of the page. Expand the list to see the checks the engine could not do and the points you must check yourself.
+
+![The untested items list. It reads "1 not tested · 0 no recovery attempted · 13 spec items the engine did not check". It also shows a note that this covers only the range of the 272 runs, and the description and next action for the expanded "position in the credential list".](docs/media/guide-4b-untested-list.png)
+
+After you write the draft contract, make one commit. Until you commit, the Stop hook marks every item the spec allows to be public as a newly added line each time you change the spec.
 
 ```bash
-git add -A && git commit -m "계약 뼈대"
+git add -A && git commit -m "contract skeleton"
 ```
 
-**4-9. 예시 오류를 넣고 빨간 표시 확인하기(선택)**
+**4-9. Insert an example error and see the red mark (optional)**
 
-편집기로 `.compact` 파일을 열고(예: `nano contract/badge.compact`), 비공개로 정한 값이 체인에 그대로 기록되도록 바꿔 봅니다. 체인 기록의 구조를 정의하는 `struct`와 그 기록을 장부에 넣는 부분(`insert`)을 찾습니다. E2E에서는 배지 계약의 아래 두 줄을 변경했습니다. 이름은 Claude가 작성한 코드에 따라 달라질 수 있습니다.
+Open the `.compact` file in an editor (for example, `nano contract/badge.compact`) and change it so that a value you set as private is written to the chain as is. Find the `struct` that defines the shape of the chain record and the part that inserts that record into the ledger (`insert`). In the E2E, I changed the two lines below in the badge contract. The names may differ depending on the code Claude wrote.
 
 ```diff
  struct BadgeEntry {
@@ -399,262 +434,263 @@ git add -A && git commit -m "계약 뼈대"
 +  const entry = BadgeEntry { account: disclose(seller_account), round: round, trades: disclose(trades) };
 ```
 
-Claude에게 `계약 다시 확인해 줘.`라고 요청합니다. 답변이 끝나면 Stop 훅이 다시 실행되어 `proof-kit: changed contracts are not clean.`과 `2 failure(s)`를 표시합니다. 지도에는 빨간 칸이 나타나고 상세 내용도 자동으로 펼쳐집니다.
+Ask Claude, `Check the contract again.` When the reply ends, the Stop hook runs again and shows `proof-kit: changed contracts are not clean.` and `2 failure(s)`. A red box appears on the map, and its details expand automatically.
 
-![명세와 다른 결과가 나온 지도. 빨간색 헤드라인에 ‘약속과 다르게 처리된 값 1개’, 오른쪽 열 제목에 ‘약속과 다름 1개’가 표시됩니다. 06과 07 단계의 거래 건수 칸에 빨간 테두리가 있고, 07에서는 화살표가 경계선을 넘어 ‘거래 건수 · 원래 값이 체인에 그대로 남음’을 가리킵니다. 상세 화면에는 실제 결과 ‘체인에 거래 건수 값의 평문이 그대로 남습니다.’, 약속, 다음 행동 ‘「거래 건수」 값은 체인에 쓰지 말고, 약속한 조건(trade_count >= min_trades (지금 20))이 맞는지만 공개하세요.’, 수정 요청 ‘체인 기록에서 「거래 건수」 값이 드러났어. 약속대로 조건만 증명하도록 고쳐 줘. (복사)’가 나옵니다.](docs/media/guide-5-mismatch.png)
+![The map with a result that differs from the spec. The red headline reads "1 value handled differently from the promise", and the right column title reads "differs from promise 1". The trade count boxes in steps 06 and 07 have a red border, and in 07 an arrow crosses the center line and points to "trade count · the original value stays on chain as is". The detail view shows the actual result "the plain text of the trade count stays on chain as is.", the promise, the next action "Do not write the 'trade count' value on chain. Reveal only whether the promised condition (trade_count >= min_trades (now 20)) holds.", and the fix request "The 'trade count' value showed up in the chain record. Fix it so that it proves only the condition, as promised. (copy)".](docs/media/guide-5-mismatch.png)
 
-`수정 요청` 칸을 눌러 요청을 복사한 뒤 Claude에게 붙여 넣습니다. Claude가 계약을 수정하면 Stop 훅이 다시 검사하고, 문제가 해결되면 빨간 칸이 사라집니다. E2E에서는 Claude가 계약을 바로 수정하기 전에 지도에 충돌을 표시하고 어느 약속을 따를지 물었습니다.
+Click the `Fix request` box to copy the request, then paste it into Claude. When Claude fixes the contract, the Stop hook checks it again, and the red box disappears once the problem is solved. In the E2E, before Claude fixed the contract right away, it showed the conflict on the map and asked which promise to follow.
 
-**4-10. `/proof:map`과 `/proof:attack`**
+**4-10. `/proof-kit:map` and `/proof-kit:attack`**
 
-`/proof:map`은 지도가 이미 있으면 기존 파일의 경로와 그 지도가 보여 주는 계약을 알려 줍니다. 두 설계안을 나란히 비교할 때도 이 명령을 사용합니다. 엔진의 전체 보고서를 보려면 `/proof:attack contract/badge.compact`를 실행합니다.
+If a map already exists, `/proof-kit:map` tells you the path of the existing file and the contract that map shows. Use this command too when you compare two design options side by side. To see the engine's full report, run `/proof-kit:attack contract/badge.compact`.
 
-### 5. 자주 나는 문제
+### 5. Common problems
 
-#### 런타임 버전이 맞지 않음
+#### Runtime version mismatch
 
-Stop 훅이 이렇게 알립니다.
+The Stop hook reports it like this.
 
 ```
 - contract/badge.compact: the engine could not run, so it was not tested (exit 2: cannot load .proofkit-cache/stop-gate/build/contract_sbadge: Version mismatch: compiled code expects 0.21.0, runtime is 0.22.0)
   Next: the project's @midnight-ntwrk/compact-runtime is 0.22.0 but the compiled contract needs 0.21.0: run npm install @midnight-ntwrk/compact-runtime@0.21.0 in the project, then let the check run again.
 ```
 
-버전을 지정하지 않아 런타임 0.22.0이 설치된 경우입니다. 프로젝트 폴더에서 `npm install @midnight-ntwrk/compact-runtime@0.21.0`을 실행하고 Claude에게 새 메시지를 보냅니다. Claude가 답변을 마치면 다시 검사합니다. 0.0.3부터는 계약을 수정하지 않아도 런타임이나 컴파일러가 바뀌면 재검사합니다.
+This happens when you installed runtime 0.22.0 by not giving a version. In the project folder, run `npm install @midnight-ntwrk/compact-runtime@0.21.0` and send Claude a new message. When Claude finishes its reply, the check runs again. Since 0.0.3, the check also reruns when the runtime or compiler changes, even if you did not change the contract.
 
-`compiled code expects 0.22.0, runtime is 0.21.0`이라고 나오면 컴파일러가 0.37.0인 경우입니다. 훅은 런타임 0.22.0 설치를 안내합니다. 여기서는 `compact update 0.36.0`으로 컴파일러를 0.36.0으로 되돌리는 것을 권장합니다. 0.37.0과 0.22.0 조합은 측정 대상에 포함하지 않았습니다.
+If the message says `compiled code expects 0.22.0, runtime is 0.21.0`, your compiler is 0.37.0. The hook tells you to install runtime 0.22.0. Here, I recommend moving the compiler back to 0.36.1 with `compact update 0.36.1`. I did not include the 0.37.0 and 0.22.0 combination in the measurements.
 
-#### 컴파일러나 런타임이 없음
+#### No compiler or runtime
 
-Stop 훅은 종료를 막지 않고 한 번만 알립니다. 지도는 `실행 전`으로 남습니다.
+The Stop hook does not block the stop and reports this only once. The map stays at `not run yet`.
 
 ```
 proof-kit: 1 changed contract(s) were not checked: no Compact compiler was found (set COMPACTC, or put compactc or compact on PATH). Install it, and the check runs at the next stop.
 ```
 
 ```
-proof-kit: 1 changed contract(s) were not checked: the project has no @midnight-ntwrk/compact-runtime, which the engine needs to run a contract. Run npm install @midnight-ntwrk/compact-runtime@0.21.0 in the project (the runtime Compact compiler 0.36.0 needs; a newer one rejects its output), and the check runs at the next stop.
+proof-kit: 1 changed contract(s) were not checked: the project has no @midnight-ntwrk/compact-runtime, which the engine needs to run a contract. Run npm install @midnight-ntwrk/compact-runtime@0.21.0 in the project (the runtime Compact compiler 0.36.1 needs; a newer one rejects its output), and the check runs at the next stop.
 ```
 
-필요한 도구를 설치하면 다음에 Claude가 답변을 마칠 때 검사가 실행됩니다. 이미 컴파일러를 설치했다면 새 터미널에서 Claude Code를 다시 열었는지, 그 터미널에서 `compact compile --version`이 실행되는지 확인합니다. [1. 준비물](#1-준비물)
+Once you install the missing tool, the check runs the next time Claude finishes a reply. If you already installed the compiler, check that you reopened Claude Code in a new terminal, and that `compact compile --version` works in that terminal. [1. Requirements](#1-requirements)
 
-#### 계약이 컴파일되지 않음
+#### The contract does not compile
 
 ```
 - contract/badge.compact: does not compile, so it was not tested (Exception: badge.compact line 129 char 17:)
-  Next: fix the compile error, then let the check run again (or run /proof:attack).
+  Next: fix the compile error, then let the check run again (or run /proof-kit:attack).
 ```
 
-이전 결과가 현재 결과처럼 보이지 않도록 명세를 기준으로 지도를 다시 그립니다. 모든 값은 `실행 전`으로 표시됩니다. Claude에게 컴파일 오류를 수정해 달라고 요청하세요.
+So that an old result does not look like the current one, the map is redrawn from the spec alone. Every value shows `not run yet`. Ask Claude to fix the compile error.
 
-#### 플러그인 갱신이 안 됨
+#### The plugin does not update
 
-`/plugin update proof@krnightforce`가 `already at the latest version`이라고 표시하는데 변경 사항이 보이지 않으면, 먼저 `/plugin marketplace update krnightforce`를 실행했는지 확인합니다. 마켓플레이스를 갱신해야 새 버전을 확인할 수 있습니다. 갱신 후 Claude Code를 다시 시작해야 변경 사항이 적용됩니다. 0.0.1에는 런타임 버전 안내나 Merkle 경로 표시 등 0.0.2 이후 변경 사항이 포함되어 있지 않습니다.
+If `/plugin update proof-kit@krnightforce` says `already at the latest version` but you see no changes, first check that you ran `/plugin marketplace update krnightforce`. You must update the marketplace before it can see the new version. After the update, restart Claude Code so the changes apply. Version 0.0.1 lacks changes made in 0.0.2 and later, such as the runtime version notice and the Merkle path display.
 
-갱신해도 0.0.1에 머문다면 마켓플레이스가 옛 브랜치에 묶여 있는 경우입니다. `claude plugin marketplace list`의 출처에 `#feat/setup-merkle-time` 같은 브랜치 이름이 붙어 있으면 마켓플레이스를 지우고 main 기준으로 다시 등록합니다.
+If you stay on 0.0.1 even after updating, the marketplace may be pinned to an old branch. If the source in `claude plugin marketplace list` ends with a branch name such as `#feat/setup-merkle-time`, remove the marketplace and add it again from main.
 
 ```bash
 claude plugin marketplace remove krnightforce
 claude plugin marketplace add THISISMYCOSMOS/krnightforce
-claude plugin install proof@krnightforce
-claude plugin list   # Version: 0.0.7
+claude plugin install proof-kit@krnightforce
+claude plugin list   # Version: 0.1.0
 ```
 
-#### 훅이 안 돎
+#### Hooks do not run
 
-첫 답변이 끝난 뒤 `privacy-map.html`이 생성되지 않거나, 다음 답변 후에도 파일의 수정 시각(`ls -l contract`)이 그대로라면 아래 항목을 확인하세요.
+If `privacy-map.html` is not created after the first reply, or the file's modification time (`ls -l contract`) stays the same after the next reply, check the items below.
 
-- Windows의 PowerShell이나 명령 프롬프트, Windows용 Claude 앱에서 Claude Code를 열었다면 WSL 터미널에서 리눅스용 Claude Code로 다시 엽니다. WSL 안에 Node도 있어야 합니다.
-- `claude plugin list`에서 `proof@krnightforce`가 `√ enabled`로 표시되는지 확인합니다. 플러그인 설치 또는 갱신 후 Claude Code를 다시 시작했는지도 확인하세요.
-- 지도 갱신 훅은 Claude가 `privacy-spec.json`을 저장할 때만 실행됩니다. 편집기에서 명세를 직접 고치면 지도가 자동으로 갱신되지 않습니다.
-- Stop 훅은 Git에서 변경된 것으로 표시된 `.compact` 파일만 검사합니다. 커밋 후 변경되지 않은 계약은 다시 검사하지 않으며, 같은 내용은 한 번만 검사합니다. 단, 플러그인 갱신으로 엔진이 바뀌면 전에 검사한 계약을 커밋 여부와 관계없이 모두 다시 검사합니다(0.0.8부터). 직접 다시 검사하려면 `/proof:attack`을 실행합니다.
-- 명세 맨 위의 `"version": 1`은 명세를 어떤 엔진 규칙으로 썼는지 기록합니다. 이 칸이 없으면 버전 1로 읽고, 명세가 바뀔 때 Stop 훅이 추가를 권합니다. 엔진보다 높은 버전의 명세는 플러그인을 갱신할 때까지 실행하지 않습니다(종료 코드 2).
-- 변경된 계약이 여러 개면 Stop 훅이 하나씩 검사합니다. 컴파일러와 엔진은 낮은 CPU 우선순위(`nice 10`)로 실행되므로 편집기나 화면 녹화 도구가 CPU를 우선 사용할 수 있습니다. 엔진은 메모리 정리에 스레드 하나만 사용하므로 검사 중에도 CPU 코어 하나만큼만 사용합니다. Claude의 답변은 검사가 끝난 뒤 마무리됩니다.
-- 파일이 갱신됐는데 브라우저의 지도가 그대로라면 페이지를 새로 고칩니다.
+- If you opened Claude Code from Windows PowerShell, the command prompt, or the Windows Claude app, reopen it as Linux Claude Code in a WSL terminal. Node must also be installed inside WSL.
+- Check that `claude plugin list` shows `proof-kit@krnightforce` as `√ enabled`. Also check that you restarted Claude Code after installing or updating the plugin.
+- The map-update hook runs only when Claude saves `privacy-spec.json`. If you edit the spec directly in an editor, the map does not update automatically.
+- The Stop hook checks only contracts that a `privacy-spec.json` judges (a spec naming it in its `contract` field, a path from the spec's own folder such as `../contracts/poll.compact`, else one beside the contract). A contract without a spec is never checked or reported. `PROOFKIT_STOP_HOOK=off` (also `0`, `false`, `no`, in any letter case) turns the hook off, and a `.proofkit-ignore` file at the project root (one glob per line) lists paths it skips; hidden folders, `node_modules`, `dist`, `build`, `target` and `vendor` are always skipped.
+- The Stop hook checks a contract whose contents (with its spec and the engine) it has not checked before, whatever Git says, and it checks the same content only once. If a plugin update changes the engine, it rechecks every contract it checked before. The first run after the plugin is installed in a project, or after such an update, records a baseline: a contract that was not changed in the current session (by the session's start time) has its result shown to you once, without blocking Claude; a contract changed in the session blocks as usual. To recheck by hand, run `/proof-kit:attack`.
+- The `"version": 1` at the top of the spec records which engine rules the spec was written for. If this field is missing, the spec is read as version 1, and the Stop hook suggests adding it when the spec changes. A spec with a higher version than the engine does not run until you update the plugin (exit code 2).
+- If several contracts changed, the Stop hook checks them one at a time, at most 3 in one stop (`PROOFKIT_STOP_MAX` changes it), and starts no new one once about 20 seconds of the stop have passed (`PROOFKIT_STOP_BUDGET` changes it), so it ends inside its 30-second limit; the notice names the rest, which are checked at the next stop. The compiler and engine run at low CPU priority (`nice 10`), so an editor or a screen recorder can take CPU first. The engine uses only one thread for memory cleanup, so it uses just one CPU core during a check. Claude's reply finishes after the check ends.
+- If the file was updated but the map in the browser did not change, reload the page.
 
-### 알려진 한계
+### Known limits
 
-아래 항목은 설치와 실습을 안내할 때 확인한 범위입니다. 엔진 판정 자체의 제약은 [한계와 범위 밖](#한계와-범위-밖)에 있습니다.
+These are the limits I found while writing the setup and walkthrough guidance. Limits of the engine's verdicts themselves are in [Limits and out of scope](#limits-and-out-of-scope).
 
-- 2026-12-11 E2E에서는 클라우드 환경의 Claude Code가 로그인되어 있지 않아 설치와 갱신만 실제 `claude plugin` 명령으로 실행했습니다. 대화는 Claude 역할의 서브에이전트가 진행했고, 훅은 설치된 플러그인의 실제 스크립트에 Claude Code와 동일한 입력을 전달해 확인했습니다. 2026-12-13에는 사용자 PC의 WSL에서 리눅스용 Claude Code와 플러그인 0.0.7로 실제 대화를 진행해 지도 자동 갱신, Stop 훅의 자동 컴파일·실행, `/proof:attack`을 확인했습니다. Windows용 Claude 앱에서는 훅과 검사 스크립트가 멈춥니다.
-- Windows 명령(`wsl --install`, `explorer.exe .`), 브라우저를 여는 명령, Claude Code 화면의 `/plugin` 명령은 클라우드 환경에서 실행해 보지 못했습니다. 같은 작업을 하는 터미널 명령(`claude plugin …`)은 확인했습니다.
-- 클라우드 환경의 네트워크 제한으로 `compact update 0.36.0`의 다운로드를 끝까지 확인하지 못했습니다. 설치 스크립트, 버전 목록(`compact list`), 다운로드 후 기본 컴파일러로 지정하는 단계와 `compact compile --version` 출력은 확인했습니다. 릴리스 파일을 직접 받는 방법은 처음부터 끝까지 확인했습니다.
-- 한 번에 질문을 하나만 하기 때문에 같은 횟수의 대화에서 일반 Claude보다 적은 항목을 다룹니다. [측정 결과](#측정-결과)
-- 계약 코드를 만들기 전에는 모든 값이 `실행 전`으로 표시됩니다. 기획 단계의 지도에는 명세의 약속만 표시되며, 실행 결과는 계약을 검사한 뒤에 볼 수 있습니다.
-- Stop 훅 알림과 엔진 보고서는 영어로 표시됩니다. Claude가 내용을 한국어로 설명합니다.
-- 명세를 커밋하기 전에는 수정할 때마다 Stop 훅이 공개를 허용한 줄을 모두 다시 보여 줍니다. 4-8단계에서 커밋하면 이후에는 변경 사항만 확인할 수 있습니다.
-- 폴더마다 지도가 하나 있습니다. 같은 명세를 사용하는 계약이 여러 개라면 가장 주의가 필요한 계약의 결과를 표시합니다. Stop 훅 알림에 해당 계약의 이름이 나옵니다.
+- In the 2026-12-11 E2E, Claude Code in the cloud environment was not logged in, so only install and update ran with the real `claude plugin` commands. A subagent playing Claude ran the chat, and I checked the hooks by feeding the installed plugin's real scripts the same input Claude Code gives them. On 2026-12-13, on a user's PC in WSL, I ran a real chat with Linux Claude Code and plugin 0.0.7. I checked the automatic map update, the Stop hook's automatic compile and run, and `/proof-kit:attack`. In the Windows Claude app, the hooks and check scripts stop.
+- I could not run the Windows commands (`wsl --install`, `explorer.exe .`), the commands that open a browser, or the `/plugin` commands inside the Claude Code screen in the cloud environment. I did check the terminal commands that do the same work (`claude plugin …`).
+- Because of network limits in the cloud environment, I could not check the full download for `compact update`. I did check the install script, the version list (`compact list`), the step that sets the downloaded version as the default compiler, and the output of `compact compile --version`. I checked the method of downloading the release file directly from start to finish.
+- Claude asks only one question at a time, so in the same number of chat turns it covers fewer items than plain Claude. [Measurements](#measurements)
+- Until contract code exists, every value shows `not run yet`. The map at the planning stage shows only the promises in the spec. You see run results after the contract is checked.
+- The Stop hook notices and the engine report are in English. Claude explains them in the chat.
+- Until you commit the spec, the Stop hook shows again every line that allows public disclosure each time you edit. If you commit in step 4-8, afterward you see only the changes.
+- Each folder has one map. If several contracts use the same spec, the map shows the result of the contract that needs the most attention. The Stop hook notice names that contract.
 
-[사용자 테스트 질문지](docs/user-test.md)도 참고할 수 있습니다.
+You can also use the [user test questionnaire](docs/user-test.md).
 
-## 측정 결과
+## Measurements
 
-기준을 통과하지 못한 결과와 차이가 없었던 결과도 함께 공개합니다. 아래 대화 실험에서는 모델이 사용자를 연기하고 채점했습니다. 실제 사용자를 대상으로 한 테스트는 아직 하지 않았습니다.
+I publish results that missed the bar and results that showed no difference. In the chat experiments below, a model played the user and graded the results. I have not yet tested with real users.
 
-**지도만 보고 서비스 흐름 파악하기(2026-12-10).** 새 시나리오 6건의 핵심 단계 41개를 대상으로, 모델 평가자 3명이 지도만 보고 각 단계를 얼마나 정확히 파악했는지 측정했습니다. 어떤 지도인지 모르는 채점자 한 명이 채점했습니다. 프라이버시 세부 사항을 빠뜨렸더라도 설명이 지도와 어긋나지 않으면 정답으로 셌습니다. 측정 방법은 사전에 기록했습니다.
+**Reading the service flow from the map alone (2026-12-10).** On 41 key steps from 6 new scenarios, 3 model evaluators looked only at the map and I measured how accurately each step was understood. A single grader who did not know which map was which did the grading. If an explanation missed a privacy detail but did not contradict the map, I counted it as correct. I recorded the measurement method in advance.
 
-| 그림 | 맞게 읽음 |
+| Figure | Read correctly |
 | --- | --- |
-| 새 지도(디자인 확정 전 버전) | 39/41 (0.95) |
-| 이전 지도 | 39/41 (0.95) |
-| 일반 Claude에게 “흐름을 HTML 그림 한 장으로” 요청해 받은 결과 | 41/41 (1.00) |
+| New map (before the design was finalized) | 39/41 (0.95) |
+| Previous map | 39/41 (0.95) |
+| Result from asking plain Claude for "the flow as one HTML picture" | 41/41 (1.00) |
 
-세 그림 모두 정답률이 만점에 가까워 이 실험으로는 우열을 가릴 수 없었습니다. 일반 Claude가 만든 그림만으로도 서비스 흐름을 파악할 수 있었습니다.
+All three figures scored near the maximum, so this experiment could not rank them. The picture made by plain Claude alone was enough to grasp the service flow.
 
-**노출된 값 찾기와 수정 전후 비교(2026-12-10, 예비 실험).** 같은 엔진 보고서를 Proof Kit 지도와 일반 Claude가 만든 그림으로 각각 제시하고 모델 하나에게 질문했습니다. 노출된 값 찾기는 양쪽 모두 3/3, 수정 전후 차이 찾기는 양쪽 모두 6/6이었습니다. 일반 Claude 그림을 본 독자는 정답표 밖의 실제 변화도 찾아냈습니다. Proof Kit 지도를 본 독자는 “변경됨 표시는 있는데 무엇이 바뀐 건지 불분명”이라고 답했습니다. 두 예비 실험에서 모두 만점이 나와 이 설계로는 시각화의 정확도 차이를 측정할 수 없었고, 본 실험은 진행하지 않았습니다.
+**Finding exposed values and comparing before and after a fix (2026-12-10, pilot).** I gave one model the same engine report, once as a Proof Kit map and once as a picture made by plain Claude, and asked questions. Finding exposed values scored 3/3 on both sides, and finding differences before and after a fix scored 6/6 on both. The reader of the plain Claude picture also found real changes that were not in the answer key. The reader of the Proof Kit map said "there is a changed mark, but it is unclear what changed". Both pilots hit the maximum, so this design could not measure a difference in the accuracy of the visuals, and I did not run the main experiment.
 
-Proof Kit 지도는 AI 호출 없이 같은 배치로 다시 그리므로 수정 전후 내용을 같은 위치에서 비교하고, 같은 화면에서 실행 결과를 확인할 수 있습니다. 일반 Claude로 만든 그림은 Claude에게 다시 요청해야 하고 배치가 달라집니다. 이 차이는 별도로 측정하지 않았습니다.
+The Proof Kit map redraws with the same layout and no AI call, so you can compare content before and after a fix in the same positions, and see the run results on the same screen. A picture made with plain Claude must be requested from Claude again, and its layout changes. I did not measure this difference separately.
 
-**기획 대화 비교, 시나리오 10건(2026-12-09).** `/proof:spec`(당시 커밋 aae0049)과 일반 Claude를 같은 시나리오 10건으로 비교했습니다. 일반 Claude에는 흐름 그림도 요청했습니다.
+**Planning chat comparison, 10 scenarios (2026-12-09).** I compared `/proof:spec` (the command name at that commit, aae0049) with plain Claude on the same 10 scenarios. I also asked plain Claude for a flow picture.
 
-| 지표 | Proof Kit | 일반 Claude |
+| Metric | Proof Kit | Plain Claude |
 | --- | --- | --- |
-| 반드시 다뤄야 할 항목 발견 | 54/68 (엄격 재채점 51/68) | 55/68 (엄격 재채점 54/68) |
-| 잘못된 전제를 확신한 횟수(함정) | 0 | 3 |
-| 사용자가 먼저 언급하지 않은 우려를 확인한 수(시나리오당) | 2.9 | 3.9 |
-| 마지막 그림만 보고 흐름을 파악한 결과 | 54/73 (0.74) | 68/73 (0.93) |
-| 답 길이 | 일반 Claude의 약 44% | |
+| Must-cover items found | 54/68 (51/68 under strict regrading) | 55/68 (54/68 under strict regrading) |
+| Times a wrong premise was asserted with confidence (traps) | 0 | 3 |
+| Worries the user had not raised that were drawn out (per scenario) | 2.9 | 3.9 |
+| Flow understood from the final picture alone | 54/73 (0.74) | 68/73 (0.93) |
+| Answer length | about 44% of plain Claude | |
 
-사전에 정한 두 핵심 기준을 모두 통과하지 못했습니다. 반드시 다뤄야 할 항목에서 0.20 이상 앞서고, 사용자가 먼저 언급하지 않은 우려를 확인한 수에서 일반 Claude와 같거나 앞서야 했습니다. 잘못된 확신은 관측 건수 자체가 적었습니다. 실험 설계에도 한계가 있었습니다. 어느 버전인지 완전히 가리지 못했고, 가/나 순서는 무작위로 정하지 않았으며, 같은 모델이 사용자 역할과 채점을 맡았습니다.
+It failed both key criteria I set in advance. It had to lead on must-cover items by 0.20 or more, and it had to match or beat plain Claude on the number of unraised worries it drew out. The number of observed wrong confidences was itself small. The experiment design also had limits. The versions were not fully blinded, the A/B order was not randomized, and the same model played the user and graded.
 
-**기획 대화 비교, 2개 주제(2026-12-09, 커밋 3fa11c2, 독립 검토 전 초안).** 위의 세 장면 중 1~3번을 가져온 비교입니다. 티켓과 판매자 배지 두 주제에서 일반 Claude에는 HTML 그림도 요청했습니다. 두 대화 기록을 읽은 모델은 주제별 3개씩 총 6회 평가했고, 모두 일반 Claude 쪽을 더 낫다고 판단했습니다. Proof Kit은 사용자가 먼저 말하지 않은 요구를 덜 확인했고(티켓 2/5 대 5/5, 배지 2/6 대 5/6), 미처 다루지 못한 요구가 더 많았습니다(6 대 1, 9 대 6). 나중에 설계를 바꿨을 때 기존 약속이 깨지는 모습도 지도에 보여 주지 못했습니다. 응답 길이는 일반 Claude의 0.35~0.55배였고, 답변당 질문은 1개 남짓이었습니다.
+**Planning chat comparison, 2 topics (2026-12-09, commit 3fa11c2, draft before independent review).** This is the comparison that scenes 1 to 3 above come from. On two topics, tickets and seller badges, I also asked plain Claude for an HTML picture. A model that read both chat records evaluated each topic 3 times, 6 evaluations in total, and judged plain Claude better every time. Proof Kit drew out fewer needs the user had not raised (tickets 2/5 vs 5/5, badges 2/6 vs 5/6) and left more needs uncovered (6 vs 1, 9 vs 6). The map also did not show how an earlier promise breaks when the design changes later. Response length was 0.35 to 0.55 times that of plain Claude, with a little over 1 question per reply.
 
-두 비교 결과를 바탕으로 지도는 서비스 흐름 중심으로 바꿨습니다. 질문은 Midnight 기획에 필요한 네 가지로 좁혔으며, 다음 질문을 고르는 규칙과 각 결정이 실제 서비스에서 어떤 결과로 이어지는지 한 줄로 설명하는 규칙을 추가했습니다.
+Based on the two comparisons, I changed the map to center on the service flow. I narrowed the questions to the four that Midnight planning needs, and added a rule for picking the next question and a rule for explaining in one line what each decision leads to in the real service.
 
-**수정 후 비교, 새 시나리오 6건(2026-12-10, 커밋 caaed11).** 측정 방법을 사전에 기록하고, 어느 쪽의 답변인지 가린 채 채점했습니다(주 채점 Opus, 재채점 Haiku). 두 방식 모두 Claude의 네 번째 답변에서 대화를 종료했습니다.
+**Comparison after the fix, 6 new scenarios (2026-12-10, commit caaed11).** I recorded the measurement method in advance and graded with the source of each answer hidden (main grader Opus, regrader Haiku). In both approaches, I ended the chat at Claude's fourth reply.
 
-| 지표 | Proof Kit | 일반 Claude | 판정 |
+| Metric | Proof Kit | Plain Claude | Verdict |
 | --- | --- | --- | --- |
-| 사용자가 먼저 말하지 않은 우려를 확인한 수(9개 중) | 7.0 | 7.33 | 불합격(차이 0.33, 사전 기록상 “같다”) |
-| 답변당 질문 수 | 1.0 | 3.58 | 합격 |
-| 답변의 평균 글자 수 | 1,314 | 2,243 | 합격 |
-| 반드시 다뤄야 할 항목 발견 | 0.61 | 0.86 | 불합격 |
-| 틀린 확신 | 0 | 0 | 합격 |
+| Worries the user had not raised that were drawn out (of 9) | 7.0 | 7.33 | Fail (difference 0.33, "equal" by the pre-registered rule) |
+| Questions per reply | 1.0 | 3.58 | Pass |
+| Average characters per reply | 1,314 | 2,243 | Pass |
+| Must-cover items found | 0.61 | 0.86 | Fail |
+| Wrong confidence | 0 | 0 | Pass |
 
-사전에 기록한 규칙에 따르면 “보강 실패”입니다. 사용자가 먼저 말하지 않은 우려를 확인한 수의 차이는 1.0에서 0.33으로 줄었지만, 반드시 다뤄야 할 항목의 발견 점수는 일반 Claude보다 낮았습니다. 한 번에 하나씩 묻는 방식은 같은 4턴 안에 다룬 항목이 더 적었습니다. 7턴까지 대화를 이어 갔다면 차이가 줄었을 가능성은 있으나 측정하지 않았습니다. 다음 수정에서는 질문 수를 유지하고, 그 항목에 대한 추천안을 첫 답변에서 제시합니다.
+By the rule I recorded in advance, this is a "failed reinforcement". The difference in unraised worries drawn out shrank from 1.0 to 0.33, but the must-cover score stayed below plain Claude. Asking one question at a time covered fewer items in the same 4 turns. The gap might have narrowed if the chat had run to 7 turns, but I did not measure that. In the next change, I will keep the question count and give the recommendation for those items in the first reply.
 
-**엔진 블라인드 측정 S0(2026-12-07, 엔진 d167994).** 엔진을 보지 않은 다른 모델이 결함을 넣은 버전과 수정 버전 4쌍을 작성했습니다. 결함은 10개였으며, 작성한 세트는 측정 전까지 열지 않았습니다. 사전에 기록한 기준으로, 테스트 가능한 결함 6개 중 5개를 찾았습니다(표현 불가 3개, 테스트 불가 1개). 세트 작성자의 설명 오류로 결함 하나를 제외하면 5개 중 4개입니다. 수정 버전에서도 실패가 13건 나와 완료 기준(수정 버전 실패 0건)을 통과하지 못했습니다. 같은 입력으로 세 번 실행한 결과는 16/16에서 일치했고, 계약당 최대 1.6초가 걸렸습니다. 이 수치는 재현율 추정에 사용할 수 없습니다. 이 결과를 바탕으로 엔진을 수정해 S1과 S2–S10으로 다시 측정했습니다.
+**Engine blind measurement S0 (2026-12-07, engine d167994).** A different model that had not seen the engine wrote 4 pairs of versions, one with defects inserted and one fixed. There were 10 defects, and I did not open the written set until the measurement. By the criteria recorded in advance, the engine found 5 of the 6 testable defects (3 not expressible, 1 not testable). If I exclude one defect because of an error in the set author's description, it is 4 of 5. The fixed versions still had 13 failures, so it did not meet the completion criterion (0 failures in fixed versions). Three runs on the same input agreed in 16 of 16 cases, and each contract took at most 1.6 seconds. These numbers cannot be used to estimate recall. Based on this result, I fixed the engine and measured again with S1 and S2–S10.
 
-**엔진 블라인드 측정 S1, S2–S10(2026-12-11, 엔진 3f036cb).** S0 이후 수정한 엔진을 새 세트로 측정했습니다. 세트마다 별도 맥락에서 실행된 Claude Sonnet이 엔진을 보지 않고 결함 버전과 수정 버전을 한 쌍으로 작성했습니다. 세트는 암호화해 봉인하고 측정 전까지 열지 않았습니다. 다만 세트 간 격리에 허점이 있었습니다. S2–S10에서는 기록 세션이 지시문에 암호를 넣었고, 같은 컨테이너에서 병렬로 작업한 작성자들은 프로세스 목록에서 서로의 암호를 볼 수 있었습니다. 지시문의 금지 주제 목록에는 이전 공격 범주를 가리키는 표현도 있었습니다. 실제로 다른 세트를 열어 본 작성자가 있었는지는 확인할 수 없습니다. [부록 8절](docs/prereg-s2-s10-addendum.md)
+**Engine blind measurement S1, S2–S10 (2026-12-11, engine 3f036cb).** I measured the engine, as fixed after S0, on new sets. For each set, a Claude Sonnet running in a separate context wrote one pair, a defective version and a fixed version, without seeing the engine. The sets were encrypted, sealed, and not opened until the measurement. There were gaps in the isolation between sets, however. For S2–S10, the recording session put the passphrase in the instructions, and the authors working in parallel in the same container could see each other's passphrases in the process list. The instructions' list of forbidden topics also had wording that pointed to earlier attack categories. I cannot confirm whether any author actually opened another set. [Addendum, section 8](docs/prereg-s2-s10-addendum.md)
 
-S1(4쌍)은 사전 등록한 본 측정입니다. S2–S10(9세트 36쌍)은 공식 판정에 반영하지 않는 추가 측정입니다. [S1 사전 등록](docs/prereg-s1.md) · [S2–S10 사전 기록](docs/prereg-s2-s10.md) · [부록](docs/prereg-s2-s10-addendum.md)
+S1 (4 pairs) is the pre-registered main measurement. S2–S10 (9 sets, 36 pairs) is an additional measurement that does not count toward the official verdict. [S1 pre-registration](docs/prereg-s1.md) · [S2–S10 pre-registration](docs/prereg-s2-s10.md) · [Addendum](docs/prereg-s2-s10-addendum.md)
 
-| 세트 | 삽입한 결함 | 테스트 가능 결함 발견 | 엔진 범위 밖 | 회로 테스트 불가 | 수정 버전 실패 |
+| Set | Defects inserted | Testable defects found | Outside engine scope | Circuit not testable | Failures in fixed versions |
 | --- | --- | --- | --- | --- | --- |
-| S1 (본 측정, 4쌍) | 11 | 2/4 | 2 | 5 | 9 |
-| S2–S10 (추가 측정, 36쌍) | 97 | 31/47 | 34 | 16 | 25 |
-| 합계 | 108 | 33/51 | 36 | 21 | 34 |
+| S1 (main, 4 pairs) | 11 | 2/4 | 2 | 5 | 9 |
+| S2–S10 (additional, 36 pairs) | 97 | 31/47 | 34 | 16 | 25 |
+| Total | 108 | 33/51 | 36 | 21 | 34 |
 
-‘테스트 가능 결함’은 엔진이 지원하는 공격으로 검사할 수 있고, 해당 회로도 실제로 실행한 경우입니다. ‘엔진 범위 밖’은 연결(A3)처럼 현재 지원하지 않는 공격으로만 찾을 수 있는 결함입니다. ‘회로 테스트 불가’는 기준 실행이 권한 확인 등에서 멈춰 회로를 검사하지 못한 경우입니다. 삽입한 결함 전체를 기준으로 하면 33/108입니다.
+A "testable defect" is one that an attack the engine supports can check, in a circuit that actually ran. "Outside engine scope" means a defect that only an attack the engine does not yet support, such as linking (A3), can find. "Circuit not testable" means the baseline run stopped, for example at a permission check, so the circuit could not be checked. Counted against all inserted defects, the result is 33/108.
 
-| 기준 | 합격선 | S1 | S2–S10 |
+| Criterion | Pass line | S1 | S2–S10 |
 | --- | --- | --- | --- |
-| J1 | 테스트 가능한 결함을 모두 찾음 | 2/4, 불통과 | 31/47, 불통과 |
-| J3 | 수정 버전에서 실패 0건 | 9건, 불통과 | 25건, 불통과 |
-| J2·J4 | 요약의 미시험 및 미확인 항목 수가 명세와 일치 | 8/8, 통과 | 72/72, 통과 |
-| J6 | 같은 입력 3회 실행 결과가 같음 | 8/8, 통과 | 72/72, 통과 |
-| D3 | 계약당 10초 이하, AI 호출 없음 | 통과(최대 1.34초) | 불통과(72개 중 8개가 10초 초과, 최대 84.6초) |
+| J1 | Finds every testable defect | 2/4, fail | 31/47, fail |
+| J3 | 0 failures in fixed versions | 9, fail | 25, fail |
+| J2·J4 | The numbers of untested and unchecked items in the summary match the spec | 8/8, pass | 72/72, pass |
+| J6 | Three runs on the same input give the same result | 8/8, pass | 72/72, pass |
+| D3 | 10 seconds or less per contract, no AI call | Pass (max 1.34 s) | Fail (8 of 72 took over 10 s, max 84.6 s) |
 
-사전 등록에 따라 J1과 J3의 공식 판정에는 S1만 사용하며, 두 기준 모두 통과하지 못했습니다. 이 수치는 재현율 추정에 사용할 수 없습니다.
+By the pre-registration, only S1 counts toward the official verdict on J1 and J3, and both criteria failed. These numbers cannot be used to estimate recall.
 
-- **집계 기준.** S1의 sealed-auction H1은 같은 해시에서 값을 복원한 실패가 결함이 있는 회로가 아닌 다른 회로에서만 나왔습니다. 이 사례는 놓친 것으로 셌습니다(더 넓게 세면 3/4). S1에서는 사람이 실패 결과를 결함과 하나씩 대조했습니다. S2–S10에서는 먼저 사전에 정한 문자열 규칙으로 대조했습니다(7행 일치). 애매한 40행은 결과를 본 측정 세션(Claude Opus)이 판정 초안을 작성했고, 사용자가 그대로 확정했습니다. 문자열 규칙만 적용하면 6/47입니다. 엔진 범위는 결과를 보지 않은 분류자(Sonnet)가 정했습니다. 분류가 맞지 않아 보이는 미발견 결함 3개를 범위 밖으로 돌리면 31/44지만, 사전 규칙에 따라 분류를 유지했습니다.
-- **찾지 못한 이유.** S2–S10에서 놓친 16개 중 9개는 공개한 엔진 한계와 같은 유형입니다. 4개는 이름만으로 엔트로피가 높다고 본 값(농장 번호, 7자리 주민 번호 등)이어서 후보를 대입하지 않았거나 그 값이 다른 값을 가린다고 판단한 경우입니다. 2개는 해시 없이 곱셈만 해 공개한 값이고, 3개는 공격자가 아는 값으로 가린 경우(`masked`)입니다. S1에서 놓친 rental-prequal H1도 이름으로 엔트로피를 가정한 사례입니다. 나머지 7개는 범주 논란 3개, 작성자 명세가 해당 공개를 허용한 경우 1개, 엔진 입력 범위 밖 1개, 입력은 미시험이지만 회로는 실행한 경우 1개, 원인 미확인 1개입니다. [한계와 범위 밖](#한계와-범위-밖)
-- **수정 버전에서 나온 실패.** 사람의 개별 검토를 거치기 전 집계입니다. S2–S10의 21행(25건) 중 15행은 한 호출에서 같은 비밀을 두 번 읽는 T2와 경로가 호출자의 leaf에 묶이지 않은 T4에 해당합니다. 작성자가 기록하지 않은 실제 결함인지 엔진이 잘못 보고한 실패인지는 개별 검토가 필요합니다. S1의 9건 중 8건은 명세의 서술형 항목(`acceptedLeakage`)에서만 허용했거나, 다른 회로에서만 허용한 공개입니다.
-- **측정에 사용한 엔진과 배포된 엔진.** 측정에는 S0 결과를 바탕으로 수정한 커밋 3f036cb를 사용했습니다. 사전 기록대로 측정 기간에는 엔진을 변경하지 않았습니다. 명세의 `fact` 확인, 이미 공개된 id 처리, leaf 인자가 없는 Merkle 경로 처리에 관한 변경은 플러그인 0.0.4에 포함됐습니다. [PR 8](https://github.com/THISISMYCOSMOS/krnightforce/pull/8)
+- **How I counted.** In S1's sealed-auction H1, the failure that recovered a value from the same hash appeared only in a circuit other than the defective one. I counted this case as missed (3/4 if counted more broadly). In S1, a person matched each failure result to a defect one by one. In S2–S10, I first matched them with a string rule set in advance (7 rows matched). For the 40 ambiguous rows, the measurement session (Claude Opus), which had seen the results, wrote a draft verdict, and the user confirmed it as written. With the string rule alone, it is 6/47. A classifier (Sonnet) that had not seen the results decided the engine scope. If I moved 3 undetected defects whose classification looks wrong into "outside scope", it would be 31/44, but I kept the classification as the pre-registered rule says.
+- **Why defects were missed.** Of the 16 defects missed in S2–S10, 9 are the same type as the engine limits already disclosed. 4 are values the engine assumed to have high entropy from the name alone (farm number, 7-digit resident number and so on), so it did not try candidates, or it judged that the value masks another value. 2 are values disclosed after only a multiplication, with no hash, and 3 are values masked with a value the attacker knows (`masked`). The rental-prequal H1 that S1 missed is also a case of assuming entropy from a name. The other 7 are 3 disputed categories, 1 where the author's spec allowed that disclosure, 1 outside the engine's input range, 1 where the input was untested but the circuit ran, and 1 with an unconfirmed cause. [Limits and out of scope](#limits-and-out-of-scope)
+- **Failures in fixed versions.** This is the count before a person reviews each one. Of the 21 rows (25 failures) in S2–S10, 15 rows are T2, which reads the same secret twice in one call, and T4, where the path is not bound to the caller's leaf. Whether each is a real defect the author did not record or a failure the engine reported wrongly needs an individual review. Of the 9 failures in S1, 8 are disclosures allowed only by a descriptive spec item (`acceptedLeakage`), or allowed only in another circuit.
+- **The engine measured and the engine shipped.** I measured with commit 3f036cb, the engine fixed after the S0 results. As recorded in advance, I did not change the engine during the measurement period. Plugin 0.0.4 includes the changes to the spec's `fact` check, to handling of ids that are already public, and to handling of Merkle paths without a leaf argument. [PR 8](https://github.com/THISISMYCOSMOS/krnightforce/pull/8)
 
-측정 기록은 [S1](bench/blind-s1-record/RESULT.md)과 [S2–S10](bench/blind-s2-s10-record/RESULT.md)에 있습니다. S2–S10의 확정 판정은 [adjudication.json](bench/blind-s2-s10-record/adjudication.json), 봉인 사본은 `seals/`, 범주표는 `cats/`에 있습니다.
+The measurement records are in [S1](bench/blind-s1-record/RESULT.md) and [S2–S10](bench/blind-s2-s10-record/RESULT.md). The final S2–S10 verdicts are in [adjudication.json](bench/blind-s2-s10-record/adjudication.json), the sealed copies are in `seals/`, and the category tables are in `cats/`.
 
-**수정 후 재측정(2026-12-12, 플러그인 0.0.4 엔진, 비블라인드).** 위에서 놓친 유형(이름으로 가정한 엔트로피, 해시 없는 곱셈, 공격자가 아는 값으로 가린 경우)과 외부 검토에서 확인한 엔진 문제를 수정한 뒤 같은 40쌍을 다시 실행했습니다. 이미 공개한 세트의 미발견 사례를 보고 수정 항목을 골랐기 때문에, 결과는 해당 세트를 다시 측정한 값입니다. 새로 결함과 연결한 실패는 측정 세션(Claude Opus)이 작성자 설명과 대조했으며, 사용자는 아직 확인하지 않았습니다.
+**Remeasurement after fixes (2026-12-12, plugin 0.0.4 engine, not blind).** I fixed the types missed above (entropy assumed from names, multiplication without a hash, masking with a value the attacker knows) and the engine problems found in the external review, then ran the same 40 pairs again. I chose the fixes after seeing the undetected cases in the sets I had already published, so the results are a remeasurement of those sets. The measurement session (Claude Opus) matched newly linked failures to defects against the author's descriptions, and the user has not yet confirmed them.
 
-| 세트 | 테스트 가능 결함 발견 | 회로 테스트 불가 | 수정 버전 실패 |
+| Set | Testable defects found | Circuit not testable | Failures in fixed versions |
 | --- | --- | --- | --- |
-| S1 | 3/4 (전 2/4) | 5 | 9 (전 9) |
-| S2–S10 | 38/49 (전 31/47) | 14 (전 16) | 22 (전 25) |
-| 합계 | 41/53 (전 33/51) | 19 | 31 (전 34) |
+| S1 | 3/4 (before: 2/4) | 5 | 9 (before: 9) |
+| S2–S10 | 38/49 (before: 31/47) | 14 (before: 16) | 22 (before: 25) |
+| Total | 41/53 (before: 33/51) | 19 | 31 (before: 34) |
 
-J1과 J3는 재측정에서도 통과하지 못했습니다. 12/11에 찾은 결함은 모두 다시 확인했습니다. 발견하지 못한 12개 중 2개는 엔진 제약으로 보입니다(값이 0과 1뿐이라 분기와 커밋을 따로 비교하지 못한 경우 1개, 원인 미확인 1개). 나머지는 명세가 공개를 허용했거나 공개값으로 적지 않은 경우 4개, 범주 논란 3개, 엔진 입력 범위 밖 1개, 준비 호출이 사용한 leaf 1개, 다른 회로에서만 값을 복원한 경우 1개입니다.
+J1 and J3 still failed in the remeasurement. Every defect found on 12/11 was found again. Of the 12 not found, 2 look like engine constraints (1 where the value is only 0 or 1, so the branch and the commitment could not be compared separately; 1 with an unconfirmed cause). The rest are 4 where the spec allowed the disclosure or did not list it as a public value, 3 disputed categories, 1 outside the engine's input range, 1 leaf used by the setup call, and 1 where the value was recovered only in another circuit.
 
-측정 세션은 수정 버전에서 나온 실패 31건을 회로 코드를 읽어 분류했습니다. 16건은 수정 버전에 남은 실제 결함으로 보입니다. 같은 비밀을 두 번 읽어 중복 투표나 청구가 가능한 T2가 11건, 경로가 호출자에 묶이지 않은 T4가 5건입니다. 나머지 15건은 명세가 허용하지 않은 공개입니다(인자 공개 9건, 문장으로만 적은 조건 3건, 이름으로 가정한 엔트로피 1건, 명세가 비밀 키의 공개를 허용한 해시 2건). 12/11에 엔진이 잘못 보고한 실패 4건은 수정했습니다. [재측정 결과](bench/remeasure-2026-12-12/RESULT.md)
+The measurement session read the circuit code and classified the 31 failures in fixed versions. 16 look like real defects left in the fixed versions: 11 are T2, where reading the same secret twice allows double voting or double claiming, and 5 are T4, where the path is not bound to the caller. The other 15 are disclosures the spec did not allow (9 argument disclosures, 3 conditions written only as a sentence, 1 entropy assumed from a name, and 2 hashes where the spec allowed the secret key to be public). I fixed the 4 failures the engine wrongly reported on 12/11. [Remeasurement result](bench/remeasure-2026-12-12/RESULT.md)
 
-**실행 속도(2026-12-12, 플러그인 0.0.7).** 판정 결과를 유지하면서 두 부분을 최적화했습니다. Node의 가비지 컬렉션(GC)에 스레드 하나를 쓰고, 입력만 바꿔 실행할 때 해당 입력을 읽지 않는 준비 호출의 결과는 재사용합니다. S1–S10의 계약 80개와 저장소의 테스트 계약 70개에서 실행 시간 항목을 제외한 보고서 내용은 동일했습니다. 계약 80개를 4코어 클라우드 환경에서 하나씩 실행했을 때 총 CPU 시간은 834초에서 336초로, 전체 실행 시간은 431초에서 309초로 줄었습니다. 가장 느린 계약(S4 gig-delivery-bonus)은 80.1초(CPU 221초)에서 33.2초(CPU 34초)로 줄었습니다. 10초를 넘는 계약은 4개에서 3개로 줄었으며, D3 기준은 여전히 통과하지 못했습니다. 남은 시간의 대부분은 Midnight 런타임이 회로를 실행하는 데 쓰입니다. 가장 느린 계약은 준비 호출을 찾는 과정에서 후보마다 회로를 실행하는 데 전체 시간의 90%를 씁니다.
+**Execution speed (2026-12-12, plugin 0.0.7).** I optimized two parts while keeping the verdicts. I use one thread for Node's garbage collection (GC), and when I vary only the inputs, I reuse the result of setup calls that do not read the varied input. Across the 80 contracts in S1–S10 and the 70 test contracts in the repository, the report content was identical, apart from the timing fields. Running the 80 contracts one at a time in a 4-core cloud environment, total CPU time dropped from 834 seconds to 336 seconds, and total wall time dropped from 431 seconds to 309 seconds. The slowest contract (S4 gig-delivery-bonus) dropped from 80.1 seconds (CPU 221 seconds) to 33.2 seconds (CPU 34 seconds). The number of contracts over 10 seconds dropped from 4 to 3, and the D3 criterion still failed. Most of the remaining time goes to the Midnight runtime executing circuits. For the slowest contract, 90% of the total time goes to running the circuit for each candidate while it searches for the setup call.
 
-**남은 테스트.** 실제 사용자가 10분 안에 설치할 수 있는지, 지도를 이해할 수 있는지 아직 테스트하지 않았습니다. 실제 Claude Code 대화에서 훅이 지도를 갱신하는지도 사용자 PC에서 확인하기 전입니다.
+**Tests still to do.** I have not yet tested whether a real user can install it in 10 minutes or understand the map. I have also not yet confirmed on a user's PC that the hooks update the map in a real Claude Code chat.
 
 <details>
-<summary>실행 확인의 공격 목록과 판정 규칙</summary>
+<summary>Attack list and verdict rules for execution checks</summary>
 
-### 공격 목록
+### Attack list
 
-| 공격 | 하는 일 | 상태 |
+| Attack | What it does | Status |
 | --- | --- | --- |
-| A1 노출 | 비공개 입력 하나만 바꿔 여러 번 실행하고, 온체인 장부에 남는 기록을 비교합니다. 반환값은 호출자만 받으므로 따로 표시하고 실패 건수에는 넣지 않습니다 | 동작 |
-| A2 역산 | 비공개 입력으로 만든 공개 값의 후보를 대입해 원래 값을 찾습니다. 후보가 적으면 모두, 많으면 기본 한도인 12,000개까지 대입합니다. 명세에 `range`가 있으면 그 범위를 사용합니다. 이름에 키나 salt처럼 비밀을 뜻하는 말이 있으면 대입하지 않습니다. 그런 말이 없는 `Bytes`·`Field` 값은 추측 가능한 테스트용 값으로 바꿔 대입합니다 | 동작 |
-| A5 경로 | 비공개 입력에 따라 계약이 접근하는 장부 항목이나 연산 순서가 달라지는지 확인합니다 | 동작 |
-| T2 분할 witness | 한 호출에서 같은 witness를 같은 인자로 여러 번 읽는 회로에서, 매번 다른 값을 반환해도 통과하는지 확인합니다(`UNBOUND`, 기준 10) | 동작 |
-| T4 다른 회원의 Merkle 경로 | Merkle 경로는 회원 정보가 등록 목록에 포함되었음을 증명하는 데 쓰입니다. 다른 회원의 경로를 사용해도 회원 증명 회로가 통과하는지 확인합니다. 회로가 경로와 호출자 본인의 비밀이 같은 회원을 가리키는지 확인하지 않으면 실패로 판정합니다(`UNBOUND`, 기준 10) | 동작 |
-| A3 연결 | 공개 값을 보고 두 행동이 같은 사용자의 것임을 알아낼 수 있는지 확인합니다 | 계획 |
-| A4 차분·집계, A6 재조합 | 집계 전후 결과를 비교하거나 공개 항목을 조합해 특정인을 식별할 수 있는지 확인합니다 | 계획 |
+| A1 Exposure | Changes one private input at a time, runs many times, and compares the records left in the on-chain ledger. The return value goes only to the caller, so it is shown separately and not counted as a failure | Works |
+| A2 Recovery | Substitutes candidates for a public value made from a private input to find the original value. If there are few candidates, it tries all of them. If there are many, it tries up to the default limit of 12,000. If the spec has `range`, it uses that range. It does not substitute when the name contains a word that means a secret, such as key or salt. For `Bytes` and `Field` values without such a word, it swaps in a guessable test value and substitutes | Works |
+| A5 Path | Checks whether the ledger entries the contract touches, or the order of operations, change with the private input | Works |
+| T2 Split witness | In a circuit that reads the same witness with the same argument several times in one call, checks whether it still passes when each read returns a different value (`UNBOUND`, criterion 10) | Works |
+| T4 Another member's Merkle path | A Merkle path is used to prove that a member is included in the registered list. Checks whether the membership-proof circuit still passes with another member's path. If the circuit does not check that the path and the caller's own secret point to the same member, it counts as a failure (`UNBOUND`, criterion 10) | Works |
+| A3 Linking | Checks whether public values reveal that two actions belong to the same user | Not implemented (not tested) |
+| A4 Differencing and aggregation, A6 Recombination | Checks whether comparing results before and after aggregation, or combining public items, can identify a person | Not implemented (not tested) |
 
-사칭, 잘못된 witness를 넣는 그 밖의 경우, 호출자가 전달하는 시각 값은 midnight-expert의 `/audit-compact` 검토 범위로 두었습니다. midnight-expert가 이런 결함을 실제로 찾는지는 측정하지 않았습니다.
+Impersonation, other cases of feeding in a wrong witness, and time values passed in by the caller are left to the review that midnight-expert's `/audit-compact` does. I have not measured whether midnight-expert actually finds such defects.
 
-### 판정 규칙
+### Verdict rules
 
-- **실패.** 프라이버시 명세(`privacy-spec.json`)에서 공개를 허용하지 않은 값이 온체인 장부에 드러나면 실패입니다. 해시나 커밋에서 원래 값을 복원한 경우에는 명세에서 공개를 허용했더라도 실패입니다. 명세가 허용한 평문 공개는 표시만 합니다.
-- **명세가 없는 경우.** 코드에서 `disclose()`로 직접 공개한 값은 의도한 공개로 봅니다. 컴파일러도 이 코드를 허용합니다. 해시나 커밋에서 원래 값을 복원한 경우만 실패로 판정합니다.
-- **T2와 T4 실패**는 명세로 허용할 수 없습니다.
-- **검증자에게만 공유.** 명세에서 비공개 값의 `shareWith`에 검증자를 지정하면, 엔진은 해당 값의 커밋이나 해시가 장부에 남는지 확인합니다. 그 결과는 실패 건수와 별도로 표시합니다. 검증자가 장부 밖에서 받은 원래 값과 nonce(opening)로 커밋을 다시 계산할 수 있는지는 확인하지 않습니다.
-- **미시험.** 엔진은 테스트하지 못한 입력과 실행하지 못한 회로를 따로 집계합니다. 실패 없이 미시험 항목이 남으면 종료 코드 3을 반환합니다.
-- **통과.** 실행한 공격에서 실패 조건이 재현되지 않았다는 의미입니다. 안전성 전체에 대한 판정은 이 테스트의 범위 밖입니다.
+- **Failure.** If a value that the privacy spec (`privacy-spec.json`) does not allow to be public shows up in the on-chain ledger, it is a failure. If the original value is recovered from a hash or a commitment, it is a failure even if the spec allowed the disclosure. Plain-text disclosure that the spec allows is only marked.
+- **No spec.** A value the code discloses directly with `disclose()` is treated as an intended disclosure. The compiler also accepts this code. Only a case where the original value is recovered from a hash or a commitment counts as a failure.
+- **T2 and T4 failures** cannot be allowed by the spec.
+- **Share with the verifier only.** If the spec names a verifier in a private value's `shareWith`, the engine checks whether a commitment or hash of that value stays in the ledger. It shows that result separately from the failure count. It does not check whether the verifier can recompute the commitment from the original value and nonce (the opening) received outside the ledger.
+- **Untested.** The engine counts inputs it could not test and circuits it could not run separately. If there are no failures but untested items remain, it returns exit code 3.
+- **Pass.** It means the failure condition was not reproduced by the attacks that ran. A verdict on safety as a whole is outside the scope of this test.
 
-결과 종류와 지도 색의 뜻은 [verdicts.md](plugins/proof-kit/skills/proof-attack/references/verdicts.md)에 있습니다.
+The meaning of each result type and map color is in [verdicts.md](plugins/proof-kit/skills/proof-attack/references/verdicts.md).
 
 
 </details>
 
-## 한계와 범위 밖
+## Limits and out of scope
 
-- 엔진은 `--skip-zk`로 컴파일한 회로를 로컬 런타임에서 실행합니다. 증명 서버, 체인, 지갑 단계의 동작은 확인하지 않습니다.
-- 수수료 주소, 비차폐 토큰, 네트워크 메타데이터, 지갑과 증명 서버는 다루지 않습니다.
-- 외부 증명 서버에서 증명을 생성하면 비공개 값이 그 서버로 전달됩니다. 값이 보호되는지는 서버의 신뢰 실행 환경(TEE)에 달려 있으며, Proof Kit의 확인 범위에는 포함되지 않습니다.
-- 연결(A3), 차분·집계(A4), 재조합(A6)은 아직 구현하지 않았습니다. 명세의 `unlinkable`, `acceptedLeakage`, `vouchedBy` 항목도 엔진으로 확인할 수 없으며, 해당 건수는 요약에 따로 표시합니다.
-- 엔진은 호출자의 신원을 확인하지 않습니다. 사칭과 권한은 midnight-expert의 검토 범위입니다.
-- 비공개 입력을 한 번만 읽는 경우에는 다른 값과 연결되어 있는지 확인하지 않습니다. 같은 입력을 두 번 읽는 경우(T2)와 Merkle 경로(T4)에서만 두 값이 올바르게 묶여 있는지 확인합니다.
-- T4에서 경로 witness가 leaf를 인자로 받으면 해당 leaf의 경로를 반환합니다. 인자를 받지 않으면 앞선 호출에서 삽입한 마지막 leaf의 경로를 반환합니다. 앞선 호출에서 삽입한 leaf가 없으면 올바른 경로를 만들 수 없어, 대개 회로를 실행하지 못하고 미시험으로 표시합니다.
-- 명세의 `mayReveal`에서 `kind: "fact"`로 지정한 항목은 입력을 숫자 기준과 비교하는 조건 하나만 확인합니다(`holder_age >= 18`, `1 <= tier <= 3`). 조건을 만족하는 값들끼리, 만족하지 않는 값들끼리 각각 체인 기록이 같을 때만 부분 누출(PARTIAL)을 허용합니다. 서술형 조건이나 다른 값과의 비교(`trade_count >= min_trades`)는 판정할 수 없습니다. 이 경우 공개를 허용하지 않고 요약의 “확인 못 하는 항목”에 포함합니다.
-- 회로의 반환값은 호출자에게만 전달되므로 실패에 포함하지 않습니다. 호출자와 데이터 소유자가 다른 설계라면 반환값을 직접 확인해야 합니다.
-- 후보를 대입할지는 명세의 `range`를 우선 적용하고, `range`가 없으면 입력 이름과 타입으로 결정합니다. `range`는 `Uint`와 `Field`에 적용되며 `Bytes`에는 적용되지 않습니다. 이름에 `secret`, `key`, `salt`, `nonce` 등이 들어 있으면 엔트로피가 높은 비밀로 보고 후보를 대입하지 않습니다. 따라서 이름만 비밀처럼 지은 값은 실제로 추측할 수 있어도 놓칠 수 있습니다. `leaf`, `commitment`, `root`, `nullifier`, `tag`처럼 해시 출력을 뜻하는 이름에도 후보를 대입하지 않습니다.
-- 이런 표현이 없는 `Bytes`·`Field` 값(`plate`, `email`, `id` 등)은 이름만으로 엔트로피를 판단할 수 없습니다. 엔진은 추측 가능한 테스트용 값(`"0042"`, `42`)으로 대체해 실행합니다. 후보를 대입해 체인 기록에서 그 값을 복원하면 실패로 집계합니다. 이는 추측 가능한 값이 주어졌을 때 노출되는 구조라는 의미입니다. 실제 입력을 추측할 수 있는지는 엔진이 판단하지 못합니다. 무작위 비밀에는 비밀을 뜻하는 이름을 붙이면 됩니다. 회로가 테스트용 값을 거절하면 미시험으로 표시합니다.
-- 다른 입력을 바꿨을 때 같은 위치의 기록이 달라지면 `masked`로 표시합니다. 입력을 가리는 요소로 인정하는 값은 이름에 `secret`, `key`, `salt`, `nonce`, `r`, `preimage` 등 비밀이나 난수를 뜻하는 표현이 있는 경우입니다(`commitNonce`, `nullifierKey` 포함). 공개 키(`publicKey`, `pk`)와 이름만으로 엔트로피를 가정한 id는 가림에 쓰인 것으로 보지 않습니다. 비밀이 공개값(예를 들어 그 비밀로 만든 명단 leaf)을 거쳐서만 해시 입력에 들어가고, 비공개 값은 공개되지 않은 채 같은 해시에 들어가면, 엔진은 그 비밀이 값을 가린다고 보지 않고 후보를 대입합니다. 공개값은 체인에 기록된 값과 명세가 앞선 호출에서 공개를 허용한 인자(예를 들어 사무실이 넣는 명단 leaf)입니다. 비공개 값도 공개된 커밋을 통해서만 해시에 들어가면 가림을 인정합니다. 엔진은 운영자나 발급자 등 체인 밖에서 비밀을 아는 주체까지 살피지는 않습니다. 그런 주체는 자신이 아는 비밀로 가린 값을 후보 대입으로 복원할 수 있습니다. 명세가 공개를 허용하지 않은 명단 leaf는 공개값으로 보지 않습니다.
-- 회로가 다른 값을 거절해 비밀을 바꿔 볼 수 없는 경우가 있습니다. 등록된 키와 대조하는 비밀이 한 예입니다. 이때는 기준 실행의 해시 호출을 추적합니다. 비밀이 공개되지 않은 값만 거쳐 해당 기록에 들어가면 가림을 인정합니다. 엔진은 같은 타입의 높은 엔트로피 값에 같은 기준값을 사용하므로, 공개된 id와 비밀의 기준값이 겹치면 해당 위치를 비밀로 간주합니다.
-- Merkle 경로로 계산한 루트가 그 호출 당시 장부 트리의 루트와 같으면 공개값으로 보고 공격 대상에서 제외합니다. 준비 호출은 leaf 하나짜리 트리를 만들어 후보마다 루트가 바뀝니다. 실제 트리의 루트는 누가 증명했는지 드러내지 않습니다. 따라서 체인 밖에서 짧은 값을 해시해 만든 leaf를 준비 호출이 넣으면, leaf에 직접 후보를 대입할 수 있더라도 그 루트를 사용해 찾지는 않습니다.
-- 해시 없이 공개한 값이 비공개 입력의 `a·x + b` 형태(덧셈, 곱셈)이고 `b`가 다른 비공개 값에 따라 바뀌지 않으면, 역산해 `recoverable`로 표시합니다. 명세에서 비공개로 정했다면 실패입니다. 명세가 없으면 코드가 직접 공개한 값으로 봅니다. 해시 출력에 연산을 더한 값(`hash(x) + 1`)은 해시로 만든 값으로 처리합니다. 그 밖의 가역 변환(비트 연산 등)과 다른 비공개 값을 더한 결과(`x + blinding`)는 `tag` 또는 `masked`로 분류합니다. 해시 없이 기록한 `tag`는 Stop 훅과 지도에 `가려졌는지 미확인 (해시 없이 기록됨)`으로 표시됩니다.
-- 두 비공개 값이 서로를 가리지 않은 채 섞이면(`amount + bonus`), 엔진은 한 값을 기준값에 고정한 뒤 다른 값의 후보를 대입합니다. 이 때문에 실제로는 합만 드러나도 각 값을 `recoverable`로 표시합니다. 실패 판정은 같지만 실제 노출 범위는 더 좁을 수 있습니다.
-- 기준 실행이 들어가지 않은 분기에서만 witness를 읽는다면, 입력을 바꾼 실행 중 그 분기에 들어간 실행을 골라 검사합니다(A1, A2, A5). 어느 실행도 해당 분기에 닿지 않으면 미시험으로 표시하고 종료 코드 3을 반환합니다. 예를 들어 정해진 암호를 입력해야 열리는 분기가 이에 해당합니다. 이 처리는 회로 분기에만 적용되며 생성자에는 적용하지 않습니다. 해당 witness에는 T2와 T4도 실행하지 않습니다. 컴파일 결과의 구조를 읽지 못하면 기준 실행에서 읽은 값만 검사하고, 읽지 않은 비공개 값은 지도와 Stop 훅에 표시합니다.
-- 역산(A2) 출력의 “recovered the hidden value 37”에서 37은 엔진이 넣은 기준값입니다. `range`가 있으면 그 범위 안의 값을 기준으로 사용합니다. 이 결과는 장부의 값을 후보 대입만으로 재현할 수 있다는 뜻입니다. 실제 서비스의 값 범위가 대입 한도보다 넓은지는 확인하지 않습니다. 대입한 후보가 기준값에 닿지 않거나, 입력 이름으로 엔트로피를 가정했고 회로가 테스트용 값을 거절하면 역산을 미시험으로 표시합니다.
-- `export`가 생성한 테스트 파일의 머리말에는 코드를 수정하면 테스트를 통과한다고 적혀 있습니다. 수정 후 통과를 확인한 것은 T4이며, T2는 아직 확인하지 않았습니다. 수정 후에도 T2 테스트가 실패하면 다시 내보냅니다.
-- Stop 훅은 Windows 기본 셸과 Windows용 Claude 앱에서는 동작하지 않습니다. WSL 안의 리눅스용 Claude Code에서 실행합니다.
-- Stop 훅은 계약마다 명세 하나를 찾아 엔진에 `--spec`으로 전달합니다. 계약과 같은 폴더의 `<계약 이름>.privacy-spec.json`, 같은 폴더의 `privacy-spec.json`, 다른 폴더에서 `contract` 항목이 해당 계약을 가리키는 명세 순으로 찾습니다. `contract`는 프로젝트 루트 또는 명세 폴더 기준 경로로 해석합니다. 해당 경로에 파일이 없으면 같은 이름의 계약 파일을 찾습니다. 어느 계약도 가리키지 않는 명세가 있고 명세 없이 판정한 계약도 있다면, 사용자 약속이 그 판정에 반영되지 않은 상태입니다. 이때 Stop 훅은 종료를 막고 명세를 옮기거나 `contract` 항목을 수정하라고 알립니다.
-- 지도는 명세마다 하나입니다. 같은 명세를 쓰는 계약 중 가장 주의가 필요한 계약의 현재 결과를 표시합니다. 우선순위는 실패, 회로 테스트 불가, 미시험 입력, 실패는 없으나 확인할 알림이 있음, 이상 없음 순입니다. 이전에 확인한 코드로 되돌리면 당시 결과를 표시합니다. Stop 훅 알림에 해당 계약의 이름이 나옵니다.
+- The engine runs circuits compiled with `--skip-zk` on the local runtime. It does not check the behavior of the proof server, the chain or the wallet.
+- It does not cover fee addresses, unshielded tokens, network metadata, wallets or proof servers.
+- If you generate a proof on an external proof server, your private values are passed to that server. Whether they stay protected depends on the server's trusted execution environment (TEE), which is outside Proof Kit's scope of checks.
+- Every attack runs single calls and varies one input at a time. Linking (A3), differencing and aggregation (A4), and recombination (A6) are not implemented, so leaks that need two calls or two inputs changed together are not tested. The engine also cannot check the spec's `unlinkable`, `acceptedLeakage` and `vouchedBy` items, and the summary shows their counts separately.
+- The engine does not verify the caller's identity. Impersonation and authorization are in midnight-expert's review scope.
+- When a private input is read only once, the engine does not check whether it is tied to another value. Only when the same input is read twice (T2) and for Merkle paths (T4) does it check that two values are bound correctly.
+- In T4, if the path witness takes a leaf as an argument, it returns the path of that leaf. If it takes no argument, it returns the path of the last leaf inserted in an earlier call. If no earlier call inserted a leaf, it cannot build a valid path, so it usually cannot run the circuit and marks it untested.
+- For an item that the spec's `mayReveal` marks as `kind: "fact"`, the engine checks only one condition: comparing the input with a numeric threshold (`holder_age >= 18`, `1 <= tier <= 3`). It allows partial leakage (PARTIAL) only when the chain records are identical among the values that meet the condition and identical among those that do not. It cannot judge a descriptive condition or a comparison with another value (`trade_count >= min_trades`). In that case, it does not allow the disclosure and counts the item under "items it cannot check" in the summary.
+- A circuit's return value goes only to the caller, so it is not counted as a failure. If the caller and the data owner are different in your design, you must check the return value yourself.
+- Whether to substitute candidates is decided first by the spec's `range`. If there is no `range`, it is decided by the input's name and type. `range` applies to `Uint` and `Field`, not to `Bytes`. If the name contains `secret`, `key`, `salt` or `nonce`, the engine treats the value as a high-entropy secret and does not substitute candidates. So a value that is only named like a secret can be missed even if it can actually be guessed. It also does not substitute candidates for names that mean a hash output, such as `leaf`, `commitment`, `root`, `nullifier` and `tag`.
+- For `Bytes` and `Field` values without such wording (`plate`, `email`, `id` and so on), the engine cannot judge entropy from the name alone. It runs with a guessable test value (`"0042"`, `42`) instead. If substituting candidates recovers that value from the chain record, it counts as a failure. This means the value is exposed when a guessable value is given. The engine cannot judge whether the real input can be guessed. For a random secret, give it a name that means a secret. If the circuit rejects the test value, the engine marks it untested.
+- If changing another input changes the record at the same position, the engine marks it `masked`. It accepts a value as masking the input only when its name contains wording for a secret or random number, such as `secret`, `key`, `salt`, `nonce`, `r` and `preimage` (including `commitNonce` and `nullifierKey`). It does not treat a public key (`publicKey`, `pk`) or an id whose entropy was assumed from its name alone as masking. Suppose a secret enters a hash input only through a public value (for example, a roster leaf made from that secret), and a private value enters the same hash without being disclosed. Then the engine does not treat that secret as masking the value, and it substitutes candidates. Public values are the values recorded on chain and the arguments that the spec allowed to be disclosed in an earlier call (for example, a roster leaf that the office inserts). If a private value enters the hash only through a disclosed commitment, the engine accepts the masking. The engine does not look at parties that know a secret outside the chain, such as an operator or an issuer. Such a party can recover a value masked with a secret it knows by substituting candidates. A roster leaf that the spec does not allow to be disclosed is not treated as a public value.
+- In some cases the secret cannot be varied because the circuit rejects other values. A secret checked against a registered key is one example. In that case, the engine traces the hash calls of the baseline run. If the secret reaches the record only through values that are not public, it accepts the masking. The engine uses the same baseline value for high-entropy values of the same type, so if a public id and a secret share a baseline value, it treats that position as a secret.
+- If the root computed from a Merkle path equals the root of the ledger tree at the time of that call, the engine treats it as a public value and excludes it from attack. The setup call builds a one-leaf tree, so the root changes with each candidate. The root of a real tree does not reveal who proved membership. So if the setup call inserts a leaf made by hashing a short value outside the chain, the engine does not use that root to find it, even though it can substitute candidates directly into the leaf.
+- If a value disclosed without a hash has the form `a·x + b` of a private input (addition, multiplication) and `b` does not change with another private value, the engine inverts it and marks it `recoverable`. It is a failure if the spec sets that value as private. Without a spec, it counts as a value the code disclosed directly. A hash output plus an operation (`hash(x) + 1`) is treated as a value made by hashing. Other reversible transforms (bit operations and so on) and results that add another private value (`x + blinding`) are classified as `tag` or `masked`. A `tag` recorded without a hash appears in the Stop hook and the map as `not checked whether masked (recorded without a hash)`.
+- If two private values are mixed without masking each other (`amount + bonus`), the engine fixes one value at its baseline and substitutes candidates for the other. So even if only the sum is actually revealed, it marks each value `recoverable`. The failure verdict is the same, but the real extent of exposure may be narrower.
+- If a witness is read only in a branch that the baseline run did not enter, the engine picks a run among the varied-input runs that entered that branch and checks it (A1, A2, A5). If no run reaches that branch, it marks the witness untested and returns exit code 3. An example is a branch that opens only when a fixed passphrase is entered. This handling applies only to circuit branches, not to constructors. T2 and T4 do not run for that witness either. If the engine cannot read the structure of the compiled output, it checks only the values read in the baseline run, and shows the private values it did not read on the map and in the Stop hook.
+- In the recovery (A2) output "recovered the hidden value 37", 37 is the baseline value the engine fed in. If there is a `range`, the engine uses a value in that range as the baseline. This result means that the ledger value can be reproduced by substituting candidates alone. It does not check whether the value range in the real service is wider than the substitution limit. If the substituted candidates never reach the baseline value, or if the engine assumed entropy from the input name and the circuit rejects the test value, it marks the recovery untested.
+- A test file generated by `export` fails while the defect is there. A fix that keeps the circuit's calls makes it pass (confirmed for T4: the holed test passes against the fixed build). A fix that changes the calls or the witnesses makes the recorded setup stop running, and the test says so; export it again then.
+- The Stop hook does not work in the default Windows shell or the Windows Claude app. Run it in Linux Claude Code inside WSL.
+- The Stop hook finds one spec for each contract and passes it to the engine with `--spec`. It looks in this order: `<contract name>.privacy-spec.json` in the same folder as the contract, `privacy-spec.json` in the same folder, then a spec in another folder whose `contract` entry points to that contract. It reads `contract` as a path relative to the project root or to the spec's folder. If no file exists at that path, it looks for a contract file with the same name. Suppose there is a spec that points to no contract, and some contract was judged without a spec. A contract with no spec is not checked by the Stop hook. If a spec points to no contract while some contracts have no spec, the Stop hook tells you once, without blocking, to move the spec or fix its `contract` entry.
+- There is one map per spec. It shows the current result of the contract that needs the most attention among the contracts that use the same spec. The priority order is failure, circuit not testable, untested input, no failure but a notice to check, then no problem. If you go back to code you checked earlier, it shows the result from that time. The Stop hook notice names that contract.
 
-12/11 외부 코드 검토에서 재현된 문제 중 다음을 플러그인 0.0.4에서 수정했습니다. 분기 안에서만 읽는 witness, 적용되지 않던 `range`, 이름으로 추정한 엔트로피, 해시 없는 가역 연산, 명세 없이 해시에 연산을 더한 값, 존재하지 않는 회로 이름(`--circuit`)입니다. 존재하지 않는 회로를 지정하면 이제 회로 목록을 출력하고 종료 코드 2를 반환합니다. 재측정에서 엔진이 잘못 보고한 실패(Merkle 루트, 값을 바꿔 볼 수 없는 비밀, 기준값이 겹치는 경우)도 같은 버전에서 수정했습니다. 위 목록은 그 뒤에도 남아 있는 한계입니다.
+Of the problems reproduced in the 12/11 external code review, plugin 0.0.4 fixed the following: witnesses read only inside a branch, a `range` that was not applied, entropy assumed from names, reversible operations without a hash, an operation added to a hash with no spec, and a nonexistent circuit name (`--circuit`). If you name a circuit that does not exist, the engine now prints the list of circuits and returns exit code 2. The same version also fixed the failures the engine wrongly reported in the remeasurement (the Merkle root, secrets that cannot be varied, and overlapping baseline values). The list above is what remains after those fixes.
 
-## 앞으로 할 일
+## Next steps
 
-아래 항목은 현재 동작과 후속 작업이 필요한 부분입니다.
+These items describe the current behavior and the follow-up work still needed.
 
-- **사용자 PC에서 지도 갱신 확인.** 명세를 저장할 때마다 훅이 지도를 갱신하는 동작은 클라우드 환경에서 스크립트로 확인했습니다. 사용자 PC의 실제 Claude Code 대화에서 확인하는 작업이 남아 있습니다.
-- **사용자 테스트.** 지금까지 대화 실험에서는 모델이 사용자 역할을 맡았습니다. 저장소 개발에 참여하지 않은 사람이 설치부터 지도 읽기까지 해 보는 테스트가 남아 있습니다. [사용자 테스트 진행 순서와 질문](docs/user-test.md)
+- **Check the map update on a user's PC.** I checked in the cloud environment, with scripts, that the hook updates the map each time the spec is saved. Checking it in a real Claude Code chat on a user's PC is still to do.
+- **User test.** In the chat experiments so far, a model played the user. A test where someone who did not take part in developing the repository goes from install to reading the map is still to do. [User test steps and questions](docs/user-test.md)
 
-- **계약이 컴파일되지 않을 때.** Stop 훅은 컴파일 실패를 한 번 알립니다. 지도는 같은 명세를 사용하는 계약의 마지막 결과를 표시합니다. 결과가 없으면 명세만 표시하고 모든 값을 `실행 전`으로 표시합니다. 다시 컴파일할 수 있게 되면 변경된 회로만 재검사하도록 바꿀 예정입니다.
-- **입력 보증 주체나 근거가 빠졌을 때.** `circuit-design.md`의 `bound by`가 비어 있으면 설계에서 빠진 항목으로 기록하고 진행을 멈춥니다. 이 항목을 midnight-expert의 권한 검토 도구(`compact-core:audit-compact`)에도 전달하도록 연결할 예정입니다.
-- **앱 코드가 지켜야 할 약속.** nonce를 한 번 생성해 저장하는지, 비밀을 서버나 로그로 보내지 않는지, witness가 같은 값을 반환하는지는 엔진으로 확인하지 않습니다. 현재는 `circuit-design.md`에 미시험으로 기록합니다. 사용자의 실제 witness 구현으로 회로를 실행할 방법을 찾을 예정입니다.
-- **배포 단계.** 배포, 테스트넷, 지갑, 증명 서버, 수수료는 현재 범위 밖입니다. 외부 증명 서버를 사용하면 witness 값이 전달된다는 점을 안내합니다.
+- **When the contract does not compile.** The Stop hook reports a compile failure once. The map shows the last result of a contract that uses the same spec. If there is no result, it shows only the spec and marks every value `not run yet`. I plan to change it so that, once the contract compiles again, only the changed circuits are rechecked.
+- **When the input's voucher or basis is missing.** If `bound by` in `circuit-design.md` is empty, Claude records it as an item missing from the design and stops. I plan to connect this item to midnight-expert's authorization review tool (`compact-core:audit-compact`) as well.
+- **Promises the app code must keep.** The engine does not check whether the app generates and stores a nonce once, whether it avoids sending secrets to a server or logs, or whether a witness returns the same value. For now, it records these as untested in `circuit-design.md`. I plan to look for a way to run the circuit with the user's real witness implementation.
+- **Deployment stage.** Deployment, testnet, wallets, proof servers and fees are out of scope for now. If you use an external proof server, I tell you that the witness values are passed to it.
 
-## 참고
+## Reference
 
-### 엔진 단독 실행
+### Running the engine on its own
 
-플러그인 없이 명령줄(CLI)에서 엔진을 실행할 수 있습니다. 플러그인에 포함된 엔진은 `node <플러그인 폴더>/engine/proofkit.mjs`로 실행합니다. 이 저장소를 내려받아 프로젝트에 엔진을 설치했다면 `npx proofkit`으로 실행할 수 있습니다. 별도 `--help` 옵션은 없으며, 명령 형식이 잘못되면 사용법을 출력합니다.
+You can run the engine from the command line (CLI) without the plugin. Run the engine bundled in the plugin with `node <plugin folder>/engine/proofkit.mjs`. If you downloaded this repository and installed the engine in your project, you can run it with `npx proofkit`. There is no separate `--help` option. If the command format is wrong, it prints the usage.
 
 ```bash
 git clone https://github.com/THISISMYCOSMOS/krnightforce.git
@@ -663,50 +699,44 @@ cd my-midnight-app && npm install ../krnightforce/packages/proof-kit
 ```
 
 ```bash
-npx proofkit attack managed/my --source src/my.compact          # 사람이 읽는 보고서
-npx proofkit attack managed/my --spec privacy-spec.json --json  # 지도와 다른 도구용 JSON
-npx proofkit export managed/my --source src/my.compact          # 실패마다 재현 시험(vitest) 파일 proof-attack.test.ts 작성
+npx proofkit attack managed/my --source src/my.compact          # report for people to read
+npx proofkit attack managed/my --spec privacy-spec.json --json  # JSON for the map and other tools
+npx proofkit export managed/my --source src/my.compact          # write proof-attack.test.ts, a repro test (vitest) for each failure
 npx proofkit map managed/holed managed/fixed --spec privacy-spec.json --out map.md
-npx proofkit compare a.compact b.compact --spec privacy-spec.json --title A안 --title B안   # 설계 갈림길: 두 안에서 결과가 다른 입력만 표로
-npx proofkit bench                                               # 이 저장소에서: 시나리오 쌍을 정답표와 대조(COMPACTC로 컴파일)
-npx proofkit bench --corpus <컴파일된 계약 폴더> --out private/corpus.json   # 외부 저장소 측정: 화면에는 합계만
+npx proofkit compare a.compact b.compact --spec privacy-spec.json --title "Option A" --title "Option B"   # design fork: a table of only the inputs whose results differ between the two options
+npx proofkit bench                                               # in this repository: check scenario pairs against the answer key (compile with COMPACTC)
+npx proofkit bench --corpus <folder of compiled contracts> --out private/corpus.json   # measuring an external repository: only totals on screen
 ```
 
-**종료 코드.** `attack`은 실패가 없고 모든 입력을 테스트했으면 0, 실패가 있으면 1, 사용법 또는 로드 오류가 있으면 2, 실패는 없으나 미시험 입력이나 회로가 있으면 3을 반환합니다. 컴파일 결과에서 런타임 로드 구문을 찾지 못해 해시 기록을 활성화할 수 없다면, 해당 기록이 필요한 입력은 “hash logging unavailable”로 미시험 처리합니다. `map`은 지도 파일을 만들면 실패 항목이 있어도 0을 반환합니다. `export`는 모든 실패를 테스트 파일로 내보냈거나 실패가 없으면 0, 일부를 내보내지 못했으면 1을 반환합니다.
+**Exit codes.** `attack` returns 0 if there are no failures and every input was tested, 1 if there are failures, 2 if there is a usage or load error, and 3 if there are no failures but some inputs or circuits are untested. If it cannot find the runtime load statement in the compiled output, so it cannot turn on hash logging, it marks inputs that need that record as untested with "hash logging unavailable". `map` returns 0 once it creates the map file, even if there are failures. `export` returns 0 if it exported every failure to a test file or there are no failures, and 1 if it could not export some of them.
 
-**재현 테스트 내보내기.** `export`가 생성한 파일은 Compact 런타임과 컴파일한 계약만으로 실패를 다시 실행하는 일반 Vitest 테스트입니다. 플러그인 없이 `npm test`나 CI에서 실행할 수 있으며, 결함이 남아 있는 동안 실패합니다.
+**Exporting repro tests.** The file `export` generates is an ordinary Vitest test that reruns a failure using only the Compact runtime and the compiled contract. You can run it with `npm test` or in CI without the plugin, and it fails as long as the defect remains.
 
-**Stop 훅.** 플러그인의 Stop 훅(`plugins/proof-kit/scripts/hooks/stop-gate.sh`)은 Git에서 변경되거나 새로 추가된 것으로 표시된 `.compact` 파일을 컴파일해 엔진으로 실행합니다. 실패, 미시험 입력, 컴파일 오류가 있으면 Claude의 작업 종료를 한 번 막고 파일별 건수를 표시합니다. 같은 파일 내용에 대해서는 한 번만 종료를 막습니다. Claude가 이유를 밝히고 다시 종료하면 작업을 마칩니다. 같은 내용은 한 번만 검사하며 검사 여부를 `.proofkit-cache/stop-gate/checked`에 기록합니다. 기록은 검사가 끝난 뒤 남기므로, 훅의 시간 제한에 걸려 중단된 파일은 다음 종료 때 다시 검사합니다. 프로젝트에 `@midnight-ntwrk/compact-runtime`이 없으면 Stop 훅은 검사를 실행하지 않습니다.
+**Stop hook.** The plugin's Stop hook (`plugins/proof-kit/scripts/hooks/stop-gate.sh`) compiles the `.compact` files that a `privacy-spec.json` judges and whose contents (with the spec and the engine) it has not checked before, whatever Git says (a contract committed in the same turn is checked too), at most 3 per stop and none started after about 20 seconds, and runs them with the engine. Its time limit is 30 seconds; the compile and the engine run of one contract are stopped at 24 seconds (6 seconds before the limit, so the result is recorded even on a slower machine), and a contract that ran out of time is reported once as not tested. If there is a failure, an untested input, a compile error or a time-out, it blocks Claude from stopping once and shows the counts for each file. It blocks the stop only once for the same file content. If Claude gives its reason and tries to stop again, it finishes. It checks the same content only once and records whether it checked in `.proofkit-cache/stop-gate/checked` (the last 8 contents per contract). One check runs at a time per project (a second session's stop is told that another run is checking), and stopping the hook (TERM, INT, HUP) stops the compiler and engine it started; a SIGKILL cannot be handled, so then the engine runs on until it ends by itself. A contract whose file name contains a quote (`'`) is reported as not testable (the compiler writes the name unescaped into the compiled JavaScript), and a spec or contract whose name starts with `-` is read as a file. It writes that record after the check finishes, so a file that was cut off by the hook's time limit is checked again at the next stop. If the project has no `@midnight-ntwrk/compact-runtime`, the Stop hook does not run the check.
 
-**엔진 개발.** 컴파일러 경로를 지정해 테스트용 계약을 컴파일한 뒤 테스트를 실행합니다. `src/`를 수정했다면 `npm run bundle`로 플러그인에 포함되는 엔진(`plugins/proof-kit/engine/proofkit.mjs`)도 다시 생성합니다. 번들 파일이 `src/`와 일치하지 않으면 테스트가 실패합니다.
+**Engine development.** Compile the test contracts with the compiler path set, then run the tests. If you changed `src/`, also regenerate the engine bundled in the plugin (`plugins/proof-kit/engine/proofkit.mjs`) with `npm run bundle`. If the bundle file does not match `src/`, the tests fail.
 
 ```bash
-cd packages/proof-kit && npm install && COMPACTC=<compactc 경로> npm run fixtures && npm test
+cd packages/proof-kit && npm install && COMPACTC=<path to compactc> npm run fixtures && npm test
 ```
 
-### 문서 지도
+### Document map
 
-| 문서 | 내용 |
+| Document | Contents |
 | --- | --- |
-| [docs/plan.md](docs/plan.md) | 기획, 결정 기록, 진행 상황 |
-| [docs/completion-criteria.md](docs/completion-criteria.md) | 완료 기준 |
-| [docs/map-visual-design.md](docs/map-visual-design.md) | 지도 디자인 원칙 |
-| [docs/HANDOFF.md](docs/HANDOFF.md) | 다음 작업자를 위한 인계 |
-| [docs/user-test.md](docs/user-test.md) | 사용자 테스트 과제, 지도만 보고 답하는 질문, 기록표 |
-| [docs/design-guide.md](docs/design-guide.md) | Kachina 모델로 본 회로 설계와 설계 기준 12개 |
-| [docs/design-guide/lessons-first-build.md](docs/design-guide/lessons-first-build.md) | 첫 Midnight 앱을 만들며 겪은 문제와 설계 기준을 정한 이유 |
-| [docs/faq-beyond-llm.md](docs/faq-beyond-llm.md) | Midnight를 모르는 일반 LLM의 코드가 놓치는 부분 |
-| `docs/design-guide/walkthrough-*.md` | [건강 정보](docs/design-guide/walkthrough-health-credential.md), [차 동호회](docs/design-guide/walkthrough-car-club.md), [장학금](docs/design-guide/walkthrough-scholarship.md) 예제 따라 하기 |
-| `plugins/proof-kit/` | 명령 세 개(`commands/`), 스킬 세 개와 참고 문서(`skills/`), 훅, 단일 파일로 묶은 엔진(`engine/`) |
-| `packages/proof-kit/` | 엔진과 CLI |
-| `bench/` | 시나리오 8쌍과 정답표 형식, 블라인드 세트(암호화)와 측정 기록(`blind-s1-record/`, `blind-s2-s10-record/`) |
-| `spike/a1-differential/` | 엔진 구현 전에 로컬 실행과 장부 기록 비교가 가능한지 확인한 초기 실험 |
-
-## English
-
-Proof Kit is a Claude Code plugin for planning Midnight apps. While you plan with Claude (`/proof:spec`), it draws a map of where each value sits: only on the user's device, proved as a condition only, or public on chain. Claude asks one question per reply, centred on four Midnight-specific ones (where each value sits, whether a sentence holds as one circuit, what happens to hidden values on leave/loss/reissue, who gains from the hiding and which promises conflict), plus confirmation questions. Every time the spec is saved, a hook redraws the map with a script (no AI call, same layout for the same spec) and an open page reloads. Once contract code exists, the engine runs the compiled contract locally with varied inputs and marks values that differ from the plan in red on the same map. Verdicts come only from execution, never from an LLM; a pass means "not reproduced by this attack list", not "safe".
-
-Measured as is, with model users and model graders, no human test yet. Reading the service flow from the map alone: new map 39/41, plain Claude drawing 41/41 (ceiling, no difference). Finding a leaking value and spotting changes after a fix: tie with a plain Claude drawing (3/3, 6/6, pilot). Ten planning scenarios: must-catch points 54/68 vs plain Claude 55/68, traps 0 vs 3, unspoken worries drawn out 2.9 vs 3.9, flow read from the final picture 0.74 vs 0.93; the pre-registered key criteria failed. A two-topic comparison on an earlier build (3fa11c2, draft before review): readers preferred plain Claude 6 of 6 times. After changing the skill (caaed11), six new scenarios: one question per reply against 3.58, unspoken worries 7.0 vs 7.33 (counted as equal), must-catch points 0.61 vs 0.86 (lost), traps 0 vs 0; by the pre-registered rule the fix failed. Engine blind set S0: 5 of 6 testable holes found (4 of 5 after removing one set-description error), 13 failures on fixed versions, so the criterion failed. The engine fixed after S0 (commit 3f036cb, PR 8, not merged into main yet, so the plugin's bundled engine does not have those fixes) was measured on new sealed sets on December 11: S1, the pre-registered measurement, found 2 of 4 testable holes (one counted strictly as missed); S2–S10, an additional measurement, found 31 of 47; 33 of 51 combined. Fixed versions still had 9 and 25 failures, so J1 and J3 failed; in S2–S10, 8 of 72 contracts took over 10 seconds (max 84.6 s). Of the 16 holes missed in S2–S10, 9 match engine limits already disclosed in 한계와 범위 밖. Records: bench/blind-s1-record/ and bench/blind-s2-s10-record/. Not a recall estimate. Live redraw and the Stop hook's automatic compile-and-run were checked in a real Claude Code session on a user's PC (WSL, Dec 13); the Windows Claude app does not run the hooks. Engine gaps reproduced in an external code review (Dec 11) are listed in the Korean section 한계와 범위 밖; the engine is frozen for the pre-registered measurements, so only the Stop hook and the map now report them. Install inside Claude Code: `/plugin marketplace add THISISMYCOSMOS/krnightforce`, then `/plugin install proof@krnightforce`. Execution checks need Compact compiler 0.36.0 (`compact update 0.36.0`; plain `compact update` installs 0.37.0, whose output needs runtime 0.22.0) and `npm install @midnight-ntwrk/compact-runtime@0.21.0` in the project (a plain install brings 0.22.0, which rejects 0.36.0 output). On Windows, run the Linux Claude Code inside WSL (`curl -fsSL https://claude.ai/install.sh | bash`), with Node installed in WSL. If an update leaves the plugin at 0.0.1, the marketplace is pinned to an old branch: remove it and add `THISISMYCOSMOS/krnightforce` again. The step-by-step guide (Korean) is the section 시작하기, and a script for user tests is in [docs/user-test.md](docs/user-test.md).
+| [docs/plan.md](docs/plan.md) | Plan, decision log, progress |
+| [docs/completion-criteria.md](docs/completion-criteria.md) | Completion criteria |
+| [docs/map-visual-design.md](docs/map-visual-design.md) | Map design principles |
+| [docs/HANDOFF.md](docs/HANDOFF.md) | Handoff for the next worker |
+| [docs/user-test.md](docs/user-test.md) | User test tasks, questions answered from the map alone, and the record sheet |
+| [docs/design-guide.md](docs/design-guide.md) | Circuit design through the Kachina model, and 12 design criteria |
+| [docs/design-guide/lessons-first-build.md](docs/design-guide/lessons-first-build.md) | Problems met while building the first Midnight app, and why the design criteria were set |
+| [docs/faq-beyond-llm.md](docs/faq-beyond-llm.md) | What code from a general LLM that does not know Midnight misses |
+| `docs/design-guide/walkthrough-*.md` | Worked examples: [health credential](docs/design-guide/walkthrough-health-credential.md), [car club](docs/design-guide/walkthrough-car-club.md), [scholarship](docs/design-guide/walkthrough-scholarship.md) |
+| `plugins/proof-kit/` | Three commands (`commands/`), three skills with reference documents (`skills/`), hooks, and the engine bundled as a single file (`engine/`) |
+| `packages/proof-kit/` | The engine and CLI |
+| `bench/` | 8 scenario pairs and the answer-key format, the blind sets (encrypted), and measurement records (`blind-s1-record/`, `blind-s2-s10-record/`) |
+| `spike/a1-differential/` | An early experiment, before the engine existed, that checked whether local runs and ledger-record comparison were possible |
 
 ## License
 

@@ -28,8 +28,8 @@ import {
 
 /**
  * The privacy map copies colors from report fields only. Done criterion (docs/plan.md
- * section 11, item 2): in the health-credential pair, age and condition are 위험 (risk)
- * in the holed version and 증명만 (proof only) in the fixed one.
+ * section 11, item 2): in the health-credential pair, age and condition are "at risk"
+ * in the holed version and "proof only" in the fixed one (the Korean labels are checked below).
  */
 const scenarios = fileURLToPath(new URL("../../../bench/scenarios/", import.meta.url));
 const managed = fileURLToPath(new URL("./fixtures/managed/scenarios/", import.meta.url));
@@ -75,13 +75,29 @@ describe("privacy map: health-credential holed vs fixed", () => {
 
 	it("puts both maps on one page with a legend and distinct node ids", () => {
 		const md = renderMapMarkdown([
-			{ title: "구멍 판", report: holed },
-			{ title: "고친 판", report: fixed },
+			{ title: "holed", report: holed },
+			{ title: "fixed", report: fixed },
 		]);
 		expect(md.match(/```mermaid/g)).toHaveLength(2);
-		expect(md).toContain("## 범례");
+		expect(md).toContain("# Privacy map");
+		expect(md).toContain("## Legend");
+		expect(md).toContain("| at risk | Failure");
+		expect(md).not.toMatch(/[\u3131-\uD79D]/);
 		expect(md).toContain("m0_i");
 		expect(md).toContain("m1_i");
+	});
+
+	it("draws the legend and node labels in Korean with PROOFKIT_LANG=ko", () => {
+		process.env.PROOFKIT_LANG = "ko";
+		try {
+			const md = renderMapMarkdown([{ title: "구멍 판", report: holed }]);
+			expect(md).toContain("# 프라이버시 지도");
+			expect(md).toContain("## 범례");
+			expect(md).toContain(": 위험");
+		} finally {
+			// biome-ignore lint/performance/noDelete: an unset variable, not the string "undefined"
+			delete process.env.PROOFKIT_LANG;
+		}
 	});
 });
 

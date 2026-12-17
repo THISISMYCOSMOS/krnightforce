@@ -1,4 +1,5 @@
 {
+	"version": 1,
 	"contract": "scholarship.compact",
 	"hidden": [
 		{
@@ -56,7 +57,7 @@
 				"issue",
 				"apply"
 			],
-			"why": "the public must not tell which issued credential applied (checked later by A3; this design accepts it, see the walkthrough)"
+			"why": "the public must not tell which issued credential applied (the engine does not test linking; this design accepts it, see the walkthrough)"
 		}
 	],
 	"vouchedBy": [

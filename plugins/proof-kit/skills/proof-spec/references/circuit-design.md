@@ -17,7 +17,7 @@ The design proposal (`design-output.md`) is read once in chat. This file keeps t
     - a nonce or salt is made fresh once per value and stored, never regenerated or reused;
     - a secret is not sent to a server, written to a log or put in an analytics event;
     - a witness returns the same value every time it is read in one call (T2 checks the circuit side only, not the DApp's witness function).
-    Every row is reported as untested, before and after `/proof:attack` (`design-check.md`, "How to report it").
+    Every row is reported as untested, before and after `/proof-kit:attack` (`design-check.md`, "How to report it").
 
 ## Format
 
@@ -64,4 +64,4 @@ Column values:
 
 ## Example
 
-`bench/scenarios/health-credential/circuit-design.md` is the table for the health credential walkthrough (`docs/design-guide/walkthrough-health-credential.md`). It has no membership or nullifier rows; for those, use the rows in rule 7 and the cells given in `patterns.md` ("Membership in a group", "One action per member").
+`bench/scenarios/health-credential/circuit-design.md` is the table for the health credential scenario. It has no membership or nullifier rows; for those, use the rows in rule 7 and the cells given in `patterns.md` ("Membership in a group", "One action per member").

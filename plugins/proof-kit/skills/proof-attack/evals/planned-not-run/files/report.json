@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "contract": "managed",
   "source": "library.compact",
-  "compilerVersion": "0.36.0",
+  "compilerVersion": "0.36.1",
   "runtimeVersion": "0.21.0",
   "options": {
     "budget": 12000,

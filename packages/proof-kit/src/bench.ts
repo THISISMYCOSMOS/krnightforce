@@ -28,6 +28,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Report } from "./attack.js";
+import { labels } from "./labels.js";
 import { loadSpec } from "./spec.js";
 
 /**
@@ -308,34 +309,32 @@ const pct = (x: number) => `${Math.round(x * 1000) / 10}%`;
 
 export function scenarioMarkdown(b: ScenarioBench): string {
 	const t = b.totals;
+	const L = labels().bench;
 	const lines = [
 		"# proofkit bench: scenarios",
 		"",
-		`정답표 충족 ${t.keysMet}/${t.scenarios} · 구멍 판 탐지 ${t.holedFound}/${t.holedExpected} (${pct(t.detectionRate)}) · 고친 판 헛 실패 ${t.fixedFalseFailures} · 의도한 공개가 실패한 수 ${t.wrongDisclosures} · 시험 못 한 입력 ${t.untestableInputs}/${t.testedInputs + t.untestableInputs} (${pct(t.untestableRate)}) · 시험 못 한 회로 ${t.untestableUnits} · 검증자 확인 없음 ${t.verifierMissing}`,
+		L.totals(t, pct(t.detectionRate), pct(t.untestableRate)),
 		"",
-		"| 시나리오 | 판 | 정답표 | 기대 실패 찾음 | 헛 실패 | 의도한 공개 실패 | 시험 못 함 (회로/입력) | 검증자 확인 없음 |",
+		L.header,
 		"| --- | --- | --- | --- | --- | --- | --- | --- |",
 	];
 	for (const s of b.scenarios) {
 		if (s.error) {
-			lines.push(`| ${s.id} | — | 오류 | ${s.error.replaceAll("|", "\\|")} | | | | |`);
+			lines.push(`| ${s.id} | — | ${L.error} | ${s.error.replaceAll("|", "\\|")} | | | | |`);
 			continue;
 		}
 		for (const c of s.contracts) {
 			lines.push(
-				`| ${s.id} | ${c.variant} | ${c.met ? "충족" : "**불충족**"} | ${c.found}/${c.expected} | ${c.falseFailures} | ${c.wrongDisclosures} | ${c.untestableUnits}/${c.untestableInputs} | ${c.verifierMissing} |`,
+				`| ${s.id} | ${c.variant} | ${c.met ? L.met : L.notMet} | ${c.found}/${c.expected} | ${c.falseFailures} | ${c.wrongDisclosures} | ${c.untestableUnits}/${c.untestableInputs} | ${c.verifierMissing} |`,
 			);
 			for (const m of c.missing) {
 				lines.push(
-					`| | | 놓침 | ${m.circuit} ${m.input} ${m.attack} ${m.kind} ${m.where} | | | | |`,
+					`| | | ${L.missed} | ${m.circuit} ${m.input} ${m.attack} ${m.kind} ${m.where} | | | | |`,
 				);
 			}
 		}
 	}
-	lines.push(
-		"",
-		"직접 만든 시나리오라 회귀 시험 역할입니다. 탐지력의 근거는 처음 보는 레포 측정(`--corpus`)에서 나와야 합니다.",
-	);
+	lines.push("", L.footer);
 	return `${lines.join("\n")}\n`;
 }
 
@@ -582,21 +581,20 @@ export async function runCorpus(root: string, opts: CorpusOptions = {}): Promise
 export function corpusMarkdown(b: CorpusBench): string {
 	const t = b.totals;
 	const inputs = t.inputsTested + t.inputsUntestable;
+	const L = labels().bench;
 	const lines = [
 		"# proofkit bench: corpus (zero-config, no spec)",
 		"",
-		"| 항목 | 값 |",
+		`| ${L.item} | ${L.value} |`,
 		"| --- | --- |",
-		`| 계약 | ${t.contracts} (불러오기 오류 ${t.loadErrors}, 시간 초과 ${t.timeouts}) |`,
-		`| 회로 | ${t.circuits} (시험 못 함 ${t.untestableUnits}) |`,
-		`| 입력 | 시험함 ${t.inputsTested}, 시험 못 함 ${t.inputsUntestable}${inputs ? ` (${pct(t.inputsUntestable / inputs)})` : ""} |`,
-		`| 실패 | ${t.failures} (실패가 하나라도 있는 계약 ${t.contractsWithFailure}) |`,
+		L.contracts(t.contracts, t.loadErrors, t.timeouts),
+		L.circuits(t.circuits, t.untestableUnits),
+		L.inputs(t.inputsTested, t.inputsUntestable, inputs ? pct(t.inputsUntestable / inputs) : ""),
+		L.failures(t.failures, t.contractsWithFailure),
 	];
-	for (const [k, n] of Object.entries(t.byKind).sort()) lines.push(`| 실패: ${k} | ${n} |`);
-	lines.push(
-		"",
-		"계약별 행은 `--out` 파일에만 씁니다(제3자 레포 이름이 공개 기록에 남지 않게, `private/`에 두세요). 검증자 확인은 누출 설명이 없어 해당 없습니다.",
-	);
+	for (const [k, n] of Object.entries(t.byKind).sort())
+		lines.push(`| ${L.failureKind}: ${k} | ${n} |`);
+	lines.push("", L.corpusFooter);
 	return `${lines.join("\n")}\n`;
 }
 

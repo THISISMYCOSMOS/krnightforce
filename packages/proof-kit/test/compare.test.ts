@@ -52,8 +52,18 @@ function expectCarClubDiff(c: CompareResult): void {
 		expect(d?.b.cls).not.toBe("risk");
 	}
 	const md = compareMarkdown(c);
-	expect(md).toContain("## 무엇이 다른가");
-	expect(md).toContain("| proveHeldYear | witness:purchase_month | 위험");
+	expect(md).toContain("## What differs");
+	expect(md).toContain("| proveHeldYear | witness:purchase_month | at risk");
+	// Korean on request (PROOFKIT_LANG=ko), the same rows.
+	process.env.PROOFKIT_LANG = "ko";
+	try {
+		const ko = compareMarkdown(c);
+		expect(ko).toContain("## 무엇이 다른가");
+		expect(ko).toContain("| proveHeldYear | witness:purchase_month | 위험");
+	} finally {
+		// biome-ignore lint/performance/noDelete: an unset variable, not the string "undefined"
+		delete process.env.PROOFKIT_LANG;
+	}
 	expect(md.match(/```mermaid/g)?.length).toBe(2);
 }
 
@@ -64,9 +74,9 @@ describe("proofkit compare", () => {
 	it("lists the inputs whose color differs between two compiled options", async () => {
 		const c = await runCompare(
 			[join(managed, "car-club__holed"), join(managed, "car-club__fixed")],
-			{ spec, titles: ["구멍 판", "고친 판"] },
+			{ spec, titles: ["holed", "fixed"] },
 		);
-		expect(c.titles).toEqual(["구멍 판", "고친 판"]);
+		expect(c.titles).toEqual(["holed", "fixed"]);
 		expectCarClubDiff(c);
 	}, 240_000);
 
@@ -77,7 +87,7 @@ describe("proofkit compare", () => {
 				[join(scenario, "holed", "club.compact"), join(scenario, "fixed", "club.compact")],
 				{ spec, cacheDir: cache },
 			);
-			expect(c.titles).toEqual(["A안", "B안"]);
+			expect(c.titles).toEqual(["Option A", "Option B"]);
 			expectCarClubDiff(c);
 		},
 		240_000,

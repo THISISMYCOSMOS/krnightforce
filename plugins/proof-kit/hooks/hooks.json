@@ -6,7 +6,7 @@
 				"hooks": [
 					{
 						"type": "command",
-						"command": "node \"${CLAUDE_PLUGIN_ROOT}\"/scripts/hooks/redraw-map.mjs",
+						"command": "bash \"${CLAUDE_PLUGIN_ROOT}\"/scripts/hooks/redraw-map.sh",
 						"timeout": 30
 					}
 				]
@@ -19,7 +19,7 @@
 					{
 						"type": "command",
 						"command": "bash \"${CLAUDE_PLUGIN_ROOT}\"/scripts/hooks/stop-gate.sh",
-						"timeout": 300
+						"timeout": 30
 					}
 				]
 			}

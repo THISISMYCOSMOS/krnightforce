@@ -5,7 +5,7 @@
   {"query": "숨김 판이랑 고친 판 나란히 놓고 어디가 빨간색에서 바뀌었는지 프라이버시 지도로 보여 줘", "expect": "proof-map"},
   {"query": "영지식 증명 처음 써 보는데 Midnight 계약에서 회원 비밀번호 같은 값은 어디에 둬야 해? 장부에 올리면 안 되는 거지?", "expect": "proof-spec"},
   {"query": "My Compact voting-for-snacks contract: does the chosen snack leak on chain? run the privacy attacks and tell me", "expect": "proof-attack"},
-  {"query": "/proof:attack 에서 UNBOUND 실패 났어. witness를 두 번 읽는다는데 어떻게 고쳐?", "expect": "proof-spec"},
+  {"query": "/proof-kit:attack 에서 UNBOUND 실패 났어. witness를 두 번 읽는다는데 어떻게 고쳐?", "expect": "proof-spec"},
   {"query": "privacy-spec.json 에 mayReveal 항목을 어떻게 써야 하는지, fact랑 value 차이 알려 줘", "expect": "proof-spec"},
   {"query": "설계 단계라 아직 코드는 없는데 내가 약속한 숨김 위치만이라도 지도로 먼저 보고 싶어", "expect": "proof-map"},
   {"query": "커밋할 때 nonce를 매번 새로 써야 하는 이유랑, persistentHash로 나이 숨기면 왜 안 되는지 Midnight 기준으로 설명해 줘", "expect": "proof-spec"},
@@ -18,5 +18,15 @@
   {"query": "Midnight 네트워크 수수료 구조랑 unshielded 토큰 전송할 때 주소가 드러나는지 궁금해", "expect": "none"},
   {"query": "Compact 언어 문법에서 Map이랑 Set 차이, 그리고 Uint<8> 범위가 뭐야", "expect": "none"},
   {"query": "README 지도 이미지 mermaid 다이어그램 색깔만 좀 바꿔 줘, 빨강을 주황으로", "expect": "none"},
-  {"query": "zk-SNARK랑 zk-STARK 차이를 블로그 글로 정리해 줘", "expect": "none"}
+  {"query": "zk-SNARK랑 zk-STARK 차이를 블로그 글로 정리해 줘", "expect": "none"},
+  {"query": "I'm writing a Compact contract for a second-hand market: prove the seller's rating is at least 4.5 but keep the number of trades hidden. Help me decide what to hide and what to reveal first", "expect": "proof-spec"},
+  {"query": "Can you actually run contracts/parking.compact in the simulator and check whether the resident's address ends up on chain as-is?", "expect": "proof-attack"},
+  {"query": "The report.json from proofkit attack mixes PARTIAL and TAG findings. What does each one mean?", "expect": "proof-attack"},
+  {"query": "Put the holed and the fixed contract side by side and show me on the privacy map which nodes stopped being red", "expect": "proof-map"},
+  {"query": "No code yet, I'm still designing. Can I see the places I promised for each value on the map first?", "expect": "proof-map"},
+  {"query": "/proof-kit:attack reported an UNBOUND failure, it says the witness is read twice. How do I fix it?", "expect": "proof-spec"},
+  {"query": "The Compact compiler says potential witness-value disclosure must be declared. How do I fix this disclose() error?", "expect": "none"},
+  {"query": "Audit the access control in this Compact contract where ownPublicKey() gates the admin functions", "expect": "none"},
+  {"query": "How do I get tDUST in a Midnight wallet and start the proof server in Docker?", "expect": "none"},
+  {"query": "Write a few vitest unit tests for my TypeScript utility functions", "expect": "none"}
 ]
