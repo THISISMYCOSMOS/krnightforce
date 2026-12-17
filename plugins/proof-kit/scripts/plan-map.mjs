@@ -1158,20 +1158,20 @@ function replay(k){
  // asked for less motion, gets the final state.
  const chips=k.chips||{},still=document.hidden||matchMedia("(prefers-reduced-motion:reduce)").matches;
  const SPRING=CSS.supports("transition-timing-function","linear(0,1)")?"linear(0,0.046,0.154,0.29,0.431,0.564,0.68,0.776,0.853,0.911,0.953,0.982,1.001,1.012,1.018,1.02,1.019,1.017,1.015,1.012,1.009,1.007,1.005,1.003,1)":"cubic-bezier(.22,1,.36,1)";
- const T=520,lift=getComputedStyle(document.documentElement).getPropertyValue("--lift").trim();
+ const DUR=520,lift=getComputedStyle(document.documentElement).getPropertyValue("--lift").trim();
  if(!still)document.querySelectorAll(".chip[data-id]").forEach(c=>{
   if(!changed.includes(c.dataset.id))return;
   const o=chips[keyOf(c)],x=c.closest(".cross"),arrow=x&&!(o&&o.c)?x.querySelector("i"):null;
   if(!o){if(!k.chips)return;
    if(arrow)arrow.animate([{transform:"scaleX(0)"},{transform:"scaleX(1)"}],{duration:300,easing:"cubic-bezier(.3,0,.2,1)",fill:"backwards"});
-   c.animate([{opacity:0,transform:"translateX(-8px) scale(.96)"},{opacity:1,transform:"none"}],{duration:T-120,delay:arrow?200:0,easing:SPRING,fill:"backwards"});
+   c.animate([{opacity:0,transform:"translateX(-8px) scale(.96)"},{opacity:1,transform:"none"}],{duration:DUR-120,delay:arrow?200:0,easing:SPRING,fill:"backwards"});
    return}
   const r=c.getBoundingClientRect(),dx=o.x-(r.left+scrollX),dy=o.y-(r.top+scrollY);
   if(Math.abs(dx)<1&&Math.abs(dy)<1)return;
   c.classList.add("flip");
-  c.animate([{transform:"translate("+dx+"px,"+dy+"px)"},{transform:"none"}],{duration:T,easing:SPRING});
-  c.animate([{scale:"1",boxShadow:"0 0 0 transparent"},{scale:"1.04",boxShadow:lift,offset:.35},{scale:"1",boxShadow:"0 0 0 transparent"}],{duration:T,easing:"ease-in-out"}).finished.then(()=>c.classList.remove("flip"),()=>{});
-  if(arrow)arrow.animate([{transform:"scaleX(0)"},{transform:"scaleX(1)"}],{duration:T-220,delay:220,easing:"cubic-bezier(.3,0,.2,1)",fill:"backwards"});
+  c.animate([{transform:"translate("+dx+"px,"+dy+"px)"},{transform:"none"}],{duration:DUR,easing:SPRING});
+  c.animate([{scale:"1",boxShadow:"0 0 0 transparent"},{scale:"1.04",boxShadow:lift,offset:.35},{scale:"1",boxShadow:"0 0 0 transparent"}],{duration:DUR,easing:"ease-in-out"}).finished.then(()=>c.classList.remove("flip"),()=>{});
+  if(arrow)arrow.animate([{transform:"scaleX(0)"},{transform:"scaleX(1)"}],{duration:DUR-220,delay:220,easing:"cubic-bezier(.3,0,.2,1)",fill:"backwards"});
  });
  changed.forEach(id=>document.querySelectorAll('.chip[data-id="'+CSS.escape(id)+'"]').forEach(c=>c.classList.add("just")));
  const gone=Object.keys(k.pos).filter(id=>!seen.has(id));

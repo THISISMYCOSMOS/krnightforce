@@ -104,6 +104,13 @@ const place = (v: View, id: string) =>
 	(v.places.find((p) => p.id === id)?.values ?? []).map((x) => x.label);
 
 describe("plan map", () => {
+	it("never shadows the page's label table T inside the page script (replay notices)", () => {
+		const html = planMap.render(null, [planMap.view(null, null, "t")]);
+		const script = html.slice(html.indexOf("const V="));
+		// T is the label table; a nested const/let T (an animation duration once) breaks T.added etc.
+		expect(script.match(/(?:const|let|var)\s+T\s*=|[,(]\s*T\s*=\s*\d/g) ?? []).toEqual([]);
+		expect(script).toContain("T.added");
+	});
 	it("keeps a comma inside a number in the step name, and shows who acts at each step", () => {
 		expect(planMap.stepName("1회 2,000원 적립, 회원만")).toBe("1회 2,000원 적립");
 		expect(planMap.stepName("티켓 발급,주최자만")).toBe("티켓 발급");
