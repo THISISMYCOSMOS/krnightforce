@@ -27,35 +27,49 @@ import { createCallGuard, FileJournalStore } from '../src/index.ts';
 (globalThis as any).WebSocket ??= WebSocket;
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const ZK = path.join(HERE, 'voting/managed/voting');
-const ADDR = path.join(HERE, 'vote-addr.txt');
+const ADDR = path.join(HERE, process.env.NET === 'preview' ? 'vote-addr-preview.txt' : 'vote-addr.txt');
 const T0 = performance.now();
 const log = (...a: unknown[]) => console.log(((performance.now() - T0) / 1000).toFixed(2).padStart(7) + 's', ...a);
 const short = (e: unknown) => String((e as any)?.message ?? e).split('\n')[0].slice(0, 200);
 
 const CUT = process.env.CUT ?? '';
-const PROXY_PORT = 18088;
-let proxy: net.Server | null = null; const socks = new Set<net.Socket>();
-if (CUT === 'net') {
-  proxy = net.createServer((c) => { const u = net.connect(8088, '127.0.0.1'); socks.add(c); socks.add(u); c.pipe(u).pipe(c); c.on('error', () => {}); u.on('error', () => {}); });
-  await new Promise<void>((r) => proxy!.listen(PROXY_PORT, '127.0.0.1', r));
-}
-const IDX = CUT === 'net' ? PROXY_PORT : 8088;
-const env = {
+const PREVIEW = process.env.NET === 'preview';
+const env = PREVIEW ? {
+  walletNetworkId: 'preview', networkId: 'preview',
+  indexer: 'https://indexer.preview.midnight.network/api/v4/graphql', indexerWS: 'wss://indexer.preview.midnight.network/api/v4/graphql/ws',
+  node: 'https://rpc.preview.midnight.network', nodeWS: 'wss://rpc.preview.midnight.network', proofServer: 'http://localhost:6300', faucet: undefined,
+} : {
   walletNetworkId: 'undeployed', networkId: 'undeployed',
   indexer: 'http://localhost:8088/api/v4/graphql', indexerWS: 'ws://localhost:8088/api/v4/graphql/ws',
   node: 'http://localhost:9944', nodeWS: 'ws://localhost:9944', proofServer: 'http://localhost:6300', faucet: undefined,
 };
+const SEED = PREVIEW ? fs.readFileSync(process.env.SEED_FILE ?? path.join(HERE, '..', '.preview-seed'), 'utf8').trim() : '0'.repeat(63) + '1';
+const IDX_HOST = PREVIEW ? 'indexer.preview.midnight.network' : '127.0.0.1';
+const IDX_PORT = PREVIEW ? 443 : 8088;
+const PROXY_PORT = 18088;
+let proxy: net.Server | null = null; const socks = new Set<net.Socket>();
+if (CUT === 'net' && !PREVIEW) {
+  proxy = net.createServer((c) => { const u = net.connect(IDX_PORT, IDX_HOST); socks.add(c); socks.add(u); c.pipe(u).pipe(c); c.on('error', () => {}); u.on('error', () => {}); });
+  await new Promise<void>((r) => proxy!.listen(PROXY_PORT, '127.0.0.1', r));
+}
+const IDX = CUT === 'net' ? PROXY_PORT : 8088;
 const compiled = CompiledContract.make('Voting', V.Contract).pipe(CompiledContract.withWitnesses(witnesses), CompiledContract.withCompiledFileAssets(ZK));
 const pkOf = (sk: Uint8Array) => RT.persistentCommit(new RT.CompactTypeBytes(12), new TextEncoder().encode('vote:udao:pk'), sk);
 
+// Preview: outbound HTTPS goes through a proxy, so the indexer link is cut at the provider instead of the socket.
+let offline = false;
+function cuttable(p: any) {
+  return new Proxy(p, { get(t, k) { const v = t[k]; return typeof v !== 'function' ? v : (...a: unknown[]) => offline ? new Promise((_r, rej) => setTimeout(() => rej(new Error('network down (simulated)')), 3000)) : v.apply(t, a); } });
+}
 const logger = pino({ level: process.env.LOGLEVEL ?? 'warn' });
-const wallet = await MidnightWalletProvider.build(logger, env as any, '0'.repeat(63) + '1');
+const wallet = await MidnightWalletProvider.build(logger, env as any, SEED);
+if (process.argv[2] === 'address') { console.log('ADDRESS', (wallet as any).unshieldedKeystore.getBech32Address().asString()); process.exit(0); }
 await wallet.start(true);
 const zk = new NodeZkConfigProvider(ZK);
 const providers: any = createMidnightProviders({
   privateStateProvider: levelPrivateStateProvider({ privateStateStoreName: 'ps', signingKeyStoreName: 'ps-signing-keys',
     privateStoragePasswordProvider: () => 'Device-Local-Pass#2026!', accountId: wallet.getCoinPublicKey() } as any),
-  publicDataProvider: indexerPublicDataProvider(`http://localhost:${IDX}/api/v4/graphql`, `ws://localhost:${IDX}/api/v4/graphql/ws`),
+  publicDataProvider: PREVIEW ? cuttable(indexerPublicDataProvider(env.indexer, env.indexerWS)) : indexerPublicDataProvider(`http://localhost:${IDX}/api/v4/graphql`, `ws://localhost:${IDX}/api/v4/graphql/ws`),
   zkConfigProvider: zk, proofProvider: httpClientProofProvider(env.proofServer, zk),
   walletProvider: wallet, midnightProvider: wallet, config: { networkId: env.networkId, ttlSeconds: Number(process.env.TTL ?? 3600) },
 } as any);
@@ -64,7 +78,7 @@ log('wallet synced');
 const cutNow = (why: string) => {
   if (CUT === 'net') {
     log(`${why} -> network to the indexer cut now; user gives up after 8 s`);
-    proxy!.close(); for (const s of socks) s.destroy();
+    if (PREVIEW) offline = true; else { proxy!.close(); for (const s of socks) s.destroy(); }
     setTimeout(() => { log('closed by user'); process.exit(0); }, 8000);
   } else { log(`${why} -> tab closed now`); process.exit(137); }
 };
