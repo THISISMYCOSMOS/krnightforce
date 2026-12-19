@@ -1,0 +1,53 @@
+[org]   47.41s initialize OK SucceedEntirely 17.36 s
+[d1] pk 093dc21bbc0f5c78342685275e07a16ca948fe85d233acf2c21b9ff6d984a8b9
+[org]   48.36s addVoter OK SucceedEntirely 19.92 s
+[d2] pk 9e0fd02c2ccfabfa0fdc03a51cb21b938ae8fbc4808c2222f924e3cbe7bb5137
+[org]   50.60s addVoter OK SucceedEntirely 20.39 s
+[d3] pk ff431754d7699269377b1ee8916f2723772a6df6b50ee4f4511c95575a06f089
+[org]   50.28s addVoter OK SucceedEntirely 20.08 s
+[d4] pk fc4678ac882fc253d24a7140c898f5e8ee7d3fa6e08c7e6e44284de5eda1f084
+[org]   48.01s addVoter OK SucceedEntirely 17.81 s
+[d5] pk 1a64d18de3dadab75e8eb08ddbb51efaabb31bdfb3dd276e0a150b94a72cccaa
+[org]   50.62s addVoter OK SucceedEntirely 20.42 s
+=== d1 plain SDK, tab closed after submit
+[d1]   52.04s submitted 0006db9f5d73…
+[d1]   52.04s after submit -> tab closed now
+[d1]   30.32s ledger state=commit yes=0 no=0 | local voterState=initial vote=null
+[d1]   30.35s ERR ContractExecutionError failed assert: Already committed this round
+=== d2 guarded, tab closed after submit
+[d2]   28.16s journal b200a3ba written (voteCommit)
+[d2]   48.00s submitted 00862ada5681…
+[d2]   48.00s after submit -> tab closed now
+[d2]   30.21s b200a3ba voteCommit phase=submitted tx=00862ada5681 ttl=2026-12-19T13:27:23.000Z
+[d2]   29.30s ERR PendingCallError call-guard: an earlier "voteCommit" call on this contract is not settled yet (journal b200a3ba-cbce-4627-8b87-cad88b10dded, phase submitted). Run reconcile() first.
+[d2]   29.45s settled b200a3ba: stored — landed in block 123 but was never saved: saved now (0.11 s)
+[d2]   24.60s ledger state=commit yes=0 no=0 | local voterState=committed vote=true
+=== d3 guarded, network cut after submit
+[d3]   29.55s journal 9ed113f4 written (voteCommit)
+[d3]   46.53s submitted 009fef5d2edd…
+[d3]   46.53s after submit -> network to the indexer cut now; user gives up after 8 s
+[d3]   54.53s closed by user
+[d3]   25.01s settled 9ed113f4: stored — landed in block 151 but was never saved: saved now (0.12 s)
+[d3]   30.33s ledger state=commit yes=0 no=0 | local voterState=committed vote=true
+=== d4 guarded, tab closed before submit (control)
+[d4]   25.27s journal b9201aea written (voteCommit)
+[d4]   25.27s before submit -> tab closed now
+[d4]   26.85s settled b9201aea: dropped — never handed to the node (0.00 s)
+[d4]   30.45s journal 904300ee written (voteCommit)
+[d4]   51.46s submitted 00e641add56d…
+[d4]   52.48s settled 904300ee: stored — landed, SucceedEntirely (22.03 s)
+[d4]   52.48s voteCommit OK SucceedEntirely 22.30 s (guarded)
+[d4]   26.69s ledger state=commit yes=0 no=0 | local voterState=committed vote=true
+=== d5 guarded, no cut (control)
+[d5]   30.48s journal 8917ef21 written (voteCommit)
+[d5]   53.01s submitted 00291820a670…
+[d5]   54.03s settled 8917ef21: stored — landed, SucceedEntirely (23.55 s)
+[d5]   54.03s voteCommit OK SucceedEntirely 23.82 s (guarded)
+=== reveal
+[org]   30.37s ERR ContractExecutionError failed assert: Commit phase not over yet
+[d1]   29.13s ERR ContractExecutionError failed assert: Not in reveal phase or not committed
+[d2]   28.25s ERR ContractExecutionError failed assert: Not in reveal phase or not committed
+[d3]   25.52s ERR ContractExecutionError failed assert: Not in reveal phase or not committed
+[d4]   24.77s ERR ContractExecutionError failed assert: Not in reveal phase or not committed
+[d5]   24.45s ERR ContractExecutionError failed assert: Not in reveal phase or not committed
+[org]   30.23s ledger state=commit yes=0 no=0 | local voterState=initial vote=null

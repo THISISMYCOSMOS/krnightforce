@@ -1,0 +1,29 @@
+pragma language_version >= 0.22;
+import CompactStandardLibrary;
+
+// Owner-only "ticket" with a rolling commitment.
+// Private state on the user's device: { sk, seq }. The ledger keeps only H(sk, seq).
+// Every use() proves knowledge of the current (sk, seq) and rolls the commitment to H(sk, seq+1).
+export ledger commit: Bytes<32>;
+export ledger uses: Counter;
+
+witness secretKey(): Bytes<32>;
+witness currentSeq(): Uint<64>;
+witness rolled(): [];
+
+circuit h(sk: Bytes<32>, seq: Uint<64>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([sk, seq as Field as Bytes<32>]);
+}
+
+constructor() {
+  commit = disclose(h(secretKey(), currentSeq()));
+}
+
+export circuit use(): [] {
+  const sk = secretKey();
+  const seq = currentSeq();
+  assert(h(sk, seq) == commit, "not the current holder");
+  commit = disclose(h(sk, (seq + 1) as Uint<64>));
+  uses.increment(1);
+  rolled();
+}
