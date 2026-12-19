@@ -33,3 +33,4 @@ await guard.callTx({ compiledContract, contractAddress, circuitId, privateStateI
 ## 시험
 - `npm test`: 정리 판단 6가지(가짜 provider), 일지 암호화·재열기·틀린 비밀번호.
 - 로컬 devnet: `docker compose -f test/devnet/devnet.yml up -d`, `COMPACTC=... test/fetch-voting.sh`(남이 만든 투표 DApp을 받아 컴파일, 라이선스가 없어 저장소에 안 넣음), 장치 폴더마다 `node test/vote.ts ...`. 기록은 `test/logs/*.txt`.
+- Preview 실제 망(`test/wallet-daemon.ts` + `test/trials.ts`): 호출 도중 무작위 시점에 끊으면 일반 SDK 12/12 분실, call-guard 13/13 복구. 거래가 떠난 뒤 저장까지 중앙값 21.5초. `test/logs/preview-RESULT.md`.

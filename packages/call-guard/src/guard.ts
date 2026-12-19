@@ -119,7 +119,12 @@ export function createCallGuard(providers: Providers, opts: GuardOptions) {
     }
     for (const id of e.txIds) {
       try {
-        const rec = await providers.publicDataProvider.watchForTxData(id, { timeout: lookup });
+        // Own bound as well: on Preview, watchForTxData({ timeout }) for a tx that never landed did not return (12/19).
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const rec = await Promise.race([
+          providers.publicDataProvider.watchForTxData(id, { timeout: lookup }),
+          new Promise<never>((_r, rej) => { timer = setTimeout(() => rej(new Error('lookup timeout')), lookup + 2000); }),
+        ]).finally(() => clearTimeout(timer));
         if (rec.status !== 'SucceedEntirely') { await journal.remove(e.id); return { outcome: 'dropped', detail: `landed but ${rec.status}: private state unchanged` }; }
         const current = await ps(e.contractAddress).get(e.privateStateId);
         if (stateHash(current) !== e.prevHash) return { outcome: 'conflict', detail: `landed (block ${rec.blockHeight ?? '?'}), but the stored private state changed since the call began: not overwritten` };

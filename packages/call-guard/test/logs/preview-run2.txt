@@ -1,0 +1,32 @@
+adopt [{"t":501,"adopted":true}]
+#1 net-plain kill=null bal=4783 sub=26508 saved=null -> LOST (on chain, not saved) | err network down (simulated)
+#2 close-plain kill=5014 bal=3783 sub=null saved=null -> LOST (on chain, not saved)
+#3 close-guard kill=26374 bal=3897 sub=null saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 615072 but was never saved: saved now","ms":506}]
+#4 close-guard kill=8741 bal=4129 sub=null saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 615077 but was never saved: saved now","ms":13247}]
+#5 close-plain kill=19170 bal=3660 sub=null saved=null -> LOST (on chain, not saved)
+#6 close-plain kill=14622 bal=4764 sub=null saved=null -> LOST (on chain, not saved)
+#7 close-plain kill=27368 bal=3717 sub=null saved=null -> LOST (on chain, not saved)
+#8 close-guard kill=12397 bal=3761 sub=null saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 615122 but was never saved: saved now","ms":8332}]
+#9 close-plain kill=null bal=3565 sub=25417 saved=25816 -> landed+saved
+#10 net-plain kill=null bal=3787 sub=21641 saved=null -> LOST (on chain, not saved) | err network down (simulated)
+#11 close-guard kill=null bal=3651 sub=24832 saved=25244 -> landed+saved | []
+#12 net-guard kill=null bal=4179 sub=25635 saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 615150 but was never saved: saved now","ms":519}] | err network down (simulated)
+#13 close-plain kill=12476 bal=3647 sub=null saved=null -> LOST (on chain, not saved)
+#14 net-guard kill=null bal=3948 sub=25724 saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 615168 but was never saved: saved now","ms":521}] | err network down (simulated)
+#15 net-plain kill=null bal=3898 sub=23212 saved=null -> LOST (on chain, not saved) | err network down (simulated)
+#16 net-plain kill=null bal=4080 sub=22441 saved=null -> LOST (on chain, not saved) | err network down (simulated)
+#17 close-guard kill=11304 bal=4060 sub=null saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 615203 but was never saved: saved now","ms":9140}]
+#18 net-guard kill=null bal=3996 sub=24839 saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 615207 but was never saved: saved now","ms":504}] | err network down (simulated)
+#19 net-guard kill=null bal=4204 sub=22585 saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 615212 but was never saved: saved now","ms":526}] | err network down (simulated)
+#20 net-guard kill=null bal=4211 sub=21905 saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 615217 but was never saved: saved now","ms":516}] | err network down (simulated)
+#21 net-plain kill=null bal=3650 sub=29416 saved=null -> LOST (on chain, not saved) | err network down (simulated)
+#22 close-guard kill=6515 bal=3954 sub=null saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 615237 but was never saved: saved now","ms":14384}]
+#23 close-plain kill=null bal=4272 sub=23341 saved=23737 -> landed+saved
+#24 close-guard kill=null bal=3942 sub=21945 saved=22402 -> landed+saved | []
+#25 close-guard kill=22568 bal=4740 sub=null saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 615250 but was never saved: saved now","ms":507}]
+#26 close-guard kill=13664 bal=3956 sub=null saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 615254 but was never saved: saved now","ms":6055}]
+#27 close-guard kill=25054 bal=3905 sub=24983 saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 615258 but was never saved: saved now","ms":496}]
+#28 close-plain kill=19900 bal=3853 sub=null saved=null -> LOST (on chain, not saved)
+#29 close-plain kill=null bal=4002 sub=25110 saved=25517 -> landed+saved
+#30 close-plain kill=9456 bal=3814 sub=null saved=null -> LOST (on chain, not saved)
+log /tmp/pv/trials-2026-12-19T202425045Z.jsonl

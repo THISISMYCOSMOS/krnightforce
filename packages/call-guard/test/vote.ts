@@ -17,6 +17,7 @@ import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-pu
 import { httpClientProofProvider } from '@midnightntwrk/midnight-js-http-client-proof-provider';
 import { NodeZkConfigProvider } from '@midnightntwrk/midnight-js-node-zk-config-provider';
 import { deployContract, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
+import { LedgerTransaction } from '@midnightntwrk/midnight-js-types';
 import { CompiledContract } from '@midnightntwrk/midnight-js-protocol/v9/compact-js';
 import { ContractState } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
 import * as RT from '@midnight-ntwrk/compact-runtime';
@@ -62,9 +63,18 @@ function cuttable(p: any) {
   return new Proxy(p, { get(t, k) { const v = t[k]; return typeof v !== 'function' ? v : (...a: unknown[]) => offline ? new Promise((_r, rej) => setTimeout(() => rej(new Error('network down (simulated)')), 3000)) : v.apply(t, a); } });
 }
 const logger = pino({ level: process.env.LOGLEVEL ?? 'warn' });
-const wallet = await MidnightWalletProvider.build(logger, env as any, SEED);
+// WALLET_URL: use the long-lived wallet daemon (test/wallet-daemon.ts), like a browser DApp uses Lace.
+async function remoteWallet(url: string) {
+  const call = async (p: string, b?: unknown) => { const r = await fetch(url + p, { method: b ? 'POST' : 'GET', body: b ? JSON.stringify(b) : undefined }); const j = await r.json(); if (!r.ok) throw new Error('wallet: ' + j.error); return j; };
+  const k = await call('/keys');
+  return { supportedEras: ['v9'], getCoinPublicKey: () => k.coin, getEncryptionPublicKey: () => k.enc,
+    balanceTx: async (tx: any, ttl?: Date) => { const j = await call('/balance', { era: tx.era, hex: Buffer.from(tx.serialize()).toString('hex'), ttl: ttl?.toISOString() }); return LedgerTransaction.fromBytes(j.era, 'Finalized', Buffer.from(j.hex, 'hex')); },
+    submitTx: async (tx: any) => (await call('/submit', { era: tx.era, hex: Buffer.from(tx.serialize()).toString('hex') })).txId,
+    stop: async () => {} };
+}
+const wallet: any = process.env.WALLET_URL ? await remoteWallet(process.env.WALLET_URL) : await MidnightWalletProvider.build(logger, env as any, SEED);
 if (process.argv[2] === 'address') { console.log('ADDRESS', (wallet as any).unshieldedKeystore.getBech32Address().asString()); process.exit(0); }
-await wallet.start(true);
+if (!process.env.WALLET_URL) await wallet.start(true);
 const zk = new NodeZkConfigProvider(ZK);
 const providers: any = createMidnightProviders({
   privateStateProvider: levelPrivateStateProvider({ privateStateStoreName: 'ps', signingKeyStoreName: 'ps-signing-keys',

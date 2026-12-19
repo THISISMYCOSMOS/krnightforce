@@ -1,0 +1,29 @@
+adopt [{"t":622,"adopted":true}]
+#1 net-guard kill=null bal=4231 sub=24743 saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 614798 but was never saved: saved now","ms":549}] | err network down (simulated)
+#2 net-plain kill=null bal=4103 sub=29072 saved=null -> LOST (on chain, not saved) | err network down (simulated)
+#3 close-guard kill=16845 bal=4018 sub=null saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 614809 but was never saved: saved now","ms":1254}]
+#4 close-guard kill=23575 bal=4006 sub=null saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 614813 but was never saved: saved now","ms":9414}]
+#5 net-guard kill=null bal=4522 sub=30210 saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 614818 but was never saved: saved now","ms":513}] | err network down (simulated)
+#6 net-guard kill=null bal=3905 sub=23602 saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 614823 but was never saved: saved now","ms":506}] | err network down (simulated)
+#7 close-plain kill=11284 bal=4127 sub=null saved=null -> not landed, consistent
+#8 net-guard kill=null bal=null sub=null saved=null -> not landed, consistent | [] | err balanceTx rejected the transaction (circuit 'use'). The provider's own failure is on `cause`, with its message redacted of anything that could carry transaction or witness material; read the provider'
+#9 net-guard kill=null bal=null sub=null saved=null -> LOST (on chain, not saved) | [] | err failed assert: not the current holder
+#10 close-guard kill=null bal=4070 sub=25784 saved=26188 -> landed+saved | []
+#11 base kill=null bal=4346 sub=26737 saved=27132 -> landed+saved | []
+#12 close-plain kill=21867 bal=4408 sub=null saved=null -> LOST (on chain, not saved)
+#13 net-guard kill=null bal=4422 sub=26340 saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 614847 but was never saved: saved now","ms":586}] | err network down (simulated)
+#14 close-plain kill=null bal=3815 sub=22052 saved=22446 -> landed+saved
+#15 close-plain kill=null bal=4047 sub=27070 saved=27539 -> landed+saved
+#16 base kill=null bal=4103 sub=28323 saved=28764 -> landed+saved | []
+#17 close-plain kill=null bal=3887 sub=25496 saved=25915 -> landed+saved
+#18 net-plain kill=null bal=3693 sub=23069 saved=null -> LOST (on chain, not saved) | err network down (simulated)
+#19 net-plain kill=null bal=3948 sub=22258 saved=null -> LOST (on chain, not saved) | err network down (simulated)
+#20 base kill=null bal=3855 sub=24930 saved=25322 -> landed+saved | []
+#21 net-guard kill=null bal=3668 sub=26977 saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 614886 but was never saved: saved now","ms":535}] | err network down (simulated)
+#22 close-plain kill=null bal=3776 sub=22519 saved=22916 -> landed+saved
+#23 net-plain kill=null bal=3633 sub=21802 saved=null -> LOST (on chain, not saved) | err network down (simulated)
+#24 net-guard kill=null bal=3762 sub=23335 saved=null -> landed+saved | [{"outcome":"stored","detail":"landed in block 614900 but was never saved: saved now","ms":534}] | err network down (simulated)
+#25 close-guard kill=null bal=3967 sub=23788 saved=24190 -> landed+saved | []
+#26 close-guard kill=null bal=3956 sub=27160 saved=27606 -> landed+saved | []
+#27 close-plain kill=null bal=3818 sub=24125 saved=24547 -> landed+saved
+#28 close-plain kill=15574 bal=3605 sub=null saved=null -> not landed, consistent
