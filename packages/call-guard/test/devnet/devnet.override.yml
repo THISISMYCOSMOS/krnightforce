@@ -1,0 +1,9 @@
+services:
+  proof-server:
+    environment:
+      RUST_BACKTRACE: 'full'
+      SSL_CERT_FILE: '/certs/ca-bundle.crt'
+      SSL_CERT_DIR: '/certs'
+    volumes:
+      - ./certs:/certs:ro
+      - ./zk-params:/var/cache/midnight/zk-params

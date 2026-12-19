@@ -1,0 +1,9 @@
+node_modules/
+test/devnet/certs/
+test/devnet/zk-params/
+test/voting/managed/
+test/vote-addr.txt
+test/voting/voting.compact
+test/voting/witnesses.ts
+package-lock.json
+.preview-seed
