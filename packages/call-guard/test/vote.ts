@@ -69,11 +69,12 @@ const cutNow = (why: string) => {
   } else { log(`${why} -> tab closed now`); process.exit(137); }
 };
 const guard = createCallGuard(providers, {
+  indexerUri: `http://localhost:${IDX}/api/v4/graphql`,
   journal: new FileJournalStore(path.join(process.cwd(), 'call-guard-journal'), 'Device-Journal-Pass#2026!'),
   onEvent: (e) => {
     if (e.kind === 'journal') { log(`journal ${e.entry.id.slice(0, 8)} written (${e.entry.circuitId})`); if (CUT === 'before-submit') cutNow('before submit'); }
     if (e.kind === 'submitted') { log(`submitted ${e.entry.txIds?.[0]?.slice(0, 12)}…`); if (CUT === 'after-submit' || CUT === 'net') cutNow('after submit'); }
-    if (e.kind === 'settled') log(`settled ${e.entry.id.slice(0, 8)}: ${e.outcome} — ${e.detail} (${(e.ms / 1000).toFixed(2)} s)`);
+    if (e.kind === 'settled') log(`settled ${('id' in e.entry ? e.entry.id : e.entry.key).slice(0, 8)}: ${e.outcome} — ${e.detail} (${(e.ms / 1000).toFixed(2)} s)`);
   },
 });
 const addr = () => fs.readFileSync(ADDR, 'utf8').trim();
@@ -112,7 +113,7 @@ try {
   else if (cmd === 'commit') args[1] === '--plain' ? await plain('voteCommit', [args[0] === 'yes']) : await guarded('voteCommit', [args[0] === 'yes']);
   else if (cmd === 'reveal') args[0] === '--plain' ? await plain('voteReveal') : await guarded('voteReveal');
   else if (cmd === 'reconcile') { const r = await guard.reconcile(); if (!r.length) log('reconcile: nothing journaled'); }
-  else if (cmd === 'doctor') { const p = await guard.pending(); log(p.length ? p.map((e) => `${e.id.slice(0, 8)} ${e.circuitId} phase=${e.phase} tx=${e.txIds?.[0]?.slice(0, 12) ?? '-'} ttl=${e.ttl ?? '-'}`).join('\n') : 'doctor: nothing journaled'); }
+  else if (cmd === 'doctor') { const p = (await guard.pending()).entries; log(p.length ? p.map((e) => `${e.id.slice(0, 8)} ${e.circuitId} phase=${e.phase} tx=${e.txIds?.[0]?.slice(0, 12) ?? '-'} ttl=${e.ttl ?? '-'}`).join('\n') : 'doctor: nothing journaled'); }
   else if (cmd === 'state') { const l: any = await ledger(); const p = await local();
     log(`ledger state=${['setup', 'commit', 'reveal', 'final'][l.state]} yes=${l.yes} no=${l.no} | local voterState=${p ? ['initial', 'committed', 'revealed'][p.voterState] : 'NONE'} vote=${p?.vote}`); }
   else throw new Error('cmd?');
