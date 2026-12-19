@@ -6,3 +6,4 @@ test/vote-addr.txt
 test/voting/voting.compact
 test/voting/witnesses.ts
 package-lock.json
+.preview-seed
