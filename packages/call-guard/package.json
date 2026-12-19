@@ -1,0 +1,30 @@
+{
+  "name": "@proof-kit/call-guard",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Keeps a Midnight contract call whole: journal before proving, settle after a cut-off submit.",
+  "main": "src/index.ts",
+  "bin": { "call-guard": "bin/call-guard.ts" },
+  "scripts": {
+    "test": "node test/settle.unit.ts && node test/journal.unit.ts"
+  },
+  "engines": { "node": ">=22.18" },
+  "peerDependencies": {
+    "@midnightntwrk/midnight-js-contracts": "^6.0.0",
+    "@midnightntwrk/ledger-v9": "*"
+  },
+  "devDependencies": {
+    "@midnight-ntwrk/compact-runtime": "^0.22.0",
+    "@midnightntwrk/midnight-js-contracts": "^6.0.0",
+    "@midnightntwrk/midnight-js-http-client-proof-provider": "^6.0.0",
+    "@midnightntwrk/midnight-js-indexer-public-data-provider": "^6.0.0",
+    "@midnightntwrk/midnight-js-level-private-state-provider": "^6.0.0",
+    "@midnightntwrk/midnight-js-node-zk-config-provider": "^6.0.0",
+    "@midnightntwrk/midnight-js-types": "^6.0.0",
+    "@midnightntwrk/midnight-js-utils": "^6.0.0",
+    "@midnightntwrk/testkit-js": "^6.0.0",
+    "pino": "^10.4.0",
+    "ws": "*"
+  }
+}
