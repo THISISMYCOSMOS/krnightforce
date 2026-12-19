@@ -34,3 +34,4 @@ catch (e) { if (e instanceof CallNotStoredError) showPending(e.outcome, e.retryA
 ## 시험
 - `npm test`: 판정 13가지, callTx 예외 경로 12가지(가짜 SDK·체인), 일지 암호화·동시 생성·못 읽는 파일. 37개.
 - 로컬 devnet: `docker compose -f test/devnet/devnet.yml up -d`, `COMPACTC=... test/fetch-voting.sh`(남이 만든 투표 DApp을 받아 컴파일, 라이선스가 없어 저장소에 안 넣음), 장치 폴더마다 `node test/vote.ts ...`. 기록은 `test/logs/*.txt`.
+- Preview 실제 망(`test/wallet-daemon.ts` + `test/trials.ts`): 호출 도중 무작위 시점에 끊으면 일반 SDK 12/12 분실, call-guard 13/13 복구. 거래가 떠난 뒤 저장까지 중앙값 21.5초. `test/logs/preview-RESULT.md`.
