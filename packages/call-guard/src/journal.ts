@@ -1,35 +1,62 @@
-// The submit journal: one entry per guarded call, written BEFORE anything is proven or sent.
+// The submit journal: at most ONE entry per (contract address, private state id), written BEFORE anything is
+// proven or sent. The entry's file name is a hash of that pair and is created exclusively, so two calls on the
+// same private state (two processes, two concurrent calls) cannot both be open: this is what stops the
+// "second save overwrites the first change" case (midnight-js #1690).
 // It holds the candidate private state, so it is encrypted like the SDK's own store (AES-256-GCM).
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync, createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, rmSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, rmSync, existsSync, openSync, writeSync, closeSync } from 'node:fs';
 import path from 'node:path';
 import { encode, decode } from './codec.ts';
 
 export type Phase =
-  | 'built'       // unproven tx built, nothing sent: safe to drop
-  | 'submitting'  // tx ids known, handed to the node (it may or may not have arrived)
-  | 'submitted';  // node accepted it; waiting for the block
+  | 'reserved'    // slot taken, nothing built yet: safe to drop once the owner is gone
+  | 'built'       // unproven tx built, nothing sent: safe to drop once the owner is gone
+  | 'submitting'  // tx ids and TTL known, handed to the node (it may or may not have arrived): only the chain decides
+  | 'submitted';  // node accepted it: only the chain decides
+
+export interface Owner { pid: number; host: string; run: string }
 
 export interface JournalEntry {
-  id: string;
+  key: string;             // hash(contractAddress, privateStateId): the file name, one open call per pair
+  id: string;              // this call, for logs
   contractAddress: string;
   privateStateId: string;
   circuitId: string;
   phase: Phase;
-  prevHash: string;        // hash of the stored private state when the call started
-  nextPrivateState: unknown; // what the store must hold if the call lands
+  owner: Owner;            // who is running the call; only matters before submit
+  prevHash?: string;       // hash of the stored private state when the call started
+  nextHash?: string;       // hash of nextPrivateState (lets reconcile see "already saved")
+  nextPrivateState?: unknown; // what the store must hold if the call lands
   txIds?: string[];        // every identifier of the finalized tx, known before submit
-  ttl?: string;            // ISO; after this (plus a margin) the tx can no longer land
+  ttl?: string;            // ISO; once CHAIN time passes it (plus a margin) the tx can no longer land
   createdAt: string;
   updatedAt: string;
 }
 
-export interface JournalStore {
-  put(e: JournalEntry): Promise<void>;
-  get(id: string): Promise<JournalEntry | null>;
-  list(): Promise<JournalEntry[]>;
-  remove(id: string): Promise<void>;
+export class JournalUnreadableError extends Error {
+  key: string;
+  constructor(key: string, cause: unknown) {
+    super(`call-guard: journal entry ${key.slice(0, 12)}… cannot be read (wrong password or damaged file): ${String((cause as Error)?.message ?? cause).slice(0, 120)}. Calls on this private state are blocked until it is fixed or removed with discard().`);
+    this.key = key;
+  }
 }
+
+export interface JournalList { entries: JournalEntry[]; unreadable: { key: string; error: string }[] }
+
+export interface JournalStore {
+  /** Write e only if no entry with e.key exists. Atomic. Returns false if one exists. */
+  create(e: JournalEntry): Promise<boolean>;
+  /** Overwrite the entry with e.key. */
+  put(e: JournalEntry): Promise<void>;
+  /** null if none. Throws JournalUnreadableError if it exists but cannot be read. */
+  get(key: string): Promise<JournalEntry | null>;
+  /** Every entry; unreadable ones are reported, never thrown, so one bad file does not block other contracts. */
+  list(): Promise<JournalList>;
+  remove(key: string): Promise<void>;
+}
+
+export const keyOf = (contractAddress: string, privateStateId: string): string =>
+  createHash('sha256').update(`${contractAddress}\u0000${privateStateId}`).digest('hex');
 
 export const stateHash = (s: unknown): string =>
   createHash('sha256').update(s === null || s === undefined ? 'null' : encode(s)).digest('hex');
@@ -46,41 +73,66 @@ function open(key: Buffer, box: { iv: string; tag: string; data: string }): stri
   return Buffer.concat([d.update(Buffer.from(box.data, 'base64')), d.final()]).toString('utf8');
 }
 
-/** One encrypted file per entry, written atomically (tmp + rename), so a crash never leaves half an entry. */
+/** One encrypted file per (contract, private state). create() uses O_EXCL; put() writes tmp + rename. */
 export class FileJournalStore implements JournalStore {
   private dir: string;
-  private key: Buffer;
+  private k: Buffer;
   constructor(dir: string, password: string) {
     if (!password || password.length < 12) throw new Error('journal password must be at least 12 characters');
     this.dir = dir;
     mkdirSync(dir, { recursive: true });
     const saltFile = path.join(dir, 'salt');
     if (!existsSync(saltFile)) writeFileSync(saltFile, randomBytes(32).toString('hex'));
-    this.key = scryptSync(password, Buffer.from(readFileSync(saltFile, 'utf8').trim(), 'hex'), 32);
+    this.k = scryptSync(password, Buffer.from(readFileSync(saltFile, 'utf8').trim(), 'hex'), 32);
   }
-  private file(id: string) { return path.join(this.dir, `${id}.entry`); }
+  private file(key: string) { return path.join(this.dir, `${key}.entry`); }
+  private box(e: JournalEntry) { return JSON.stringify({ v: 2, ...seal(this.k, encode(e)) }); }
+  async create(e: JournalEntry) {
+    let fd: number;
+    try { fd = openSync(this.file(e.key), 'wx'); } catch (err: any) { if (err?.code === 'EEXIST') return false; throw err; }
+    try { writeSync(fd, this.box(e)); } finally { closeSync(fd); }
+    return true;
+  }
   async put(e: JournalEntry) {
-    const tmp = this.file(e.id) + '.tmp';
-    writeFileSync(tmp, JSON.stringify({ v: 1, ...seal(this.key, encode(e)) }));
-    renameSync(tmp, this.file(e.id));
+    const tmp = `${this.file(e.key)}.${process.pid}.tmp`;
+    writeFileSync(tmp, this.box(e));
+    renameSync(tmp, this.file(e.key));
   }
-  async get(id: string) {
-    if (!existsSync(this.file(id))) return null;
-    return decode<JournalEntry>(open(this.key, JSON.parse(readFileSync(this.file(id), 'utf8'))));
+  async get(key: string) {
+    let raw: string;
+    try { raw = readFileSync(this.file(key), 'utf8'); } catch (err: any) { if (err?.code === 'ENOENT') return null; throw err; }
+    // An empty file is a create() cut between open and write (a crash in that instant): nothing was built, so none.
+    if (raw.trim() === '') return null;
+    try { return decode<JournalEntry>(open(this.k, JSON.parse(raw))); }
+    catch (err) { throw new JournalUnreadableError(key, err); }
   }
   async list() {
-    const ids = readdirSync(this.dir).filter((f) => f.endsWith('.entry')).map((f) => f.slice(0, -6));
-    const out: JournalEntry[] = [];
-    for (const id of ids) { const e = await this.get(id); if (e) out.push(e); }
-    return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const out: JournalList = { entries: [], unreadable: [] };
+    for (const f of readdirSync(this.dir).filter((f) => f.endsWith('.entry'))) {
+      const key = f.slice(0, -6);
+      try { const e = await this.get(key); if (e) out.entries.push(e); }
+      catch (err) { out.unreadable.push({ key, error: String((err as Error).message).slice(0, 200) }); }
+    }
+    out.entries.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return out;
   }
-  async remove(id: string) { rmSync(this.file(id), { force: true }); }
+  async remove(key: string) { rmSync(this.file(key), { force: true }); }
 }
 
 export class MemoryJournalStore implements JournalStore {
-  private m = new Map<string, string>();
-  async put(e: JournalEntry) { this.m.set(e.id, encode(e)); }
-  async get(id: string) { const s = this.m.get(id); return s ? decode<JournalEntry>(s) : null; }
-  async list() { return [...this.m.values()].map((s) => decode<JournalEntry>(s)); }
-  async remove(id: string) { this.m.delete(id); }
+  m = new Map<string, string>();
+  async create(e: JournalEntry) { if (this.m.has(e.key)) return false; this.m.set(e.key, encode(e)); return true; }
+  async put(e: JournalEntry) { this.m.set(e.key, encode(e)); }
+  async get(key: string) {
+    const s = this.m.get(key); if (s === undefined) return null;
+    try { return decode<JournalEntry>(s); } catch (err) { throw new JournalUnreadableError(key, err); }
+  }
+  async list() {
+    const out: JournalList = { entries: [], unreadable: [] };
+    for (const key of this.m.keys()) {
+      try { const e = await this.get(key); if (e) out.entries.push(e); } catch (err) { out.unreadable.push({ key, error: String((err as Error).message) }); }
+    }
+    return out;
+  }
+  async remove(key: string) { this.m.delete(key); }
 }

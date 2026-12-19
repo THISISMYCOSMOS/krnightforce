@@ -1,13 +1,13 @@
 {
   "name": "@proof-kit/call-guard",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
   "type": "module",
   "description": "Keeps a Midnight contract call whole: journal before proving, settle after a cut-off submit.",
   "main": "src/index.ts",
   "bin": { "call-guard": "bin/call-guard.ts" },
   "scripts": {
-    "test": "node test/settle.unit.ts && node test/journal.unit.ts"
+    "test": "node test/settle.unit.ts && node test/journal.unit.ts && node test/calltx.unit.ts"
   },
   "engines": { "node": ">=22.18" },
   "peerDependencies": {
