@@ -6,6 +6,12 @@ Proof Kit이 "제대로 짰나"를 본다면, 이건 "제대로 실행됐나"를
 ## 왜
 midnight-js `submitTx`는 블록에 들어간 걸 확인한 **뒤에야** 새 비공개 상태를 저장해요. 그 사이에 탭이 닫히거나 연결이 끊기면 거래는 체인에 들어갔는데 기기엔 옛 상태가 남고, 다음 호출부터 계속 실패해요(SDK 문서도 "Private state updates are NOT stored"라고 적어 둠). midnight-js #807(Durable Transactions)이 이 문제를 다루지만 4월부터 구현이 없어요. call-guard는 그 참조 구현을 목표로 해요. 공식이 흡수하면 그걸 쓰면 돼요.
 
+## 문서
+- [docs/SCOPE.md](docs/SCOPE.md): 지금 만들 것, 나중, 안 할 것
+- [docs/API.md](docs/API.md): API 명세 v0, 일지 형식 v1
+- [docs/RULES.md](docs/RULES.md): 깨면 안 되는 규칙
+- [docs/FLOW.md](docs/FLOW.md): 전체 흐름, 사용자 흐름
+
 ## 쓰는 법
 ```ts
 import { createCallGuard, FileJournalStore } from '@proof-kit/call-guard';
