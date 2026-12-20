@@ -146,3 +146,62 @@
 - 영상은 프레임 8장만 봤어요. 전 구간을 이어서 보지는 않았어요.
 - #807 페이지와 npm은 다시 조회하지 않았어요(읽기 기록 `807-check.md`를 믿음).
 - `README.md`의 "쓰는 법"·"결과 9종"·불변 조건 남은 틈 목록, `DESIGN.md`, `INVARIANTS.md`는 이번 범위가 아니에요(F~F5에서 봄).
+
+---
+
+# 2회차 (마지막 회차)
+
+- 검토자: Fable(독립 검토). 2026-12-20.
+- 본 커밋: `e77680c`. 본 범위는 `git diff bca0c0e e77680c`뿐이에요(10개 파일). `src/`는 이 구간에서 바뀌지 않았어요.
+- 이 절만 덧붙였고 다른 파일은 고치지 않았어요. 커밋도 하지 않았어요.
+
+## 결론: 채택 (필수 0개)
+
+1회차 필수 3개가 모두 맞게 반영됐어요. 고친 글에서 새 오류나 과장은 찾지 못했어요. 아래 권장 4개는 채택을 막지 않아요.
+
+## 필수 3개 확인
+
+| 필수 | 결과 | 확인한 것 |
+|---|---|---|
+| 1. 판 이름 | 반영됨 | 실행: `git show cd83ca5:…/package.json`과 `61ff2ce`는 `0.1.0-rc1`, `97965a6`은 `0.1.0-rc4`. `SUBMISSION.md:23, :28, :30, :37, :42, :73, :78, :80, :87, :92, :116`, `README.md:363`이 1회차 표의 글과 같아요. "0.1.0 판", "0.1.0 build", "0.1.0 재시험"은 제출 문서에 0건이에요(실행: grep). `browser-devnet-F.txt:1-2`가 "0.1.0-rc1 … HEAD 61ff2ce"예요 |
+| 2. 영문 README 한계 | 반영됨 | `README.en.md:202-203`에 11·12가 들어갔어요. 근거 대조: `3arm-RESULT.md:15`(C 2/2 막힘), `:25`(33줄), `:33`(0.0.2 + 조회 시간 제한), `:37`(칸당 1~4회), `:39`(모델이 개발자 역할). `.github/workflows/`에는 `ci-proof-kit.yml` 하나예요(실행: `ls`). `README.md:351`에 CI 문장, `SUBMISSION.md:95`는 "12-item"이에요 |
+| 3. #807 댓글 | 반영됨 | `807-comment.md:19`를 `src/guard.ts`·`src/core/decide.ts`와 맞췄어요. 다음 상태는 증명 전에 적어요(`guard.ts:295`, 그 뒤 `:328`의 `submitTxAsync`가 증명·제출). 거래 번호와 TTL은 지갑에 넘기기 직전에 적어요(`guard.ts:316`, 넘기는 호출은 `:319`). 조회 실패는 `offline`으로 두고 지우지 않아요(`decide.ts`의 `!o.chain.ok`). 넘긴 항목을 버리는 길은 체인 시간이 TTL + 여유를 넘고, 번호가 없거나 `FailEntirely`일 때뿐이에요(기본 설정). `FailFallible`은 버리지 않아요. 넘기기 전 단계(`reserved`·`built`) 항목은 체인에 묻지 않고 버려요. 점검 줄 `[링크]`도 `:37`에 있어요 |
+
+`SUBMISSION.md:37, :87`의 "판정·인덱서 조회 코드가 rc4와 같음"도 확인했어요: `git diff 97965a6 695617b --stat -- src`는 `guard.ts` 하나예요(실행).
+
+## 꾸러미 `files` 변경
+
+실행: `npm pack --dry-run --ignore-scripts --json`(작업 트리를 건드리지 않으려고 prepack 빌드는 건너뛰고 이미 있는 `dist/`를 썼어요).
+
+- 파일 49개, 127,675 B, 풀면 387,530 B. `test/logs/pack-0.1.0.txt`(49개, 127.7 kB, 387.5 kB)와 같아요.
+- `dist/` 밖 파일은 9개예요: `DESIGN.md`, `LICENSE`, `README.md`, `README.en.md`, `package.json`, `docs/DECISIONS.md`, `docs/INVARIANTS.md`, `docs/JOURNAL-FORMAT.md`, `docs/WHEN-NOT.md`.
+- `FABLE-REVIEW*`, `docs/outbound`, `test/`, `src/`, `SUBMISSION`, `CRITERIA-EVIDENCE`, `WORK-TRACKS`, `CODEX-ASTRA-TRIAGE`는 0개예요. 이 검토 파일도 실리지 않아요.
+- `main`, `types`, `bin`, `exports` 4개 경로가 모두 꾸러미 안에 있어요. 쓰는 사람에게 깨지는 것은 없어요.
+- 실린 문서의 상대 링크 중 꾸러미 안에서 안 열리는 것은 `DESIGN.md:107` → `docs/CRITERIA-EVIDENCE.md` 하나예요. 점검표가 이미 적어 뒀어요. README 변경 기록과 DESIGN이 `docs/FABLE-REVIEW-F4.md` 같은 이름을 글자로만 부르는 곳이 있지만 링크가 아니에요.
+
+## C-H1 표 (바뀐 줄 골라 봄, 어긋남 0)
+
+- `README.en.md` 줄 번호 옮김: `:202`, `:203`, `:205`, `:222`, `:228`이 표의 내용과 같은 줄이에요.
+- `docs/DEMO.md:44` 줄의 근거 `src/guard.ts:134`는 `opts.ttlMarginMs ?? 120_000`이에요.
+- `docs/DEMO.md:24` 줄의 시각: `demo-run-0.1.0.txt:36`(34.0초), `:39`(51.3초), `:43`(63.2초), `:51`(73.5초), `:64`(100.3초).
+- `SUBMISSION.md:30, :80` 줄의 씨앗: `twoproc-F5.txt`는 144789 하나예요. 7개는 `twoproc-fixed`, `-fixed2`, `-F`, `-F2`, `-F3`, `-F4`, `-F5`의 서로 다른 씨앗 7개이고 모두 3경우 50/50이에요(실행).
+- C-U1 줄 "59 − 내부 문서 10개 = 49": 뺀 10개 이름이 `pack-0.1.0.txt` 머리 줄과 같아요.
+
+## 남은 메모 세 개에 대한 판단
+
+1. **`SUBMISSION.md:13` "12/20 R01 해석상 탈락 사유가 아니에요".** 받아들일 수 있어요. 사실을 틀리게 전하지 않고, 한국어 쪽은 바로 윗줄 제목에 "(R01)"이 있어요. 다만 읽는 사람이 확인할 수 없는 내부 판단을 근거로 대는 글이라 영어 쪽처럼 바꾸면 더 좋아요(권장 2).
+2. **`README.en.md:222` "× 7 seeds".** 받아들일 수 있어요. 씨앗 7개 모두 50/50은 사실이고 근거 칸이 "`twoproc-F5.txt` and earlier"라 여러 판의 합계임이 보여요. 그래도 `SUBMISSION.md:80`과 글이 달라서 한 줄 맞추기를 권해요(권장 1).
+3. **`SUBMISSION.md:63` "not as a problem unique to Midnight".** 받아들일 수 있어요. 과장을 부정하는 문장이고 Miden 이야기와 맞아요. C-H3이 막는 것은 그 말을 주장으로 쓰는 것이에요. 정정: 1회차에서 "`unique to Midnight`이 걸린 곳은 `807-comment.md:8`뿐"이라고 적었는데, 이 줄도 걸려요(부정문이라 해당 없음).
+
+## 권장 (채택을 막지 않음)
+
+1. `README.en.md:222` 결과 칸을 `3 cases × 50 rounds, all 50/50 on each of 7 seeds (1 seed on the final code, 6 on earlier builds): landed-state overwrite 0, landed tx dropped 0`으로. 줄 수가 안 바뀌어요.
+2. `SUBMISSION.md:13`의 "같은 구조를 가진 Miden 같은 체인에서 유지되는 것은 12/20 R01 해석상 탈락 사유가 아니에요."를 `같은 구조를 가진 Miden 같은 체인에서는 틈이 그대로 있어요. 그래도 논증은 약해지지 않아요. 기준은 이 메커니즘이 없는 체인에서 가치가 사라지느냐예요.`로.
+3. `807-comment.md:19`를 보내기 전에 두 곳을 더 정확히(1회차에 제가 준 글의 틈이에요). `it is dropped only when` → `by default it is dropped only when`(선택 사항 `fastDrop`은 `FailEntirely`를 TTL 전에 버려요, `decide.ts`). 마지막 문장 → `An entry that has no transaction id yet (the call stopped before the hand-over step) is dropped without asking the chain, once the process that wrote it is gone.`(번호를 적은 뒤 넘기기 전에 죽은 `submitting` 항목은 체인에 묻고, 주인이 살아 있으면 `busy`로 둬요.) 지금 글도 더 조심하는 쪽으로만 어긋나서 보내는 것을 막지는 않아요.
+4. `docs/DEMO.md:33`의 내레이션은 "같은 단계"로 고쳤지만 녹화된 영상 자막은 "같은 순간"(`demo/run.ts:179`) 그대로예요. `DEMO.md:4`와 `SUBMISSION.md:52, :102`의 영어 메모가 이 차이를 밝혀서 그대로 둬도 돼요. 1회차 권장 8(가지 주소 링크, 영상 공개 주소)은 PR 병합 뒤에 할 일로 남아 있어요.
+
+## 하지 않은 것
+
+- 시험과 prepack 빌드는 돌리지 않았어요. `dist/`는 이미 있던 것을 썼어요.
+- 영상은 다시 보지 않았어요. #807 페이지와 npm도 다시 조회하지 않았어요.
+- `git diff bca0c0e e77680c` 밖의 글은 다시 읽지 않았어요.

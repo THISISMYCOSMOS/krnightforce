@@ -219,7 +219,7 @@ Log paths are in the repository (`test/` is not in the package).
 |---|---|---|
 | `npm test` (fake SDK/chain, properties, model) | ok 139, not ok 0; model test 30000 random scenarios passed | `test/logs/npm-test-F5.txt`, `test/logs/npm-test-0.1.0.txt` |
 | Mutation test | 12/12 documented mutants caught (extra probes 21/21) | `test/logs/mutants-F5.txt` |
-| Two OS processes, same file journal | 3 cases × 50 rounds × 7 seeds, all 50/50: landed-state overwrite 0, landed tx dropped 0 | `test/logs/twoproc-F5.txt` and earlier |
+| Two OS processes, same file journal | 3 cases × 50 rounds, all 50/50 on each of 7 seeds (1 seed on the final code, 6 on earlier builds): landed-state overwrite 0, landed tx dropped 0 | `test/logs/twoproc-F5.txt` and earlier |
 | Real Chromium (close, reload, renderer crash, kill, two tabs, two accounts) | 8/8 | `test/logs/browser-B3-F5.txt` |
 | Browser journal plaintext | 0 hits in IndexedDB and profile files (control run found them) | `test/logs/browser-plaintext-F5.txt` |
 | Real indexer assumptions (read-only) | Preview 8/8, local devnet 8/8, 100 consecutive reads without mismatch | `test/logs/indexer-live-F5.txt`, `test/logs/indexer-live-devnet-F5.txt` |
