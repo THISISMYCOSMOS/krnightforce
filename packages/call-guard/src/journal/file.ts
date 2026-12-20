@@ -9,7 +9,8 @@
 //    and the rename/unlink by another put/remove (T3 bug 2). create() takes no lock: it can only add a name that does
 //    not exist, and put()/remove() never re-create a name under the lock except through link() (EEXIST = not ours).
 //  - hold(): the guard's cross-process per-key lock (<key>.hold) for a whole callTx / settle (I18). Non-blocking:
-//    null when another live process holds it.
+//    null when another live process holds it. The holder rewrites its time every holdStaleMs / 3, so only a hold
+//    nobody refreshes (dead holder on another host, a frozen process) is ever broken by age.
 //  A lock whose holder is provably gone (same host and the pid is dead or was reused by this run, written before the
 //  last boot) or older than its bound (other hosts can't be checked) is broken with rename-verify (see breakStale).
 // Durability (I3): data is fsynced before it is made visible (tmp fsync, then link / rename), and the directory is
@@ -45,7 +46,8 @@ function linkNew(final: string, data: string, sync: boolean): boolean {
   finally { rmSync(tmp, { force: true }); }
 }
 
-/** Debris: an empty .entry file is only left by a crash inside create() of call-guard <= 0.1.0-rc1 (open 'wx', then write).
+/** Debris: an empty .entry file is only left by a crash inside create() of call-guard before T10 round 2 (the first
+ *  0.1.0-rc1 package: open 'wx', then write).
  *  The current create() never shows an empty file, but an old process may still be inside that window, so an empty file
  *  counts as debris only once it is older than this. */
 export const EMPTY_DEBRIS_MS = 60_000;
@@ -59,8 +61,9 @@ interface LockRec { pid: number; host: string; run: string; at: number }
 export interface FileJournalOptions {
   /** Open an existing journal without writing anything: no mkdir, no salt file; create/put/remove/hold throw. */
   readOnly?: boolean;
-  /** A hold (cross-process per-key lock of a callTx / settle) older than this is broken even if its holder looks alive
-   *  (another host, or a reused pid). Default 30 min, the default maxBuildMs. */
+  /** A hold (cross-process per-key lock of a callTx / settle) not refreshed for this long is broken even if its holder
+   *  looks alive (another host, a reused pid, a frozen process). A live holder refreshes it every holdStaleMs / 3.
+   *  Default 30 min, the default maxBuildMs. */
   holdStaleMs?: number;
 }
 
@@ -143,8 +146,12 @@ export class FileJournalStore implements JournalStore {
     const raw = readOrNull(this.file(key));
     // Empty: debris of an old create() crash (see EMPTY_DEBRIS_MS); nothing was built, so none.
     if (raw === null || raw.trim() === '') return null;
-    try { return decode<JournalEntry>(await unseal(await this.k, raw)); }
+    let e: JournalEntry;
+    try { e = decode<JournalEntry>(await unseal(await this.k, raw)); }
     catch (err) { throw new JournalUnreadableError(key, err); }
+    // An entry sealed for another key (a file copied or renamed in the folder) is not this private state's call.
+    if (e?.key !== key) throw new JournalUnreadableError(key, new Error(`entry key ${String(e?.key).slice(0, 12)}… does not match its file name`));
+    return e;
   }
 
   async list() {
@@ -185,9 +192,25 @@ export class FileJournalStore implements JournalStore {
   async hold(key: string): Promise<(() => Promise<void>) | null> {
     this.writable();
     const f = path.join(this.dir, `${key}.hold`);
-    const token = this.tryLock(f, this.holdStaleMs);
+    let token = this.tryLock(f, this.holdStaleMs);
     if (!token) return null;
-    return async () => this.unlock(f, token);
+    // A live holder refreshes its hold well before holdStaleMs, so only a holder that stopped (dead, frozen, other host
+    // gone) is ever broken by age; a long build/prove or wait no longer loses the lock (Fable recommendation 3).
+    const timer = setInterval(() => { try { token = this.refresh(f, token!) ?? token; } catch { /* next tick */ } }, Math.max(10, Math.floor(this.holdStaleMs / 3)));
+    (timer as any).unref?.();
+    return async () => { clearInterval(timer); this.unlock(f, token!); };
+  }
+
+  /** Rewrite our own lock file with a new time (atomic rename). null if it is no longer ours (broken and re-taken). */
+  private refresh(f: string, token: string): string | null {
+    if (readOrNull(f) !== token) return null;
+    const next = JSON.stringify({ ...this.me, at: Date.now(), n: uid() });
+    const tmp = `${f}.${uid()}.tmp`;
+    const fd = openSync(tmp, 'wx');
+    try { writeSync(fd, next); } finally { closeSync(fd); }
+    // Between the read and the rename nobody breaks it: a live same-host holder is never stale before holdStaleMs.
+    try { renameSync(tmp, f); } catch (err) { rmSync(tmp, { force: true }); throw err; }
+    return next;
   }
 
   // ---------- locks ----------

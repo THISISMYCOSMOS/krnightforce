@@ -1,0 +1,223 @@
+call-guard 0.1.0-rc2 (작업트리 f227fd1+, 커밋 전, branch claude/project-thread-m2hx9r; src/guard.ts md5 d8c29a48bf12ecce5f9c612f9884acaf) — local devnet trials, rerun at F2
+2026-12-20 12:09–12:35 UTC, F2 (C-R1). Same sequence and harness as test/logs/devnet-F.txt (runner = /tmp/t13b/run-node.sh with only the device base dir changed).
+================================================================================================
+
+Versions
+  node v22.23.5, docker 29.9.3 (same running containers as devnet-F.txt; not restarted)
+  midnightntwrk/midnight-node:2.1.101 sha256:0c1ad548d523c1109aa1f16daab1bf72dcb78c7e17b8a8c6d97424ad0eba7b8a
+  midnightntwrk/indexer-standalone:4.4.101 sha256:119f35db548ba1c390845f215bb1e928e73038bef7c315825aee0461bd54499d
+  midnightntwrk/proof-server:9.0.2 sha256:787ef99db4b4706eb14d94ad389ca45f1c09bcdf740afecb01899bfbda63dc64
+  compactc 0.37.0 (test/voting/managed as before), midnight-js 6.0.0, ledger-v9 1.0.2, testkit-js 6.0.0
+  DApp: Tosin-webdev/midnight-voting-DApp @8e85260 via test/fetch-voting.sh, contract + witnesses unchanged.
+  test/vote.ts imports ../src (the F2 working tree, I26 value-range checks on). Its private state {secretKey: Uint8Array,
+  voterState: number, vote: boolean|null} is inside the journalable range, so no call was refused.
+
+How to run (runner script, not committed: /tmp/f2/run-node.sh; one device dir each under /tmp/f2/node/{org,d1..d5})
+  per step: (cd <device> && [CUT=...] node test/vote.ts <cmd>)   init 600 3000 (commit phase 600 s), funded seed …01.
+  Cuts as in devnet-0.1.0.txt: after-submit/before-submit = process.exit(137) in onEvent (no SIGKILL); net = indexer proxy
+  closed after 'submitted', user gives up after 8 s. Reopen = a new process in the same device directory.
+  Concurrent with this run (other wallets, same devnet): the adoption run of adopt-F2.txt (seed …02, its own contract,
+  12:15–12:22) and another branch's own seed and contract. test/vote-addr.txt (untracked) restored afterwards.
+
+Results
+  case | device | what                                         | expected                    | observed                                                       | verdict
+  1    | d1     | plain midnight-js, exit after submit         | vote lost                   | local initial vote=null; retry "Already committed this round";  | PASS (loss reproduced, control)
+       |        |                                              |                             | reveal "Not in reveal phase or not committed"                   |
+  2    | d2     | call-guard, exit after submit                | stored, reveal counts       | doctor phase=submitted; new call PendingCallError; reconcile:   | PASS
+       |        |                                              |                             | "stored — landed in block 1172; saved"; local committed;        |
+       |        |                                              |                             | reveal (also cut after submit) -> "stored — landed in block 1266"|
+  3    | d3     | call-guard, indexer network cut after submit | stored after reconnect      | reconcile (next process): "stored — landed in block 1189; saved"| PASS
+  4    | d4     | call-guard, exit before submit               | dropped, can vote again     | reconcile: "dropped — never handed to the node"; new commit     | PASS
+       |        |                                              |                             | "stored — landed in block 1230; saved", reveal counted          |
+  5    | d5     | call-guard, no cut (vote no)                 | normal                      | "stored — landed in block 1245; saved", SucceedEntirely         | PASS
+
+  5/5 PASS. call-guard side: lost 0, wrong store 0. No 'foreign', 'pending', 'offline', 'busy' or 'conflict' outcome appeared.
+  Leftover journals after the run: none on d2..d5 (doctor: "nothing journaled"; only the salt file remains).
+
+Final tally
+  ledger state=reveal yes=3 no=1 = d2 yes + d3 yes + d4 yes + d5 no; d1's yes is lost (plain SDK). Same as devnet-F.txt.
+
+Submit -> store window (uncut calls, 'submitted' -> 'settled' in one process)
+  d4 commit 1.03 s, d5 commit 1.04 s, d3 reveal 1.03 s, d4 reveal 1.04 s, d5 reveal 1.04 s -> median 1.04 s (n=5), poll-quantised
+  Reconcile after a cut: 0.11–0.12 s per stored entry, 0.00 s for the dropped one.
+  Whole guarded call (journal -> settled) 20.4–24.0 s.
+
+Raw (vote.ts output lines only; wallet-SDK INFO / RPC-CORE lines filtered out; times relative to each process start)
+------------------------------------------------------------------------------------------------
+start 2026-12-20T12:09:05Z
+=== deploy 12:09:05
+[org]   30.27s wallet synced
+[org]   48.84s deployed 42303d0f1291439dc6181965177f8555f9beef6bd058c98540e3e30148cec453
+[org] exit=0
+=== init 12:09:56
+[org]   30.19s wallet synced
+[org]   51.41s initialize OK SucceedEntirely 21.22 s
+[org] exit=0
+=== pk 12:10:50
+[d1]   30.20s wallet synced
+[d1]   30.33s PK c0aed12758cf426005bd04a3dbc2b1bae3021352b9435b018ade8bd0165dfd27
+[d1] exit=0
+[d2]   30.16s wallet synced
+[d2]   30.32s PK 47ed4462ad4e9092d278f55d4a98a07cf2d9750669934e74b89ce2e03000499d
+[d2] exit=0
+[d3]   26.51s wallet synced
+[d3]   26.61s PK 5dd8e95878d399e8b6b889d81f7a4a3324a1d85455c3096a1217e662abb6c974
+[d3] exit=0
+[d4]   29.65s wallet synced
+[d4]   29.77s PK 0167d2f429e1a9443bdd6e3f712eeb64efc33243d196351465da01b787c7cc6c
+[d4] exit=0
+[d5]   30.21s wallet synced
+[d5]   30.32s PK 6836d4f56fbd592956cd23674669a903f7dc0e176fbb891c82a26a8dbae040c2
+[d5] exit=0
+=== addVoter 12:13:28
+[org]   18.86s wallet synced
+[org]   43.83s addVoter OK SucceedEntirely 24.97 s
+[org] exit=0
+[org]   26.87s wallet synced
+[org]   45.92s addVoter OK SucceedEntirely 19.05 s
+[org] exit=0
+[org]   14.59s wallet synced
+[org]   39.55s addVoter OK SucceedEntirely 24.96 s
+[org] exit=0
+[org]   20.24s wallet synced
+[org]   45.24s addVoter OK SucceedEntirely 24.99 s
+[org] exit=0
+[org]   30.27s wallet synced
+[org]   50.77s addVoter OK SucceedEntirely 20.50 s
+[org] exit=0
+=== case 1: d1 plain SDK (no guard), process exit right after submit 12:17:26
+[d1 CUT=after-submit]   30.21s wallet synced
+[d1 CUT=after-submit]   51.20s submitted 00f8bab3ba6b…
+[d1 CUT=after-submit]   51.21s after submit -> tab closed now
+[d1 CUT=after-submit] exit=137
+[d1]   30.21s wallet synced
+[d1]   30.35s ledger state=commit yes=0 no=0 | local voterState=initial vote=null
+[d1] exit=0
+=== case 2: d2 guarded, process exit right after submitted event 12:18:52
+[d2 CUT=after-submit]   18.17s wallet synced
+[d2 CUT=after-submit]   18.60s journal b981270a written (voteCommit)
+[d2 CUT=after-submit]   42.14s submitted 004ba281f991…
+[d2 CUT=after-submit]   42.14s after submit -> tab closed now
+[d2 CUT=after-submit] exit=137
+=== d1 reopen: retry commit (plain) 12:19:37
+[d1]   15.06s wallet synced
+[d1]   15.22s ERR ContractExecutionError failed assert: Already committed this round
+[d1] exit=0
+[d2]   30.18s wallet synced
+[d2]   30.27s b981270a voteCommit phase=submitted tx=004ba281f991 ttl=2026-12-20T13:19:13.000Z
+[d2] exit=0
+=== case 3: d3 guarded, indexer network cut after submitted event (user gives up after 8 s) 12:20:27
+[d3 CUT=net]   28.62s wallet synced
+[d3 CUT=net]   28.98s journal ac2ee256 written (voteCommit)
+[d3 CUT=net]   49.44s submitted 00e908df91f7…
+[d3 CUT=net]   49.44s after submit -> network to the indexer cut now; user gives up after 8 s
+[d3 CUT=net]   57.44s closed by user
+[d3 CUT=net] exit=0
+=== d2 reopen: commit again before reconcile (expect refusal) 12:21:26
+[d2]   30.22s wallet synced
+[d2]   30.31s ERR PendingCallError call-guard: an earlier call on this private state was submitted and is not settled yet; run reconcile() ("voteCommit", journal b981270a, phase submitted).
+[d2] exit=0
+=== case 4: d4 guarded, exit right after journal (before submit) 12:21:59
+[d4 CUT=before-submit]    6.02s wallet synced
+[d4 CUT=before-submit]    6.37s journal 2e608cff written (voteCommit)
+[d4 CUT=before-submit]    6.37s before submit -> tab closed now
+[d4 CUT=before-submit] exit=137
+=== d3 reopen: reconcile 12:22:07
+[d3]   28.45s wallet synced
+[d3]   28.65s settled ac2ee256: stored — landed in block 1189; saved (0.11 s)
+[d3] exit=0
+[d3]   25.24s wallet synced
+[d3]   25.37s ledger state=commit yes=0 no=0 | local voterState=committed vote=true
+[d3] exit=0
+=== d4 reopen: reconcile then commit again 12:23:04
+[d4]   29.06s wallet synced
+[d4]   29.15s settled 2e608cff: dropped — never handed to the node (0.00 s)
+[d4] exit=0
+=== d2 reconcile 12:23:35
+[d2]   26.37s wallet synced
+[d2]   26.57s settled b981270a: stored — landed in block 1172; saved (0.12 s)
+[d2] exit=0
+[d2]   30.20s wallet synced
+[d2]   30.35s ledger state=commit yes=0 no=0 | local voterState=committed vote=true
+[d2] exit=0
+[d4]   25.65s wallet synced
+[d4]   26.07s journal a77afd7c written (voteCommit)
+[d4]   47.85s submitted 0018d695b2ac…
+[d4]   48.88s settled a77afd7c: stored — landed in block 1230; saved (23.13 s)
+[d4]   48.88s voteCommit OK SucceedEntirely 23.24 s (guarded)
+[d4] exit=0
+[d4]   30.34s wallet synced
+[d4]   30.47s ledger state=commit yes=0 no=0 | local voterState=committed vote=true
+[d4] exit=0
+=== case 5: d5 guarded, no cut (vote no) 12:25:59
+[d5]   30.32s wallet synced
+[d5]   30.66s journal 3b4e9de8 written (voteCommit)
+[d5]   53.39s submitted 00a5419f4eb1…
+[d5]   54.43s settled 3b4e9de8: stored — landed in block 1245; saved (24.02 s)
+[d5]   54.43s voteCommit OK SucceedEntirely 24.11 s (guarded)
+[d5] exit=0
+=== wait for commit deadline 12:26:56
+[org]   26.34s wallet synced
+[org]   45.83s advanceToReveal OK SucceedEntirely 19.49 s
+[org] exit=0
+=== reveal phase 12:27:43
+=== d1 (plain, lost commit) reveal 12:27:43
+[d1]   29.91s wallet synced
+[d1]   30.07s ERR ContractExecutionError failed assert: Not in reveal phase or not committed
+[d1] exit=0
+=== d2 reveal, exit right after submitted event, then doctor + reconcile 12:28:16
+[d2 CUT=after-submit]   26.68s wallet synced
+[d2 CUT=after-submit]   27.03s journal b139a765 written (voteReveal)
+[d2 CUT=after-submit]   43.45s submitted 00ee213fdfd7…
+[d2 CUT=after-submit]   43.45s after submit -> tab closed now
+[d2 CUT=after-submit] exit=137
+[d2]   30.17s wallet synced
+[d2]   30.25s b139a765 voteReveal phase=submitted tx=00ee213fdfd7 ttl=2026-12-20T13:28:45.000Z
+[d2] exit=0
+[d2]   25.49s wallet synced
+[d2]   25.70s settled b139a765: stored — landed in block 1266; saved (0.12 s)
+[d2] exit=0
+[d3]   27.08s wallet synced
+[d3]   27.43s journal bb8c1b28 written (voteReveal)
+[d3]   46.59s submitted 00ecc3db397f…
+[d3]   47.62s settled bb8c1b28: stored — landed in block 1284; saved (20.44 s)
+[d3]   47.62s voteReveal OK SucceedEntirely 20.53 s (guarded)
+[d3] exit=0
+[d4]   30.24s wallet synced
+[d4]   30.58s journal 790aaa38 written (voteReveal)
+[d4]   50.34s submitted 00a8ed00f6cf…
+[d4]   51.38s settled 790aaa38: stored — landed in block 1293; saved (21.06 s)
+[d4]   51.38s voteReveal OK SucceedEntirely 21.15 s (guarded)
+[d4] exit=0
+[d5]   30.21s wallet synced
+[d5]   30.56s journal 1957132a written (voteReveal)
+[d5]   50.99s submitted 0054edfbe35c…
+[d5]   52.03s settled 1957132a: stored — landed in block 1302; saved (21.73 s)
+[d5]   52.03s voteReveal OK SucceedEntirely 21.82 s (guarded)
+[d5] exit=0
+=== final state 12:32:38
+[org]   25.78s wallet synced
+[org]   25.95s ledger state=reveal yes=3 no=1 | local voterState=initial vote=null
+[org] exit=0
+[d2]   26.61s wallet synced
+[d2]   26.77s ledger state=reveal yes=3 no=1 | local voterState=revealed vote=true
+[d2] exit=0
+=== leftover journals check 12:33:36
+[d2]   30.17s wallet synced
+[d2]   30.17s doctor: nothing journaled
+[d2] exit=0
+[d3]   30.19s wallet synced
+[d3]   30.20s doctor: nothing journaled
+[d3] exit=0
+[d4]   26.24s wallet synced
+[d4]   26.24s doctor: nothing journaled
+[d4] exit=0
+[d5]   29.38s wallet synced
+[d5]   29.38s doctor: nothing journaled
+[d5] exit=0
+[d2] journal dir: salt 
+[d3] journal dir: salt 
+[d4] journal dir: salt 
+[d5] journal dir: salt 
+=== done 12:35:40
+end 2026-12-20T12:35:40Z

@@ -15,7 +15,7 @@
 //    stop most of these. Other runtime checks stay unless the mutation itself removes them (noted per mutation).
 //  - The unmutated copy must pass first (baseline); otherwise the run stops with an error.
 //  - A test that times out counts as a failure (caught), and is marked "timeout".
-//  - M1–M12 are the twelve named in INVARIANTS.md; C-A3 counts only those. X1–X13 are extra probes (reported apart).
+//  - M1–M12 are the twelve named in INVARIANTS.md; C-A3 counts only those. X1–X15 are extra probes (reported apart).
 import { mkdtempSync, cpSync, readFileSync, writeFileSync, symlinkSync, rmSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
@@ -31,7 +31,7 @@ const ONLY = opt('--only')?.split(',').map((s) => s.trim());
 const TIMEOUT_MS = Number(opt('--timeout') ?? 180_000);
 
 // The behavioural part of `npm test` (browser-bundle.check and tsc check bundling/types, not behaviour).
-const TESTS = ['test/hash.unit.ts', 'test/settle.unit.ts', 'test/journal.unit.ts', 'test/journal-xproc.unit.ts', 'test/twoproc/repro-empty-create.ts', 'test/twoproc/repro-stale-remove.ts', 'test/idb.unit.ts', 'test/calltx.unit.ts', 'test/invariants.prop.ts'];
+const TESTS = ['test/hash.unit.ts', 'test/journalable.unit.ts', 'test/settle.unit.ts', 'test/journal.unit.ts', 'test/journal-xproc.unit.ts', 'test/twoproc/repro-empty-create.ts', 'test/twoproc/repro-stale-remove.ts', 'test/idb.unit.ts', 'test/calltx.unit.ts', 'test/invariants.prop.ts'];
 
 interface Patch { file: string; from: string; to: string }
 // alt: other patch sets for the SAME sabotage when the code around it changed (tried in order if `patches` does not fit).
@@ -54,6 +54,11 @@ const MUTATIONS: Mutation[] = [
     { file: D, from: 'if (found.status === \'FailFallible\') return { outcome: \'undecidable\', action: \'none\',', to: 'if (found.status === \'FailFallible\' && false) return { outcome: \'undecidable\', action: \'none\',' },
     // storedHash is read only for SucceedEntirely; read it for every found status so the save path is reached as written
     { file: G, from: "storedHash: c.ok && c.answer.found?.status === 'SucceedEntirely' ?", to: 'storedHash: c.ok && c.answer.found ?' }],
+    // F2 (I26): the stored state is read in a block that first checks the journalable range
+    alt: [[
+      { file: D, from: 'if (found.status === \'FailEntirely\') {', to: 'if (found.status === \'FailEntirely\' && false) {' },
+      { file: D, from: 'if (found.status === \'FailFallible\') return { outcome: \'undecidable\', action: \'none\',', to: 'if (found.status === \'FailFallible\' && false) return { outcome: \'undecidable\', action: \'none\',' },
+      { file: G, from: "if (c.ok && c.answer.found?.status === 'SucceedEntirely') {", to: 'if (c.ok && c.answer.found) {' }]],
     note: 'FailEntirely·FailFallible이 SucceedEntirely와 같은 길(저장)로 감' },
   { id: 'M6', name: '다른 망 버리기 (망 비교 없앰)', inv: 'I14', patches: [
     { file: D, from: 'if (e.network && o.chain.network && e.network !== o.chain.network) {', to: 'if (false) {' }] },
@@ -108,6 +113,12 @@ const MUTATIONS: Mutation[] = [
     { file: 'src/journal/file.ts', from: '      if (linkNew(this.file(e.key), box, true)) { syncDir(this.dir); return true; }', to: "      { let fd = -1; try { fd = openSync(this.file(e.key), 'wx'); } catch (err: any) { if (err?.code !== 'EEXIST') throw err; } if (fd >= 0) { try { writeSync(fd, box); fsyncSync(fd); } finally { closeSync(fd); } syncDir(this.dir); return true; } }" }] },
   { id: 'X13', name: 'guard가 일지의 프로세스 간 잠금(hold)을 잡지 않음', inv: 'I18', patches: [
     { file: G, from: '    const release = journal.hold ? await journal.hold(key) : null;\n    if (journal.hold && !release) return BUSY;\n', to: '    const release = null as (null | (() => Promise<void>));\n' }] },
+  // F2: I26 (Fable F must-fix 1): values the journal cannot carry exactly (Map, Set, Date, class instances, ...).
+  { id: 'X14', name: 'callTx가 값 범위 검사를 하지 않음 (Map·Set·Date가 든 상태를 일지에 적고 보냄)', inv: 'I26', patches: [
+    { file: G, from: "      assertJournalable(prev, 'stored private state');\n", to: '' },
+    { file: G, from: "      assertJournalable(next, 'nextPrivateState');\n", to: '' }] },
+  { id: 'X15', name: 'settle이 범위 밖 저장 상태도 해시로 판정 (Map이 든 저장 상태를 {}로 비교)', inv: 'I26/I2', patches: [
+    { file: G, from: "        try { assertJournalable(stored, 'stored private state'); storedHash = stateHash(stored); }", to: "        try { storedHash = stateHash(stored); }" }] },
 ];
 
 // ---------------------------------------------------------------------------------------------------------------

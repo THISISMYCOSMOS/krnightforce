@@ -1,0 +1,119 @@
+call-guard 0.1.0-rc2 (작업트리 f227fd1+, 커밋 전; src/ = F2 고침) — C-U1 Node 쪽 다시: 설치한 꾸러미로 투표 DApp에 끼워 실제 devnet 호출
+2026-12-20 12:18–12:22 UTC, F2. 로컬 devnet(test/devnet, node :9944, indexer :8088, proof :6300; 다른 갈래가 같은 devnet을 자기 씨앗·계약으로 쓰는 중, 재시작 안 함). Preview에는 보내지 않음.
+==================================================================================================================
+
+Setup (모두 저장소 밖, /tmp/f2/adopt)
+  package: packages/call-guard 작업트리를 /tmp/f2/adopt/pkg로 복사(node_modules는 링크, dist·test/logs 빼고) -> npm pack
+    -> proof-kit-call-guard-0.1.0-rc2.tgz (52개 파일; F의 51개 + docs/FABLE-REVIEW-F.md)
+    sha256 7fd9ee8d64f114e87de1469bea2bfef265dd65bd1291a33f6a5771750abcf56e
+  app: adopt-diff-F.txt의 기준 커밋을 그대로 복제(git clone /tmp/t13b/adopt/app -> 741256d "baseline: voting DApp, plain midnight-js SDK (no call-guard)").
+       voting/managed와 node_modules는 그 폴더에서 복사(둘 다 .gitignore), @proof-kit/call-guard(rc1)는 지움, package-lock.json 지움.
+  then: npm install ../proof-kit-call-guard-0.1.0-rc2.tgz; vote.ts는 adopt-diff-F.txt의 변경을 그대로 적용(git apply, 같은 15/3).
+  wallet seed …02 (F의 채택 실행과 같은 씨앗), 새 계약.
+  첫 실행(12:15–12:18)은 기록 스크립트의 tee가 로그 앞부분(deploy·init)을 덮어써서 버리고, 같은 순서를 새 계약으로 다시 돌린 것이 아래예요.
+  (버린 첫 실행도 addVoter block 1150, voteCommit block 1158 SucceedEntirely, local committed vote=true, 일지 0건이었어요.)
+
+$ git diff --stat
+ package.json |  1 +
+ vote.ts      | 18 +++++++++++++++---
+ 2 files changed, 16 insertions(+), 3 deletions(-)
+
+$ git diff --numstat
+1	0	package.json
+15	3	vote.ts
+
+$ git diff
+diff --git a/package.json b/package.json
+index bd98d1c..568a57f 100644
+--- a/package.json
++++ b/package.json
+@@ -12,6 +12,7 @@
+     "@midnightntwrk/midnight-js-types": "^6.0.0",
+     "@midnightntwrk/midnight-js-utils": "^6.0.0",
+     "@midnightntwrk/testkit-js": "^6.0.0",
++    "@proof-kit/call-guard": "file:../proof-kit-call-guard-0.1.0-rc2.tgz",
+     "pino": "^10.4.0",
+     "ws": "*"
+   }
+diff --git a/vote.ts b/vote.ts
+index c394c2c..0acb73d 100644
+--- a/vote.ts
++++ b/vote.ts
+@@ -23,6 +23,7 @@ import { ContractState } from '@midnightntwrk/midnight-js-protocol/v9/compact-ru
+ import * as RT from '@midnight-ntwrk/compact-runtime';
+ import * as V from './voting/managed/voting/contract/index.js';
+ import { witnesses, createVotingPrivateState, votingPrivateStateKey as PSID } from './voting/witnesses.ts';
++import { createCallGuard, FileJournalStore, PendingCallError, CallNotStoredError } from '@proof-kit/call-guard';
+ 
+ (globalThis as any).WebSocket ??= WebSocket;
+ const HERE = path.dirname(new URL(import.meta.url).pathname);
+@@ -80,9 +81,14 @@ const providers: any = createMidnightProviders({
+     privateStoragePasswordProvider: () => 'Device-Local-Pass#2026!', accountId: wallet.getCoinPublicKey() } as any),
+   publicDataProvider: PREVIEW ? cuttable(indexerPublicDataProvider(env.indexer, env.indexerWS)) : indexerPublicDataProvider(`http://localhost:${IDX}/api/v4/graphql`, `ws://localhost:${IDX}/api/v4/graphql/ws`),
+   zkConfigProvider: zk, proofProvider: httpClientProofProvider(env.proofServer, zk),
+-  walletProvider: wallet, midnightProvider: wallet, config: { networkId: env.networkId, ttlSeconds: Number(process.env.TTL ?? 3600) },
++  walletProvider: wallet, midnightProvider: wallet, config: { networkId: env.networkId, ttlSeconds: Number(process.env.TTL ?? 600) },
+ } as any);
+ log('wallet synced');
++const guard = createCallGuard(providers, {
++  journal: new FileJournalStore('./call-guard-journal', 'Device-Journal-Pass#2026!'),
++  indexerUri: `http://localhost:${IDX}/api/v4/graphql`,
++});
++for (const r of await guard.reconcile()) log(`reconcile: ${r.outcome} (${r.detail})`);
+ 
+ const addr = () => fs.readFileSync(ADDR, 'utf8').trim();
+ const local = () => providers.privateStateProvider.forContract(addr()).get(PSID);
+@@ -90,8 +96,14 @@ const ledger = async () => V.ledger((await providers.publicDataProvider.queryCon
+ 
+ async function plain(circuitId: string, args: unknown[] = []) {
+   const t = performance.now();
+-  const r = await submitCallTx(providers, { compiledContract: compiled, contractAddress: addr(), circuitId, privateStateId: PSID, args } as any);
+-  log(`${circuitId} OK ${r.public.status} ${((performance.now() - t) / 1000).toFixed(2)} s`);
++  try {
++    const r = await guard.callTx({ compiledContract: compiled, contractAddress: addr(), circuitId, privateStateId: PSID, args });
++    log(`${circuitId} OK ${r.status} block ${r.blockHeight} ${((performance.now() - t) / 1000).toFixed(2)} s (guarded)`);
++  } catch (e) {
++    if (e instanceof PendingCallError) log('busy:', e.message);
++    else if (e instanceof CallNotStoredError) log('not stored yet:', e.outcome, e.retryAfterMs);
++    else throw e;
++  }
+ }
+ const [cmd, ...args] = process.argv.slice(2);
+ try {
+
+Run on the local devnet (wallet seed …02, own contract; wallet-SDK INFO / RPC-CORE lines filtered out)
+=== deploy 12:18:30
+    24.66s wallet synced
+    42.94s deployed e12e6650e115739d06a6be1c1c705b24fcaac08de691c3670a6b8b481ad09d90
+  exit=0
+=== init 600 3000 12:19:14
+    19.94s wallet synced
+    38.27s initialize OK SucceedEntirely block 1175 18.32 s (guarded)
+  exit=0
+=== pk
+    28.24s PK 3b2b497af11ea701fc8c73693d112c472c0b4963993a50da8e63af218c256ecf
+=== add 3b2b497af11ea701fc8c73693d112c472c0b4963993a50da8e63af218c256ecf 12:20:25
+    30.26s wallet synced
+    52.53s addVoter OK SucceedEntirely block 1189 22.27 s (guarded)
+  exit=0
+=== commit yes 12:21:19
+    26.30s wallet synced
+    46.46s voteCommit OK SucceedEntirely block 1197 20.15 s (guarded)
+  exit=0
+=== state 12:22:07
+    28.23s wallet synced
+    28.40s ledger state=commit yes=0 no=0 | local voterState=committed vote=true
+  exit=0
+=== journal dir: salt 
+  repo-path grep hit: node_modules/@proof-kit/call-guard/README.md
+  repo-path grep hit: node_modules/@proof-kit/call-guard/docs/CRITERIA-EVIDENCE.md
+=== done 12:22:37
+
+Result: 3 guarded calls (initialize block 1175, addVoter block 1189, voteCommit block 1197) all returned SucceedEntirely.
+        callTx returns only after the new private state is saved (stored); local voterState=committed vote=true;
+        journal folder holds only the salt file (0 entries).
+Installed package code (dist/) has no path into the repo: grep of node_modules/@proof-kit/call-guard/dist for '/home/user' or
+'krnightforce' = 0 files. Hits only in README.md (build instructions and GitHub links) and docs/CRITERIA-EVIDENCE.md (this check's own text).
+
+Not rerun at F2: the browser half of C-U1 (adopt-diff-F.txt :122 onward, rc1 tarball, 11/11). It needs the seed …01 wallet daemon,
+which the Node 5-case trial (devnet-F2.txt) was using at the same time.

@@ -56,3 +56,32 @@ assert.equal(await s.get(keyOf('c', 'other')), null); console.log('ok empty left
     console.log('ok I3 file journal: salt and create write a tmp file, fsync it, link it (never visible half-written), then fsync the dir; put fsyncs tmp before rename and dir after; EISDIR/EPERM on dir fsync tolerated, EIO reported');
   } finally { Object.assign(fs, orig); syncBuiltinESMExports(); }
 }
+
+// Fable recommendation 7: an entry file moved under another key's name is unreadable (not silently another call).
+{
+  const d3 = mkdtempSync(path.join(tmpdir(), 'cg-key-')); const s3 = new FileJournalStore(d3, 'correct horse battery');
+  const ka = keyOf('c', 'a'), kb = keyOf('c', 'b');
+  await s3.create({ ...e, key: ka });
+  writeFileSync(path.join(d3, `${kb}.entry`), readFileSync(path.join(d3, `${ka}.entry`), 'utf8'));
+  await assert.rejects(s3.get(kb), (err: any) => err instanceof JournalUnreadableError && /does not match its file name/.test(err.message));
+  assert.equal((await s3.get(ka))?.key, ka);
+  const l3 = await s3.list(); assert.equal(l3.entries.length, 1); assert.deepEqual(l3.unreadable.map((u) => u.key), [kb]);
+  console.log('ok entry copied under another key\'s file name -> unreadable (JournalUnreadableError), the original still reads, list reports it');
+}
+
+// Fable recommendation 3: a LIVE holder keeps its hold past holdStaleMs (refreshed every holdStaleMs / 3); a holder
+// that stopped refreshing (simulated by an old timestamp from a dead run) is broken by age as before.
+{
+  const d4 = mkdtempSync(path.join(tmpdir(), 'cg-hold-'));
+  const a = new FileJournalStore(d4, 'correct horse battery', { holdStaleMs: 300 });
+  const b = new FileJournalStore(d4, 'correct horse battery', { holdStaleMs: 300 });
+  const k = keyOf('c', 'hold');
+  const rel = await a.hold(k); assert.ok(rel);
+  await new Promise((r) => setTimeout(r, 1200)); // 4x holdStaleMs
+  assert.equal(await b.hold(k), null, 'live holder lost its hold after holdStaleMs');
+  await rel!(); const rel2 = await b.hold(k); assert.ok(rel2, 'released hold not taken'); await rel2!();
+  // a hold nobody refreshes (its writer is gone): broken once older than holdStaleMs
+  writeFileSync(path.join(d4, `${k}.hold`), JSON.stringify({ pid: process.pid, host: 'h', run: 'old', at: Date.now() - 1000, n: 'x' }));
+  const rel3 = await b.hold(k); assert.ok(rel3, 'unrefreshed hold not broken'); await rel3!();
+  console.log('ok hold: a live holder keeps it past holdStaleMs (refreshed), a released one is free, an unrefreshed one older than holdStaleMs is broken');
+}

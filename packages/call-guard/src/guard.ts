@@ -6,11 +6,13 @@
 // No node: or browser APIs here: the Node (index.ts) and browser (browser.ts) entry points inject journal and liveness.
 import { type JournalEntry, type JournalStore, type Liveness, type EntryInfo, entryInfo, JournalUnreadableError, BUSY } from './core/types.ts';
 import { keyOf, stateHash } from './core/hash.ts';
+import { assertJournalable, JournalValueError } from './core/codec.ts';
 import { nullifiersOf } from './core/nullifiers.ts';
 import { decide, isPreSubmit, validTtl, type Outcome, type Observation, type ChainAnswer } from './core/decide.ts';
 import { indexerChain, type ChainReader } from './chain/indexer.ts';
 import { InvariantError, invariant, checkTransition, checkSubmittable, checkDecision, normTxId, stuckReason } from './core/invariants.ts';
 export { InvariantError } from './core/invariants.ts';
+export { JournalValueError, assertJournalable } from './core/codec.ts';
 export type { Outcome } from './core/decide.ts';
 
 // I25: every entry handed out (events, errors, reconcile results) is a frozen copy without nextPrivateState (entryInfo).
@@ -163,13 +165,24 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
   /** Decide one entry and carry out the decision. ans: a chain answer already in hand (callTx's wait loop). */
   async function settle(e: JournalEntry, ans?: Extract<Observation, { pre: false }>['chain']): Promise<{ outcome: Outcome; detail: string; found?: ChainAnswer['found']; retryAfterMs?: number }> {
     let o: Observation;
+    let outOfRange: JournalValueError | undefined;
     if (isPreSubmit(e)) o = { pre: true, ownerAlive: live.alive(e.owner, e.updatedAt) };
     else {
       const c = !e.txIds?.length || !validTtl(e.ttl) ? { ok: false as const, why: 'no tx ids or no valid TTL' } : ans ?? await look(e);
-      o = { pre: false, chain: c, storedHash: c.ok && c.answer.found?.status === 'SucceedEntirely' ? stateHash(await ps(e.contractAddress).get(e.privateStateId)) : undefined };
+      let storedHash: string | undefined;
+      if (c.ok && c.answer.found?.status === 'SucceedEntirely') {
+        const stored = await ps(e.contractAddress).get(e.privateStateId);
+        // I26: a stored state outside the journalable range can't be compared by hash (a Map hashes as {}). It can't
+        // be the journaled prev or next (both are in range), so it is marked as "changed": decide() gives 'conflict'
+        // (nothing written, entry kept, resolve() decides). Never 'already saved', never a save over it.
+        try { assertJournalable(stored, 'stored private state'); storedHash = stateHash(stored); }
+        catch (err) { if (!(err instanceof JournalValueError)) throw err; outOfRange = err; storedHash = `out-of-range:${err.path}`; }
+      }
+      o = { pre: false, chain: c, storedHash };
     }
-    const d = decide(e, o, margin, fastDrop);
+    let d = decide(e, o, margin, fastDrop);
     checkDecision(e, o, d, margin, fastDrop);
+    if (outOfRange && d.outcome === 'conflict') d = { ...d, detail: `${d.detail.split(',')[0]}, but the stored private state holds ${outOfRange.kind} at ${outOfRange.path}, which cannot be compared (I26): not overwritten, entry kept; decide with resolve()` };
     if (d.action === 'save') {
       await ps(e.contractAddress).set(e.privateStateId, e.nextPrivateState);
       invariant(stateHash(await ps(e.contractAddress).get(e.privateStateId)) === e.nextHash, 'I5', 'private state not saved, journal entry kept');
@@ -228,8 +241,12 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
     try {
       // 2. Build, journal the candidate state BEFORE proving.
       const prev = await ps(contractAddress).get(privateStateId);
+      // I26: both states must survive the journal and the hash exactly, else refuse before anything is journaled or
+      // sent (the slot is freed below: pre-submit). A Map/Set/Date would silently become {} (state lost or corrupted).
+      assertJournalable(prev, 'stored private state');
       const unproven = await sdk.createUnprovenCallTx(providers, options);
       const next = unproven.private.nextPrivateState;
+      assertJournalable(next, 'nextPrivateState');
       await update(entry, { phase: 'built', prevHash: stateHash(prev), nextHash: stateHash(next), nextPrivateState: next });
       emit({ kind: 'journal', entry: entryInfo(entry) });
 
@@ -332,6 +349,7 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
    * 'store' saves the journaled next state, 'drop' keeps the stored one, { set } stores a merged state.
    */
   async function resolve(key: string, action: 'store' | 'drop' | { set: unknown }) {
+    if (typeof action === 'object') assertJournalable(action?.set, 'resolve({ set })'); // I26: before anything is read or written
     const r = await withLock(key, () => resolveLocked(key, action));
     if (r === BUSY) throw new Error('call-guard: another call or reconcile on this private state is running (this process or another tab); try again');
   }

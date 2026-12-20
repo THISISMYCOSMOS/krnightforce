@@ -1,4 +1,4 @@
-# call-guard 설계 (0.1.0-rc1, 2026-12-20)
+# call-guard 설계 (0.1.0-rc2, 2026-12-20)
 
 > 검토 기준은 불변 조건 목록 [docs/INVARIANTS.md](docs/INVARIANTS.md)이고, 판정 규칙의 기준 문서는 [docs/DECISIONS.md](docs/DECISIONS.md)(코드는 `src/core/decide.ts`)예요. 코드를 바꾸면 그 두 문서와 `test/invariants.prop.ts`를 같이 고쳐요. 지난 판에서 바뀐 것은 맨 아래 "변경 기록"에 있어요.
 
@@ -77,7 +77,7 @@ reserve ─▶ built ─▶ submitting ─▶ submitted ─▶ (착지 확인) �
 - `resolve(key, 'store' | 'drop' | { set })`: 먼저 체인에 다시 묻고 `SucceedEntirely`·`FailFallible`이 보일 때만 받아요. 누적 값이면 store도 drop도 한쪽 변경을 잃을 수 있어서, 합친 상태를 직접 넣는 `{ set }`을 둬요. 부품은 이걸 스스로 부르지 않아요.
 - `discard(key)`는 `unreadable`·`foreign` 항목만, `discard(key, { force: true, reason })`는 체인으로 영원히 정할 수 없는 손상된 항목만 지워요(I21).
 - TTL 없는 거래는 제출 전에 거부해요(나중에 버릴 근거가 없어서).
-- 기계로 보지 않은 전제: 인덱서가 확정 전 블록을 보여 주고 그 블록이 되돌려지면, 되돌려진 블록을 근거로 `stored`가 될 수 있어요. 실제 인덱서로 시험하지 않았어요.
+- 전제(확정): 인덱서는 확정된 블록만 넣어요. 확정 전 블록을 보여 주고 그 블록이 되돌려지면, 되돌려진 블록을 근거로 `stored`가 될 수 있어요. Midnight 인덱서 v4.4.0은 노드의 확정 블록 구독만 원천으로 써요(코드 읽기, INVARIANTS.md I1 "전제"). 되돌림을 실제로 일으켜 시험하지는 않았어요.
 
 ### 체인 시간과 망
 
@@ -97,7 +97,7 @@ reserve ─▶ built ─▶ submitting ─▶ submitted ─▶ (착지 확인) �
 
 - 주인 판정은 **제출 전 단계(reserved, built)에만** 써요. 제출 뒤에는 체인이 답하니 누가 정리해도 돼요.
 - Node: 일지에 주인(프로세스 번호, 호스트, 실행마다 새로 뽑는 난수)이 적혀 있어요. 같은 번호인데 난수가 다르면 죽었다 다시 뜬 것(컨테이너의 1번 프로세스)으로 봐요. 다른 호스트이거나 판단이 안 되면 `maxBuildMs`(기본 30분) 뒤 버려진 것으로 봐요.
-- 같은 파일 일지 폴더를 쓰는 OS 프로세스 사이: guard가 키별 프로세스 간 잠금 `hold(key)`(`<key>.hold`)를 잡아 `callTx`·`reconcile`·`resolve`·`discard`가 겹치지 않아요(I18). 주인이 죽은 잠금은 바로, 다른 호스트의 잠금은 `holdStaleMs`(기본 30분) 뒤 깨요. 실제 두 프로세스 시험 3경우 × 50회(`test/twoproc/twoproc.ts`).
+- 같은 파일 일지 폴더를 쓰는 OS 프로세스 사이: guard가 키별 프로세스 간 잠금 `hold(key)`(`<key>.hold`)를 잡아 `callTx`·`reconcile`·`resolve`·`discard`가 겹치지 않아요(I18). 주인이 죽은 잠금은 바로 깨요. 쥔 쪽은 `holdStaleMs / 3`마다 시각을 새로 적고, `holdStaleMs`(기본 30분) 동안 새로 적히지 않은 잠금(다른 호스트의 죽은 주인, 멈춘 프로세스)만 나이로 깨요(0.1.0-rc2). 실제 두 프로세스 시험 3경우 × 50회(`test/twoproc/twoproc.ts`).
 - 브라우저 탭 사이: Web Locks + IndexedDB 일지(`call-guard/browser`). 같은 상태에 두 탭이 동시에 호출하면 하나만 통과하고, 다른 탭 호출 중의 `reconcile`은 `busy`예요. 잠금을 잡은 상태에서만 주인을 묻고, 닫히거나 죽은 탭은 잠금을 놓아요. 실제 Chromium 시험 6/6(`test/browser/run.ts`).
 - 남은 틈(다른 일지 폴더, `hold` 없는 직접 만든 저장소, NFS 잠금 한도, 잠금 깨기 3자 경합, 3개 이상 프로세스)은 README 한계 절과 INVARIANTS.md I2·I9·I18에 있어요.
 
@@ -130,6 +130,15 @@ reserve ─▶ built ─▶ submitting ─▶ submitted ─▶ (착지 확인) �
 ## 변경 기록
 
 아래는 판마다 바뀐 것이에요. 위 본문이 지금 판의 설명이고, 여기 적힌 옛 동작(한 요청 읽기, `O_EXCL` 만들기 등)은 지금 판에 없어요.
+
+### 0.1.0-rc2 (2026-12-20, Fable F 검토 반영)
+
+- **비공개 상태 값 범위(I26, F 필수 1).** `encode`는 `bigint`·`Uint8Array` 밖의 객체를 `JSON.stringify`에 맡겨서 `Map`·`Set`·`Date`·클래스 인스턴스가 `{}`로, `NaN`·`Infinity`가 `null`로 바뀌었어요. 그래서 `Map` 안만 바뀐 호출은 `prevHash = nextHash`로 "already saved"가 되어 끊김 없이도 새 상태를 잃었고, 끊긴 뒤 `reconcile`은 `{}`를 저장해 상태를 망가뜨렸어요. 코덱을 넓히지 않고(일지 형식 그대로) 닫힌 실패로 막았어요: `assertJournalable`이 `callTx`의 바탕(빌드 전)·후보(`built` 전)를 보고 범위 밖이면 `JournalValueError`(보내지 않음, 예약 지움). `settle`은 범위 밖 저장 상태를 해시로 정하지 않고 `conflict`(아무것도 안 씀, 항목 남김, `resolve()`로)로 돌려줘요. `conflict`를 고른 이유: 바탕·후보는 범위 안이라 범위 밖 저장 상태는 "시작 때와 다른 상태"이고, 그건 I2의 `conflict` 정의 그대로예요. `undecidable`은 착지 모양(FailFallible·TTL 없음)에 쓰는 이름이라 섞지 않았어요. `resolve({ set })`도 범위를 봐요.
+- **`stateHash`가 열쇠 순서와 무관(F 권장 5).** 정렬한 정규 문자열(`canonical`)의 SHA-256. 일지에 적는 `encode`는 그대로예요. rc1이 남긴 항목은 해시가 달라 `conflict`로 보일 수 있어요(안전한 쪽).
+- **살아 있는 주인의 `hold`를 새로 적음(F 권장 3).** `holdStaleMs / 3`마다. F까지는 처음 잡은 시각부터 세서, 같은 호스트의 살아 있는 주인도 30분 뒤 깨졌어요(문서는 "다른 호스트"만 적었음). 대가: 빌드·증명이 멈춘 채 살아 있는 프로세스는 그 키를 끝날 때까지 쥐어요(README 한계 12).
+- **파일 일지: 파일 이름과 다른 `key`의 항목은 읽을 수 없음(F 권장 7).** 다른 키의 암호문을 옮겨 놓으면 `JournalUnreadableError`.
+- 판 이름을 `0.1.0-rc2`로(F 권장 2). 문서의 "0.1.0-rc1"은 처음 꾸린 rc1(T10 이전)을 말해요. 확정 전제를 INVARIANTS.md I1·README 한계 11에(F 권장 1), 빌드·증명 시간 제한 없음을 README 한계 12에(F 권장 4). `test/twoproc/twoproc.ts`의 기본 로그는 임시 폴더(F 권장 8).
+- 공개 API: `JournalValueError`(`path`, `kind`), `assertJournalable(value, path?)`를 `index.ts`·`browser.ts`에서 내보내요. 범위 밖 상태를 쓰던 앱은 이제 `callTx`가 던져요(옮기는 법: README "쓰는 법" 전제 셋째).
 
 ### 0.1.0-rc1에서 바뀐 것 (2026-12-20, Fable 검토 필수 수정)
 - **버리는 근거는 "명시적 빈 답"뿐.** 인덱서에 한 요청으로 `{ block { timestamp } transactions(offset:{identifier}) }`를 묻고, 목록이 비었다는 답과 그 답의 체인 시간이 TTL+여유를 넘을 때만 버려요. 조회가 멈추거나 시간 초과·오류면 `offline`이고 절대 버리지 않아요(0.0.2는 `watchForTxData` 시간 초과를 "못 찾음"으로 세서, 멈춘 구독 때문에 착지한 거래를 버릴 수 있었어요). 기다릴 때도 `watchForTxData` 대신 1초마다 같은 요청을 해요. 12/20 Preview 인덱서에서 실제 거래·없는 번호·잘못된 주소로 확인.

@@ -1,6 +1,6 @@
 // SHA-256 in plain JS (sync, no node:crypto, no WebCrypto) for journal keys and state fingerprints.
 // Not for secrets: only to compare states and name entries. Checked against node:crypto in test/hash.unit.ts.
-import { encode } from './codec.ts';
+import { canonical } from './codec.ts';
 
 const K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
@@ -40,4 +40,10 @@ export function sha256hex(text: string): string {
 }
 
 export const keyOf = (contractAddress: string, privateStateId: string): string => sha256hex(`${contractAddress}\u0000${privateStateId}`);
-export const stateHash = (s: unknown): string => sha256hex(s === null || s === undefined ? 'null' : encode(s));
+/**
+ * Fingerprint of a private state: SHA-256 of its canonical text (object keys sorted, bigint and bytes tagged as in the
+ * journal). Key order does not matter. Distinguishes any two different values in the journalable range (I26:
+ * assertJournalable); null and undefined both mean "no private state" and hash the same. Outside that range it is
+ * meaningless (a Map hashes as {}), which is why the guard checks the range before it relies on a hash.
+ */
+export const stateHash = (s: unknown): string => sha256hex(canonical(s));

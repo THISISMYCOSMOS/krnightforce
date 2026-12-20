@@ -1,4 +1,4 @@
-# call-guard (0.1.0-rc1)
+# call-guard (0.1.0-rc2)
 
 Midnight DApp의 계약 호출 한 번이 **증명 → 제출 → 블록 → 비공개 상태 저장**까지 끝까지 가도록 지키는 midnight-js 6 래퍼예요.
 Proof Kit이 "계약을 제대로 짰나"를 본다면, call-guard는 "그 호출이 체인과 기기에 똑같이 남았나"를 봐요.
@@ -21,8 +21,8 @@ midnight-js #807(Durable Transactions)이 이 문제를 다루고 있고, call-g
 cp -r krnightforce/packages/call-guard /tmp/call-guard-build   # 저장소 안의 이 꾸러미 폴더를 복사(그 자리에서 해도 돼요)
 cd /tmp/call-guard-build
 npm install                                   # 빌드 도구(tsc 등) 설치
-npm pack --pack-destination /tmp              # prepack이 dist/를 빌드하고 /tmp/proof-kit-call-guard-0.1.0-rc1.tgz를 만듦
-cd <내 DApp 폴더> && npm install /tmp/proof-kit-call-guard-0.1.0-rc1.tgz
+npm pack --pack-destination /tmp              # prepack이 dist/를 빌드하고 /tmp/proof-kit-call-guard-0.1.0-rc2.tgz를 만듦
+cd <내 DApp 폴더> && npm install /tmp/proof-kit-call-guard-0.1.0-rc2.tgz
 ```
 
 - `--pack-destination`은 아무 폴더나 돼요. 빼면 tgz가 꾸러미 폴더에 생겨요. 파일 이름의 `proof-kit-call-guard`는 npm이 `@proof-kit/call-guard`를 파일 이름으로 바꾼 것이고, import는 `@proof-kit/call-guard`예요.
@@ -137,9 +137,10 @@ callTx: { txId: '936a0d99…53b7ef', status: 'SucceedEntirely', blockHeight: 2 }
 
 ## 쓰는 법
 
-전제 두 가지:
+전제 세 가지:
 - `createCallGuard`에 `indexerUri`(인덱서 GraphQL v4 주소) 또는 `chain`을 꼭 줘요. "안 들어간 거래"는 기기 시계가 아니라 체인 시간으로만 판정해요.
 - `providers.config.ttlSeconds`가 있어야 해요. midnight-js 6이 거래 TTL을 여기서 정하고, call-guard는 TTL 없는 거래를 보내지 않아요. 확정 안 된 호출이 같은 상태의 다음 호출을 막는 시간이 TTL에 묶이니 짧게(예: 600초) 잡기를 권해요.
+- **비공개 상태는 평범한 값이어야 해요**(I26): `null`, 불리언, 문자열, 유한한 수, `bigint`, `Uint8Array`, 그리고 이것들을 담은 배열·평범한 객체. `Map`·`Set`·`Date`·클래스 인스턴스·`Buffer`·다른 TypedArray·`NaN`·`Infinity`·객체 안의 `undefined`가 있으면 `callTx`가 **아무것도 보내기 전에** `JournalValueError`(`e.path`가 자리를 알려 줌, 예: `nextPrivateState.votes`)를 던져요. 일지가 이런 값을 정확히 되살리지 못해(예전에는 `Map`이 조용히 `{}`가 됐어요) 착지한 새 상태를 잃거나 망가뜨릴 수 있기 때문이에요. 상태를 평범한 객체·배열로 바꿔 저장하세요: `Map` → `[[k, v], …]`나 문자열 열쇠 객체, `Set` → 배열, `Date` → `getTime()` 수, `Buffer` → `new Uint8Array(buf)`, `undefined` 칸 → 지우거나 `null`. 열쇠가 `$b`나 `$u` 하나뿐인 객체도 일지 표지와 겹쳐서 거부해요.
 
 `chain` 모양(`ChainReader`, 직접 만들 때):
 
@@ -214,6 +215,7 @@ await guard.reconcile();
 | `CallNotStoredError` | 노드에 넘긴 뒤 저장하지 못함. `outcome`은 `pending`·`offline`·`dropped`·`undecidable`·`conflict`·`foreign` 중 하나(아래 결과 9종), `retryAfterMs`는 `pending`일 때 다시 볼 때까지의 시간 | 남김(`dropped`만 지움) | 그대로 |
 | `CoinConflictError` | Node에서 `coinCheck: true`일 때, 같은 지갑의 다른 진행 중 거래와 같은 코인을 써서 보내지 않음 | 지움 | 그대로 |
 | `JournalUnreadableError` | 이 상태의 일지 항목을 복호화하지 못함(비밀번호 틀림, 파일 손상). 고치거나 `discard()`할 때까지 이 상태의 호출이 막혀요 | 그대로 | 그대로 |
+| `JournalValueError` | 저장된 상태나 새 상태에 일지가 정확히 되살리지 못하는 값(`Map`·`Set`·`Date`·클래스 인스턴스 등)이 있어 **보내지 않음**(I26). `e.path`가 자리(예: `nextPrivateState.votes`), `e.kind`가 종류. 상태를 평범한 객체·배열로 바꾸세요(위 전제 셋째) | 지움 | 그대로 |
 | `InvariantError` | 불변 조건 위반(버그). 아무것도 지우지 않고 멈춤. 다음 `reconcile()`이 체인으로 정해요 | 남김 | 그대로 |
 | 그 밖의 오류 | **노드에 넘기기 전에** 실패: 인덱서 못 닿음, 증명·지갑·witness 오류, TTL 없는 거래 등. 다시 해도 이중 반영이 없어요 | 지움(또는 만들지 않음) | 그대로 |
 
@@ -238,7 +240,7 @@ await guard.reconcile();
 - 오류와 사건(`onEvent`: `journal`, `submitted`, `settled`, `resolved`)에는 `EntryInfo`가 붙어요. 일지 항목에서 새 비공개 상태(평문)를 뺀 고정 사본이에요.
 - `guard.reconcile()`: 일지의 항목마다 `{ key, entry?, outcome, detail, ms, retryAfterMs? }`를 담은 배열을 돌려줘요(`unreadable`이면 `entry` 없음). 결과 값은 아래 9종이에요.
 - `guard.pending()`: 지금 일지에 있는 항목 `{ entries: EntryInfo[], unreadable: { key, error }[] }`(읽기만 함).
-- `guard.resolve(key, 'store' | 'drop' | { set })`: `conflict`·`undecidable`을 개발자가 정해요. 체인이 착지를 보여 줄 때만 받아요.
+- `guard.resolve(key, 'store' | 'drop' | { set })`: `conflict`·`undecidable`을 개발자가 정해요. 체인이 착지를 보여 줄 때만 받아요. `{ set }`의 값도 값 범위(I26) 밖이면 아무것도 하기 전에 `JournalValueError`.
 - `guard.discard(key)`: `unreadable` 또는 `foreign` 항목만 지워요.
 - `guard.discard(key, { force: true, reason })`: 파일 손상이나 다른 작성자 때문에 거래 번호·TTL이 빠지거나 깨져서 체인으로는 영원히 정할 수 없는 항목을 사람이 지우는 탈출구예요. `reason`(비지 않은 문자열)이 꼭 있어야 하고, 체인이 정할 수 있는 항목이나 체인이 착지를 보여 주는 항목은 거부해요. 지우면 `resolved` 사건과 같은 기록(`DiscardRecord`)을 돌려줘요. `doctor`가 이런 항목마다 `stuck:` 줄로 이 명령을 안내해요.
 - **`discard`와 `force` discard는 되돌릴 수 없어요.** 항목에 들어 있던 새 비공개 상태(예: 투표 비밀, 새 잔액 비밀)가 함께 영구히 사라져요. 그 호출이 이미 체인에 들어갔다면, 기기에는 옛 상태가 남아 이 상태로 하는 다음 호출이 계속 실패할 수 있어요. 최종 사용자에게 맡길 때는 이 결과를 그대로 적은 확인창을 거쳐요.
@@ -264,7 +266,7 @@ CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer <url>]
 | `pending` | 인덱서가 "없음"이라고 답했지만 아직 TTL + 여유 전 | 남김 | `retryAfterMs` 뒤 `reconcile()` | "보낸 요청을 확인하고 있어요. 몇 분 걸릴 수 있어요." | 진행 중 표시. 같은 상태를 쓰는 버튼 잠금(누르면 `PendingCallError`). 확인은 자동으로 |
 | `offline` | 체인에 물을 수 없었음(답 없음) | 남김 | 연결이 돌아오면 `reconcile()` | "연결이 끊겨 확인하지 못했어요. 연결되면 다시 확인해요. 앱을 닫아도 기록은 남아요." | 오프라인 표시. 같은 상태를 쓰는 버튼 잠금 |
 | `undecidable` | 일부만 성공(FailFallible) | 남김 | `resolve()`로 결정 | "요청의 일부만 반영됐어요. 확인이 필요해요." | 같은 상태 잠금 + 운영자·개발자가 `resolve()`로 정하는 경로. 최종 사용자에게 자동 선택을 맡기지 않음 |
-| `conflict` | 착지했지만 그 사이 저장된 비공개 상태가 바뀜 | 남김 | `resolve()`로 결정(덮어쓰기는 자동으로 하지 않음) | "다른 곳에서 바뀐 내용과 겹쳐요. 어느 쪽을 남길지 정해야 해요." | 고르는 화면. `store`는 그 사이 바뀐 저장 상태를, `drop`은 체인에 들어간 이번 호출의 새 상태를 영구히 버려요. 앱이 둘을 합칠 수 있으면 `{ set }` |
+| `conflict` | 착지했지만 그 사이 저장된 비공개 상태가 바뀜(또는 저장된 상태에 값 범위 밖의 값이 있어 비교할 수 없음, I26) | 남김 | `resolve()`로 결정(덮어쓰기는 자동으로 하지 않음) | "다른 곳에서 바뀐 내용과 겹쳐요. 어느 쪽을 남길지 정해야 해요." | 고르는 화면. `store`는 그 사이 바뀐 저장 상태를, `drop`은 체인에 들어간 이번 호출의 새 상태를 영구히 버려요. 앱이 둘을 합칠 수 있으면 `{ set }` |
 | `busy` | 살아 있는 다른 호출(다른 탭·프로세스)이 이 항목을 쥐고 있음 | 남김 | 나중에 다시 | "다른 창에서 진행 중이에요." | 잠시 뒤 자동으로 다시 `reconcile()` |
 | `unreadable` | 일지 항목을 복호화할 수 없음(비밀번호 틀림, 파일 손상) | 남김 | 비밀번호 확인 또는 `discard()` | "복구 기록을 열 수 없어요. 비밀번호를 확인해 주세요." | 비밀번호 다시 입력. `discard()` 전에는 **영구 손실 경고** 확인창: "지우면 이 요청의 새 비공개 상태가 영구히 사라지고 되돌릴 수 없어요" |
 | `foreign` | 다른 망(제네시스가 다름)에서 적은 항목 | 남김 | 확인 뒤 `discard()` | "다른 네트워크에서 남은 기록이에요." | 망을 잘못 고르지 않았는지 확인. `discard()` 전에 같은 **영구 손실 경고** |
@@ -295,14 +297,17 @@ CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer <url>]
 7. **전원 차단·OS 충돌은 시험하지 않았어요.** 파일 일지는 fsync 순서까지만 시험으로 봤고, 디스크에 닿는지는 OS·파일 시스템 전제예요. 디렉터리 fsync를 못 하는 플랫폼에서는 전원 차단 때 이름 바꾸기가 사라질 수 있어요. 잠금 파일(`.lock`·`.hold`)은 fsync하지 않아요(충돌 뒤엔 주인 없는 잠금으로 깨져요).
 8. **가상 사용자 시험은 대용 검증이에요.** README와 꾸러미만 받은 에이전트가 끼워 본 시험이고 사람 시험이 아니에요. 가상 사용자 3(새 맥락의 Sonnet)은 README와 꾸러미만 보고 도움 0회, 막힘 0으로 투표 DApp(실제 SDK, 로컬 devnet)에 끼웠고, 제출 직후 끊김 → 다시 실행 → `stored`, 공개 단계에서 그 표가 집계됐어요(`test/logs/virtual-user-3.md`).
 9. **조사한 제3자 DApp 26개 중 일지가 꼭 필요한 건 6개예요.** 나머지는 상태가 체인에 다 있거나, 비밀을 주 비밀에서 파생하면 일지 없이 풀려요(DESIGN.md).
+10. **비공개 상태의 값 범위가 닫혀 있어요**(I26, "쓰는 법" 전제 셋째). 범위 밖 값이 든 상태로는 호출이 시작되지 않아요(`JournalValueError`, 아무것도 안 보냄). 저장된 상태가 대기 중에 범위 밖 값으로 바뀌면 `reconcile`은 해시로 정하지 않고 `conflict`(아무것도 안 씀, 항목 남김)로 돌려주니 `resolve()`로 정하세요. `stateHash`는 0.1.0-rc2부터 객체 열쇠 순서와 무관해요. 그래서 rc1이 남긴 일지 항목은 `conflict`로 보일 수 있으니, 올리기 전에 rc1로 `reconcile()`해서 일지를 비우세요. 실제 DApp 상태에 이런 값이 얼마나 흔한지는 조사하지 않았어요.
+11. **인덱서가 확정된(finalized) 블록만 보여 준다는 전제에 기대요.** `stored`(저장)와 `dropped`(버림의 근거인 체인 시간)는 인덱서가 보여 준 블록이 되돌려지지 않는다는 뜻이에요. Midnight 인덱서(`midnight-indexer` v4.4.0)는 노드의 확정 블록 구독만 원천으로 써요(코드 읽기: `chain-indexer/src/application.rs:422`, `src/domain/node.rs:36-43`; 돌린 이미지 4.4.101과 같은 판인지는 확인 못 함). 확정 전 블록을 보여 주는 인덱서나 직접 만든 `ChainReader`라면 되돌려진 블록 때문에 착지하지 않은 거래를 저장할 수 있어요(docs/INVARIANTS.md I1 "전제").
+12. **빌드·증명에는 시간 제한이 없어요.** `createUnprovenCallTx`나 증명 서버가 멈추면 그 `callTx`는 끝나지 않고, 그 비공개 상태의 다음 호출은 그 프로세스를 끝낼 때까지 `PendingCallError`, `reconcile`은 `busy`예요(같은 프로세스든 같은 일지 폴더를 쓰는 다른 프로세스든: 멈춘 호출도 `hold`를 계속 새로 적어요). 블록 기다림만 `waitMs`로 묶여 있어요. 아무것도 보내지 않았으니 안전 문제는 아니고, 프로세스를 끝내면 다음 호출이 그 예약을 지우고 시작해요. 필요하면 증명 공급자 쪽에 시간 제한을 두세요.
 
 불변 조건 문서(docs/INVARIANTS.md)에 적힌 남은 틈, 전부:
 
 여러 프로세스가 같은 일지를 쓸 때
-- **같은 파일 일지 폴더**를 쓰는 OS 프로세스 둘은 막아요(키별 `hold`·작업 잠금, 두 프로세스 시험 3경우 × 50회 × 씨앗 3개 모두 50/50). 아래는 막지 않거나 시험하지 않았어요.
+- **같은 파일 일지 폴더**를 쓰는 OS 프로세스 둘은 막아요(키별 `hold`·작업 잠금, 두 프로세스 시험 3경우 × 50회 × 씨앗 4개 모두 50/50). 아래는 막지 않거나 시험하지 않았어요.
 - 프로세스마다 **다른 일지 폴더**로, 또는 `hold`가 없는 직접 만든 `JournalStore`로 같은 비공개 상태 저장소를 쓰면 프로세스 사이 겹침을 못 막아요.
 - 앱이 guard 밖에서 비공개 상태 저장소에 직접 쓰면 `conflict`로 잡히지만, 읽고 쓰는 사이의 짧은 창은 남아요.
-- **다른 호스트(NFS 같은 네트워크 파일 시스템)** 의 잠금은 주인이 살았는지 못 봐서 한도 뒤에 깨요: `hold`는 `holdStaleMs`(기본 30분), 작업 잠금은 30초. 그보다 오래 멈춘 호출이 있으면 겹칠 수 있어요.
+- 잠금은 **새로 적힌 뒤로** 한도가 지나면 깨요: `hold`는 `holdStaleMs`(기본 30분), 작업 잠금은 30초. `hold`를 쥔 쪽은 `holdStaleMs / 3`마다 시각을 새로 적으니(0.1.0-rc2부터; rc1은 같은 호스트의 살아 있는 주인의 `hold`도 30분 뒤 깼어요) 호출이 오래 걸려도 깨지지 않아요. 깨지는 것은 새로 적지 못하는 쪽뿐이에요: **다른 호스트(NFS 같은 네트워크 파일 시스템)** 의 죽은 주인, 그리고 한도보다 오래 **멈춘(얼어붙은) 프로세스**. 멈췄던 프로세스가 깨어나 계속하면 겹칠 수 있어요.
 - 충돌 직후 같은 호스트에서 **pid가 재사용**되면(다른 프로그램이 그 pid를 받음) 그 `hold`는 `holdStaleMs`까지 살아 있는 것으로 보여 그 상태가 막혀요.
 - 주인이 죽은 잠금을 **셋 이상**이 같은 순간 깨려 하면 둘이 동시에 쥘 수 있어요(충돌 직후 + 3프로세스 + 마이크로초 창, 시험 안 함). 같은 경합에서 살아 있는 주인이 최대 30초·`holdStaleMs` 동안 막힐 수 있어요.
 - **세 개 이상 프로세스**는 시험하지 않았어요.
@@ -316,7 +321,7 @@ CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer <url>]
 - 제출 전 손상된 항목을 `force`로 지우는 순간 다른 프로세스가 같은 호출을 만들고 있었다면, 그 호출이 항목을 다시 만들어요. 잃는 것은 없지만 겹침 검사(`create`)를 거치지 않아요.
 - 직접 만든 `ChainReader`가 답에 `network`를 주지 않으면 망이 적힌 항목은 영원히 `offline`이에요(안전한 쪽).
 - 제출 전 실패나 죽은 주인의 예약을 넘겨받으며 지운 항목에는 `settled` 사건이 없어요(화면·측정이 그 경우를 못 봐요. 안전 문제는 아님).
-- IndexedDB 일지에 평문이 남지 않는다는 건 실제 Chromium 프로필 파일 전체에서 표식 문자열을 찾아 0건으로 확인했어요(암호화를 끈 대조 실행에서는 찾힘, `test/logs/browser-plaintext-F.txt`). Chromium 한 판(1243)에서만 봤어요. DApp이 자기 `JournalStore`를 직접 읽으면 평문 후보 상태를 볼 수 있어요(guard 밖).
+- IndexedDB 일지에 평문이 남지 않는다는 건 실제 Chromium 프로필 파일 전체에서 표식 문자열을 찾아 0건으로 확인했어요(암호화를 끈 대조 실행에서는 찾힘, `test/logs/browser-plaintext-F2.txt`). Chromium 한 판(1243)에서만 봤어요. DApp이 자기 `JournalStore`를 직접 읽으면 평문 후보 상태를 볼 수 있어요(guard 밖).
 
 안 하는 일: 백업·기기 이동(Passport SDK 몫), 서명 키, 배포(deploy) 감싸기, 검증키 검사(midnight-js 6.0.0이 증명 전에 막음), 일지 없이 이미 잃은 상태 되살리기.
 
@@ -333,11 +338,11 @@ CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer <url>]
 
 | 시험 | 환경 | 결과 | 기록 |
 |---|---|---|---|
-| `npm test` | 가짜 SDK·체인, 판정·예외 경로·일지·불변 조건(속성·모델) | ok 111줄, not ok 0줄. 모델 단독 30000개(`FC_RUNS=30000 FC_ONLY=model`) 통과 | `test/logs/npm-test-F.txt` |
-| 망가뜨리기 (`npm run test:mutants`) | 불변 조건 문서가 적은 망가뜨리기 12가지를 코드 사본에 하나씩 넣고 시험을 돌림 | 12/12를 시험이 잡음 (덤 13/13) | `test/logs/mutants-F.txt` |
-| 두 OS 프로세스, 같은 파일 일지 | 실제 프로세스 2개, 같은 일지 폴더·저장소, 가짜 체인. (1) 동시 `callTx` (2) 동시 `reconcile` (3) 한쪽 `callTx` 중 다른 쪽 `reconcile` | 3경우 × 씨앗 3개 모두 50/50: 착지한 상태 덮어쓰기 0, 남의 새 일지 지움 0, 착지한 거래 버림 0 | `test/logs/twoproc-fixed.txt`, `test/logs/twoproc-fixed2.txt`, `test/logs/twoproc-F.txt` |
-| 실제 Chromium 종료 4종 + 두 탭 (`npm run test:browser`) | Chromium 1243, 가짜 체인 | 6/6: 정상 닫기·새로고침·렌더러 크래시·브라우저 강제 종료 모두 `stored`, 두 탭 동시 호출은 하나만 통과, 다른 탭 호출 중 `reconcile`은 `busy` | `test/logs/browser-B3-F.txt` |
-| 브라우저 일지 평문 (`npm run test:browser-plaintext`) | Chromium 1243, 표식 문자열을 담은 비공개 상태로 제출 단계까지 | IndexedDB·프로필 파일 전체에서 표식 0건(살아 있을 때, 강제 종료 뒤, 다시 연 뒤). 암호화를 끈 대조 실행은 찾힘 | `test/logs/browser-plaintext-F.txt` |
+| `npm test` | 가짜 SDK·체인, 판정·예외 경로·일지·불변 조건(속성·모델) | ok 122줄, not ok 0줄(0.1.0-rc2; 값 범위 I26 시험 포함). 모델 단독 30000개(`FC_RUNS=30000 FC_ONLY=model`) 통과 | `test/logs/npm-test-F2.txt` |
+| 망가뜨리기 (`npm run test:mutants`) | 불변 조건 문서가 적은 망가뜨리기 12가지를 코드 사본에 하나씩 넣고 시험을 돌림 | 12/12를 시험이 잡음 (덤 15/15, 값 범위 검사를 뺀 X14·X15 포함) | `test/logs/mutants-F2.txt` |
+| 두 OS 프로세스, 같은 파일 일지 | 실제 프로세스 2개, 같은 일지 폴더·저장소, 가짜 체인. (1) 동시 `callTx` (2) 동시 `reconcile` (3) 한쪽 `callTx` 중 다른 쪽 `reconcile` | 3경우 × 씨앗 4개 모두 50/50: 착지한 상태 덮어쓰기 0, 남의 새 일지 지움 0, 착지한 거래 버림 0 | `test/logs/twoproc-fixed.txt`, `test/logs/twoproc-fixed2.txt`, `test/logs/twoproc-F.txt`, `test/logs/twoproc-F2.txt`(0.1.0-rc2) |
+| 실제 Chromium 종료 4종 + 두 탭 (`npm run test:browser`) | Chromium 1243, 가짜 체인 | 6/6: 정상 닫기·새로고침·렌더러 크래시·브라우저 강제 종료 모두 `stored`, 두 탭 동시 호출은 하나만 통과, 다른 탭 호출 중 `reconcile`은 `busy` | `test/logs/browser-B3-F2.txt` |
+| 브라우저 일지 평문 (`npm run test:browser-plaintext`) | Chromium 1243, 표식 문자열을 담은 비공개 상태로 제출 단계까지 | IndexedDB·프로필 파일 전체에서 표식 0건(살아 있을 때, 강제 종료 뒤, 다시 연 뒤). 암호화를 끈 대조 실행은 찾힘 | `test/logs/browser-plaintext-F2.txt` |
 | 실제 인덱서 전제 (읽기만) | Preview 인덱서와 로컬 devnet 인덱서, `indexerChain` | 망마다 7/7: 착지한 거래 찾음, 없는 번호는 명시적 `[]`, 연속 100회 높이·해시 어긋남 0, 제네시스 해시 읽힘. 두 망의 제네시스가 다름 | `test/logs/indexer-live.txt`, `test/logs/indexer-live-devnet.txt` |
 | 브라우저 + 실제 로컬 devnet | 페이지 안에서 midnight-js·ledger WASM·IndexedDB 일지, 남이 만든 투표 DApp | 11/11: 제출 직후 탭 크래시·브라우저 강제 종료 → 다시 열면 `stored`, 증명 전 끊김 → `dropped`, 끊김 없음 정상. 일반 SDK 대조는 표 분실. 최종 집계 찬3 반1 | `test/logs/browser-devnet-F.txt`(F, 61ff2ce). 앞선 기록 `test/logs/browser-devnet-B4.txt` |
 | Node + 실제 로컬 devnet | 남이 만든 투표 DApp | 5/5: 일반 SDK 끊김은 표 분실, call-guard 제출 뒤 끊김·인덱서 연결 끊김은 `stored`, 보내기 전 끊김은 `dropped`, 끊김 없음 정상. 찬3 반1, 남은 일지 0 | `test/logs/devnet-F.txt`(F, 61ff2ce). 앞선 기록 `test/logs/devnet-0.1.0.txt` |
@@ -387,5 +392,6 @@ call-guard를 보지 않은 개발자 역할 둘(Sonnet, 서로 독립)이 짠 �
 
 ## 변경 기록
 
+- **0.1.0-rc2 (2026-12-20, Fable F 검토 반영):** 비공개 상태 값 범위 검사(I26: `Map`·`Set`·`Date`·클래스 인스턴스 등이 든 상태는 보내기 전에 `JournalValueError`; 예전에는 조용히 `{}`가 되어 착지한 상태를 잃거나 망가뜨렸어요), 범위 밖 저장 상태는 `conflict`, `stateHash`가 열쇠 순서와 무관, 살아 있는 주인의 `hold`를 주기적으로 새로 적음(30분 뒤 깨지지 않음), 파일 일지가 파일 이름과 다른 키의 항목을 읽을 수 없음으로 봄, `JournalValueError`·`assertJournalable` 내보냄. 일지 형식은 그대로예요(해시만 바뀜, 한계 10).
 - **0.1.0-rc1 (2026-12-20):** 브라우저 진입점(IndexedDB 일지, Web Locks), 결과에 `foreign` 추가, 인덱서 두 단계 읽기, 오류·사건에서 평문 제거(`EntryInfo`), 파일 일지 fsync, 노드 거절·FailEntirely는 기본으로 체인 시간까지 기다림, 파일 일지의 프로세스 간 잠금(`hold`), 손상된 항목의 사람용 탈출구 `discard(key, { force: true, reason })`, npm 꾸러미 빌드와 `doctor` bin. 블록 기다림은 SDK에 맡기지 않고 call-guard가 직접 체인에 물어요(`waitMs`).
 - **0.0.2 (2026-12-19):** Node 전용 최소 구현. Preview 끊김 시험(12/12 분실 대 13/13 복구)은 이 계열에서 돌렸어요. 직접 일지와의 3군 비교(2026-12-20)도 이 판에 조회 시간 제한만 더한 판으로 돌렸어요. 12/19에 본 "기다림이 끝나지 않음"은 SDK 버그가 아니라 0.0.2가 midnight-js 6의 기다림 시간 제한 옵션을 `timeout`이라는 잘못된 이름으로 넘긴 탓이었어요(올바른 이름은 `maxWaitMs`, SDK의 시간 제한은 제대로 동작해요).

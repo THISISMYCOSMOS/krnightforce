@@ -20,6 +20,7 @@ import { createCallGuard } from '../src/index.ts';
 import { MemoryJournalStore } from '../src/journal/memory.ts';
 import { BUSY, type JournalEntry, type JournalStore, type Liveness } from '../src/core/types.ts';
 import { keyOf, stateHash } from '../src/core/hash.ts';
+import { encode, decode, canonical, assertJournalable, JournalValueError } from '../src/core/codec.ts';
 
 const T0 = Date.parse('2026-12-19T12:00:00Z');
 const H = 3_600_000;
@@ -160,6 +161,44 @@ if (!modelOnly) {
     assert.deepEqual([d.outcome, d.action, d.retryAfterMs], ['undecidable', 'none', undefined], `${ttl} ${found?.status}`);
   }
   console.log('ok I17 unparseable TTL -> undecidable, no retryAfterMs (empty answer, FailEntirely, SucceedEntirely alike)');
+}
+
+// I26 (journalable range): over random values of the allowed range, decode(encode(x)) deep-equals x and the state
+// hash is injective (equal hashes <=> equal values; key order ignored). The leaf domain is kept small so equal and
+// near-equal pairs (1 vs 1n vs "1", [] vs {}, bytes vs array, tag-like keys) actually meet. Any value with a Map, Set,
+// Date, class instance, NaN, Infinity, -0, nested undefined or a tag-only object somewhere inside is refused.
+{
+  const keyJ = fc.constantFrom('a', 'b', '1', '10', '$b', '$u', 'x y');
+  const leafJ = fc.oneof(fc.constant(null), fc.boolean(), fc.constantFrom('', '1', 'a', '$b'), fc.integer({ min: -2, max: 2 }), fc.constantFrom(0.5, -1.25, 1e21),
+    fc.bigInt({ min: -2n, max: 2n }), fc.uint8Array({ maxLength: 2, max: 1 }));
+  const noTagOnly = (o: Record<string, unknown>) => { const k = Object.keys(o); return !(k.length === 1 && (k[0] === '$b' || k[0] === '$u')); };
+  const { treeJ } = fc.letrec<{ treeJ: unknown }>((tie) => ({
+    treeJ: fc.oneof({ depthSize: 'small', withCrossShrink: true }, leafJ, fc.array(tie('treeJ'), { maxLength: 3 }),
+      fc.dictionary(keyJ, tie('treeJ'), { maxKeys: 3, noNullPrototype: true }).filter(noTagOnly)),
+  }));
+  const eqJ = (x: unknown, y: unknown) => { try { assert.deepStrictEqual(x, y); return true; } catch { return false; } };
+  prop('I26 allowed range: assertJournalable accepts, decode(encode(x)) deep-equals x', fc.tuple(treeJ), (x) => {
+    assertJournalable(x); assert.deepStrictEqual(decode(encode(x)), x);
+  });
+  prop('I26 stateHash injective over the allowed range (equal hash <=> equal value, key order ignored)', fc.tuple(treeJ, treeJ), (x, y) => {
+    assert.equal(canonical(x) === canonical(y), eqJ(x, y), `${canonical(x)} vs ${canonical(y)}`);
+    assert.equal(stateHash(x) === stateHash(y), eqJ(x, y));
+    const rev = decode(encode(x)); assert.equal(stateHash(rev), stateHash(x)); // what the journal gives back hashes the same
+  });
+  const poison = fc.constantFrom<[string, () => unknown]>(['Map', () => new Map([[1, 2]])], ['Set', () => new Set()], ['Date', () => new Date(0)],
+    ['class', () => new (class P { a = 1; })()], ['NaN', () => NaN], ['Infinity', () => -Infinity], ['-0', () => -0], ['undefined', () => undefined],
+    ['tag', () => ({ $u: 'ff' })], ['Uint16Array', () => new Uint16Array(1)]);
+  prop('I26 a value outside the range anywhere inside is refused with its path', fc.tuple(treeJ, poison, fc.array(fc.oneof(keyJ, fc.nat({ max: 2 })), { maxLength: 3 })), (x, [what, make], steps) => {
+    if (!steps.length && what === 'undefined') return; // undefined at the top means "no private state" (allowed)
+    // put the poison at a path built from steps (objects: key, arrays: index), creating containers as needed
+    const root: any = { r: x }; let cur: any = root; let k: string | number = 'r'; let path = 'state';
+    for (const st of steps) {
+      const box = typeof st === 'number' ? new Array(st + 1).fill(0) : {};
+      cur[k] = box; cur = box; k = st; path += typeof st === 'number' ? `[${st}]` : /^[A-Za-z_$][\w$]*$/.test(st) ? `.${st}` : `[${JSON.stringify(st)}]`;
+    }
+    cur[k] = make();
+    assert.throws(() => assertJournalable(root.r), (e: any) => e instanceof JournalValueError && (e.path === path || path.startsWith(e.path)) /* or a tag-only parent ({ $u: ... }) on the way */, path);
+  });
 }
 
 // I21 (way out): an entry stuckReason() does not name is settled by decide() once the chain answers past TTL + margin, or

@@ -1,4 +1,4 @@
-# 일지 형식 (call-guard 0.1.0)
+# 일지 형식 (call-guard 0.1.0, 0.1.0-rc2에서 값 범위·해시 정렬 명시)
 
 이 문서는 call-guard가 호출마다 남기는 일지 항목의 구조와 저장 방식을 적어요. 기준은 코드예요: 항목 필드는 `src/core/types.ts`의 `JournalEntry`, 암호화 봉투는 `src/core/seal.ts`, 저장소는 `src/journal/file.ts`(Node)·`src/journal/indexeddb.ts`(브라우저)·`src/journal/memory.ts`(시험용)예요. 코드와 이 문서가 다르면 코드가 맞고, 이 문서를 고쳐야 해요.
 
@@ -84,6 +84,8 @@ reserved ──▶ built ──▶ submitting ──▶ submitted ──▶ (판
 - 키: 비밀번호(12자 이상)와 32바이트 소금으로 PBKDF2-SHA256, 600,000회. 저장소마다 한 번 유도해서 써요. WebCrypto(`globalThis.crypto.subtle`)만 써서 Node 22 이상과 보안 맥락(https, localhost)의 브라우저에서 같은 코드가 돌아요.
 - 소금은 봉투에 없고 저장소에 따로 하나 있어요(6절). 소금이나 비밀번호가 바뀌면 모든 항목이 `unreadable`이에요.
 - 암호화 전 평문은 `encode()`의 JSON이에요. `bigint`는 `{ "$b": "<10진수>" }`, `Uint8Array`는 `{ "$u": "<16진수>" }`로 적어요. `Buffer`를 쓰지 않아서 Node와 브라우저에서 같은 상태가 같은 해시를 가져요.
+- **값 범위(I26, 0.1.0-rc2):** `nextPrivateState`(그리고 해시하는 바탕 상태)는 이 코덱이 정확히 되살리는 값만 돼요: `null`, 불리언, 문자열, 유한한 수(`-0` 제외), `bigint`, `Uint8Array`(정확히 그 원형), 빈 칸·덧붙은 속성 없는 배열, 원형이 `Object.prototype`/`null`인 평범한 객체(열거 가능한 문자열 열쇠의 데이터 속성만)로 이것들을 담은 것. 열쇠가 `$b`나 `$u` **하나뿐인** 객체는 표지와 겹쳐서 빼요. 맨 위의 `undefined`/`null`은 "상태 없음"이에요. 그 밖(`Map`, `Set`, `Date`, 클래스 인스턴스, `Buffer`, 다른 TypedArray, `NaN`, `Infinity`, 객체·배열 안의 `undefined`, 순환)은 guard가 일지에 적기 전에 `JournalValueError`로 막아요(`src/core/codec.ts` `assertJournalable`). 그래서 이 범위에서는 `decode(encode(x))`가 `x`와 같아요. 형식 자체(표지 두 개)는 그대로예요.
+- `prevHash`·`nextHash` = `stateHash(x)` = SHA-256(16진수 소문자 64자) of `canonical(x)`: `encode`와 같은 표지를 쓰되 **객체 열쇠를 정렬**한 문자열이에요(0.1.0-rc2부터; rc1은 열쇠 순서 그대로의 `encode(x)`였어요). 저장소가 열쇠 순서를 바꿔 돌려줘도 같은 해시예요. 상태 없음(`null`/`undefined`)은 `"null"`의 해시예요.
 - 0.0.2의 봉투 버전 2(scrypt)는 읽지 않아요. 쓰는 사람이 없어서 옮기는 코드도 없어요.
 
 ## 6. 저장소별 배치

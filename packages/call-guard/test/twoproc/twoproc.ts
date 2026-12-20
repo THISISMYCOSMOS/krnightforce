@@ -3,7 +3,7 @@
 // Checked after every round (journal drained by one process first): landed-state overwrites 0, a live peer's journal
 // entry removed 0, landed tx dropped 0, every SucceedEntirely tx is in the stored history, nothing unlanded is stored.
 //
-//   node test/twoproc/twoproc.ts            (SEED=<n> ROUNDS=<n> CASES=1,2,3 LOG=<file> optional)
+//   node test/twoproc/twoproc.ts            (SEED=<n> ROUNDS=<n> CASES=1,2,3 LOG=<file> optional; default log: a fresh <tmp>/twoproc-log-*/twoproc.txt)
 //
 // The fakes are patterned on test/calltx.unit.ts, but every piece of shared state lives in files so both processes see it:
 //   <dir>/journal/   the real FileJournalStore (same password in both)
@@ -188,8 +188,9 @@ async function parent() {
   const seed = Number(process.env.SEED ?? Date.now() % 1_000_000);
   const rounds = Number(process.env.ROUNDS ?? 50);
   const cases = (process.env.CASES ?? '1,2,3').split(',').map(Number);
-  const logFile = process.env.LOG ?? path.join(path.dirname(HERE), '..', 'logs', 'twoproc.txt');
   const dir = mkdtempSync(path.join(tmpdir(), 'twoproc-'));
+  // Default log in the temp dir: a rerun never overwrites a committed log under test/logs (give LOG= to keep one).
+  const logFile = process.env.LOG ?? path.join(mkdtempSync(path.join(tmpdir(), 'twoproc-log-')), 'twoproc.txt');
   for (const d of ['journal', 'ps', 'chain']) mkdirSync(path.join(dir, d), { recursive: true });
   const vioFile = path.join(dir, 'violations.jsonl'); writeFileSync(vioFile, '');
   const lines: string[] = [];
@@ -294,6 +295,7 @@ async function parent() {
   log(anyFail ? 'RESULT: FAIL' : 'RESULT: PASS (landed-state overwrite 0, live peer entry removed 0, landed tx dropped 0)');
   for (const c of kids) c.send({ op: 'exit', case: 0, round: 0 });
   writeFileSync(logFile, lines.join('\n') + '\n');
+  console.log(`log: ${logFile}`);
   if (!process.env.KEEP) rmSync(dir, { recursive: true, force: true });
   process.exitCode = anyFail ? 1 : 0;
 }
