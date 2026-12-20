@@ -1,6 +1,6 @@
 {
   "name": "@proof-kit/call-guard",
-  "version": "0.1.0-rc2",
+  "version": "0.1.0-rc3",
   "private": true,
   "type": "module",
   "description": "Keeps a Midnight contract call whole: journal before proving, settle after a cut-off submit.",

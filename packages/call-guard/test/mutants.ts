@@ -15,7 +15,7 @@
 //    stop most of these. Other runtime checks stay unless the mutation itself removes them (noted per mutation).
 //  - The unmutated copy must pass first (baseline); otherwise the run stops with an error.
 //  - A test that times out counts as a failure (caught), and is marked "timeout".
-//  - M1–M12 are the twelve named in INVARIANTS.md; C-A3 counts only those. X1–X15 are extra probes (reported apart).
+//  - M1–M12 are the twelve named in INVARIANTS.md; C-A3 counts only those. X1–X17 are extra probes (reported apart).
 import { mkdtempSync, cpSync, readFileSync, writeFileSync, symlinkSync, rmSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
@@ -119,6 +119,11 @@ const MUTATIONS: Mutation[] = [
     { file: G, from: "      assertJournalable(next, 'nextPrivateState');\n", to: '' }] },
   { id: 'X15', name: 'settle이 범위 밖 저장 상태도 해시로 판정 (Map이 든 저장 상태를 {}로 비교)', inv: 'I26/I2', patches: [
     { file: G, from: "        try { assertJournalable(stored, 'stored private state'); storedHash = stateHash(stored); }", to: "        try { storedHash = stateHash(stored); }" }] },
+  // rc3 (Fable F2 recommendations 1 and 3).
+  { id: 'X16', name: "resolve('store')가 일지의 nextHash와 비교 (rc1 항목에서 저장 뒤 거짓 I5)", inv: 'I5', patches: [
+    { file: G, from: '      const want = stateHash(value);\n', to: "      const want = action === 'store' ? e.nextHash ?? stateHash(value) : stateHash(value);\n" }] },
+  { id: 'X17', name: '빼앗긴 hold를 제출 직전에 보지 않음 (다른 프로세스가 잡은 뒤에도 보냄)', inv: 'I18', patches: [
+    { file: G, from: "        if (!held()) throw new PendingCallError(", to: "        if (false) throw new PendingCallError(" }] },
 ];
 
 // ---------------------------------------------------------------------------------------------------------------

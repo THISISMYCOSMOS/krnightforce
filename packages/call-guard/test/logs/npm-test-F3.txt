@@ -1,0 +1,148 @@
+# F3 재실행 — 작업트리(b010951+): Fable F2 권장 1·2·3 반영(src/·test/·문서), 커밋 전. node v22.23.5, linux. 2026-12-20T13:05:50Z
+# npm test
+# 집계: ok 줄 126, not ok 줄 0, 종료 코드 0
+
+
+> @proof-kit/call-guard@0.1.0-rc3 test
+> node test/hash.unit.ts && node test/journalable.unit.ts && node test/settle.unit.ts && node test/journal.unit.ts && node test/journal-xproc.unit.ts && node test/twoproc/repro-empty-create.ts && node test/twoproc/repro-stale-remove.ts && node test/idb.unit.ts && node test/calltx.unit.ts && node test/invariants.prop.ts && node test/doctor.unit.ts && node test/browser-bundle.check.ts && tsc -p tsconfig.core.json
+
+ok sha256 matches node:crypto (padding edges, utf-8)
+ok codec has no Buffer and round-trips bytes/bigint; stateHash = sha256 of the key-sorted canonical text (stable, key order ignored)
+ok I26 range: 22 allowed shapes accepted; Map/Set/Date/class/NaN/Infinity/-0/function/symbol/other typed arrays/Buffer/undefined/holes/tag-only objects/hidden or accessor/symbol keys/cycles refused with their path (26 cases)
+ok stateHash ignores key order (incl. integer-like keys), tells bigint/number/string and bytes/array apart; decode(encode(x)) deep-equals x
+ok I26 callTx: Map/Set/Date/class/NaN in nextPrivateState -> JournalValueError naming the path, node never called, journal empty, no event; the slot is free and a plain-object call then lands and is stored
+ok I26 callTx: Map in the stored private state -> refused before building, nothing sent, journal empty
+ok I26 settle: stored state holding a Map is not decided by hash -> conflict (detail names the path), nothing written, entry kept; resolve({ set: Map }) refused, resolve("store") saves the plain candidate
+ok key order: stored state with reordered keys still matches prevHash -> stored (not conflict)
+ok rc1 entry: rc1-style hashes -> conflict, nothing written; resolve("store") saves the candidate and removes the entry (no false I5)
+ok built-dead: dropped — never handed to the node
+ok built-live: busy — another call on this private state is still being built
+ok built-stale: dropped — never handed to the node
+ok landed: stored — landed in block 10; saved
+ok landed-saved: stored — landed in block 11; already saved
+ok landed-changed: conflict — landed in block 12, but the stored private state changed since the call began: not overwritten; decide with resolve()
+ok failed: pending — landed in block 13 as FailEntirely, which leaves no replay protection: the same bytes could still land until 2026-12-19T13:00:00.000Z (+120 s); kept until then (chain time 2026-12-19T12:00:00.000Z)
+ok partial: undecidable — landed in block 14 as FailFallible: part of the call may be on chain; decide with resolve()
+ok missing-ttl-passed: dropped — the indexer has none of its ids and chain time 2026-12-19T12:00:00.000Z is past its TTL 2026-12-19T11:00:00.000Z (+120 s): it can no longer land
+ok missing-before-ttl: pending — not on chain yet; it can still land until 2026-12-19T13:00:00.000Z (chain time 2026-12-19T12:00:00.000Z)
+ok submitting-missing: pending — not on chain yet; it can still land until 2026-12-19T13:00:00.000Z (chain time 2026-12-19T12:00:00.000Z)
+ok indexer-error: offline — no answer from the chain: indexer error: boom
+ok bad-key: unreadable — call-guard: journal entry bad-key… cannot be read (wrong password or damaged file): Unexpected token 'o', "not json at all" is not valid JSON. Calls on this private state are blocked until it is fixed or removed with discard().
+ok other-net: foreign — written on another network (genesis g-old-devnet…, now g-preview…): kept; discard() it if that network is gone
+ok store and journal after reconcile
+ok within margin after TTL: still pending (empty answer, and FailEntirely by default)
+ok chain time past TTL + margin: dropped (empty answer, and FailEntirely by default)
+ok FailEntirely before TTL: pending by default, dropped with fastDrop
+ok answer without network: offline, kept; with network: decided
+ok hung lookup long past TTL: offline, kept (never dropped)
+ok explicit empty answer past TTL: dropped
+ok indexer unreachable: offline, kept
+ok resolve refused: not landed / never sent / chain unreachable
+ok discard: other-network entry yes, this-network entry no
+ok resolve drop / set, discard unreadable
+ok remove/put by entry id: a late reconcile leaves the newer call alone
+ok no chain time source: refused
+ok I23 one failing entry: others still settled, failing one kept (offline)
+ok I5 resolve: a store that did not keep the written state -> InvariantError, entry kept; a real save removes it
+ok HELD shared across two copies of the package (Symbol.for registry): second copy sees BUSY
+ok I21 damaged entries: reconcile alone never settles them (undecidable incl. unparseable TTL, no NaN retryAfterMs / offline / busy)
+ok I21 force discard needs { force: true } and a reason; refusals change nothing and emit nothing
+ok I21 force refused: decidable entry, live owner, tx landed on chain, chain unreachable (entries kept)
+ok I21 landed tx with a broken TTL leaves through resolve()
+ok I21 force discard removes all 8 stuck shapes; 'resolved' event = returned record (sanitized entry + reason); private state unchanged
+ok second open call on the same private state refused
+ok no plaintext on disk
+ok reopen restores bigint/bytes
+ok wrong password refused
+ok list reports unreadable instead of throwing
+ok empty leftover of a crash inside create() reads as none
+ok I3 file journal: salt and create write a tmp file, fsync it, link it (never visible half-written), then fsync the dir; put fsyncs tmp before rename and dir after; EISDIR/EPERM on dir fsync tolerated, EIO reported
+ok entry copied under another key's file name -> unreadable (JournalUnreadableError), the original still reads, list reports it
+ok hold: a live holder keeps it past holdStaleMs (refreshed), a released one is free, an unrefreshed one older than holdStaleMs is broken
+ok holdStaleMs: Infinity/NaN/0/-1/non-number refused in the constructor; 1e12 ms is clamped (hold file not rewritten in 300 ms, no TimeoutOverflowWarning)
+ok hold taken over: lost() true, refresh stops and leaves the new holder's file, release leaves it too
+ok callTx under a hold taken over while building: PendingCallError before submit, node never called, journal entry dropped, the new holder's hold untouched
+ok 2 processes x 400 create/put/remove on one key: wins 115+125, 0 lost, 377348 samples, 0 empty files seen, nothing left over
+ok empty journal file: younger than a minute kept (create false, callTx refused, file untouched); older is debris, cleared by create()
+ok put/remove id-conditional; put re-creates a removed entry only if the name is still free
+ok locks: live holder blocks (hold null, remove waits); dead pid / reused pid of this run / before boot / garbage / old other-host lock broken
+ok guard takes the journal's cross-process hold: other process holding the key -> reconcile busy, callTx refused; released -> settles
+ok read-only open: missing folder / missing salt refused without writing; get/listInfo work, listInfo has no nextPrivateState; writes refused; folder unchanged
+Q refused: call-guard: the journal slot of this private state is being written by another process (or holds an 
+file on disk now: unreadable: call-guard: journal entry cf71078fba73… cannot be read (wron; P's bytes on disk: true
+ok: Q did not take the slot from a create() in progress
+after R's remove('k1', 'old'): entry new (reserved) still there
+ok: a remove with the old id did not delete the new entry
+ok exclusive create
+ok reopen restores bigint/bytes
+ok wrong password: unreadable, listed not thrown
+ok put/remove conditional on entry id
+ok slot free again after remove
+ok landed: stored, journal empty, submit->store window reported
+ok concurrent call refused (busy); total 15, nothing overwritten
+ok unseen tx: pending (not failed), next call blocked
+ok it lands later: reconcile stores it
+ok never lands: dropped only after chain time passes TTL + margin
+ok indexer unreachable: offline, kept
+ok node rejection (default): pending, entry kept, slot blocked
+ok node rejection (default): dropped only after chain time passes TTL + margin
+ok node rejection (fastDrop): dropped at once, slot free
+ok 1010 from a retrying wallet after the tx landed (default): stored, nothing lost
+ok same with fastDrop: entry deleted although the tx landed (documented premise)
+ok FailEntirely (default): pending, kept; the same bytes landing later are stored
+ok FailEntirely (default): dropped after TTL + margin, found record in detail
+ok FailEntirely (fastDrop): dropped at once
+ok submit reported a socket error but tx landed: stored
+ok failure before submit: dropped
+ok no TTL: refused before submit
+ok dead owner reservation taken over
+ok same pid, earlier run: taken over
+ok I21 non-hex tx id: refused before sending, nothing sent, slot free
+ok I21 0x-prefixed id: journaled without 0x, looked up, stored
+ok I21 non-hex id from the node: not journaled, settled by the inspected ids
+ok ps.set fails during settle: CallNotStoredError offline, entry kept, settled event; reconcile stores it
+ok I25 66 events + 19 errors + reconcile/pending: no candidate-state bytes, entries frozen copies; mutating them changes no journal write
+ok prop I15 decide is total, deterministic and pure
+ok prop I15 an observation of the wrong kind is refused, never guessed
+ok prop I1 delete only with chain proof or a dead pre-submit owner
+ok prop I2/I8 save only on SucceedEntirely and only over prevHash
+ok prop I7 no chain answer => no action
+ok prop I14 another network => foreign, kept
+ok prop I17 retryAfterMs defined iff pending, and >= 0
+ok prop I1 time-monotone: a later chain time never revives, an earlier one never drops
+ok prop runtime checkDecision accepts every decide() result
+ok prop I1 FailEntirely: dropped before TTL + margin only with fastDrop
+ok runtime checkDecision rejects 6 unsafe decisions (FailEntirely before TTL+margin only with fastDrop)
+ok I17 boundary: chain time == TTL + margin -> pending, retryAfterMs 0 (documented)
+ok I17 unparseable TTL -> undecidable, no retryAfterMs (empty answer, FailEntirely, SucceedEntirely alike)
+ok prop I26 allowed range: assertJournalable accepts, decode(encode(x)) deep-equals x
+ok prop I26 stateHash injective over the allowed range (equal hash <=> equal value, key order ignored)
+ok prop I26 a value outside the range anywhere inside is refused with its path
+ok prop I21 every entry stuckReason() does not name has a way out once the chain answers
+ok I18 concurrent settle in one process: serialized (second call PendingCallError), no landed state overwritten
+ok I19 journal write fails before submit: error reported as is, slot freed, next call goes through
+ok I5 runtime: save that did not persist -> InvariantError, journal entry kept
+ok I12/I13 runtime: second submit refused before it leaves; journal stays submitted with the first tx id
+ok I21 force discard over 500 random journals (918 forced): journal always emptied; force only for stuck, never landed, state untouched, evented with reason
+ok indexer: time from R1, lookups+network from R2, head/hash checked, SUCCESS first, non-hex skipped, genesis not cached
+ok model: 3000 random scenarios (cut at random points, chain lands/never/fails/partial/fail-then-lands/lags/down/catches up, wallet retry 1010, fastDrop on/off, reconcile/resolve/discard/restart/reset, damaged entries + force discard; 4 fixed catch-up/genesis scenarios first), invariants held after every step, every leftover entry had a way out (3.4 s)
+   seen: pending 2850, callTx:CallNotStoredError 1648, dropped 1381, stored 1065, catchup 967, callTx:Error 925, callTx:PendingCallError 877, fastDrop 809, undecidable 760, crash 502, callTx:crashed 464, busy 433, callTx:stored 383, resolve:drop 268, offline 235, foreign 213, resolve:discard 101, conflict 92, resolve:force-discard 56, damage:noIds 23, damage:noTtl 22, damage:badTtl 21, resolve:set 21, damage:nonHex 20, resolve:store 14, callTx:InvariantError 9, force 6
+ok doctor --indexer: one line each for pending, other network, never sent, unreadable
+ok doctor without --indexer: one line each, network of each entry shown, marked not checked
+ok doctor with an unreachable indexer: "no answer" per sent entry, exit 0
+ok doctor on an empty folder: one "nothing journaled" line, no salt written
+ok doctor on entries without a salt file: unreadable, no salt written
+ok short/missing password, bad usage, missing folder: friendly message, exit 2, no stack; wrong password: all unreadable
+ok doctor on stuck entries (broken TTL, no tx ids): one line each with the reason and the discard(key, { force: true, reason }) hint
+ok read-only: 14 paths in 4 journal folders unchanged (sha256, size, mode, mtime) after 13 doctor runs
+ok browser bundle: 13 files, no node: modules (43.2 KB)
+
+real	0m15.234s
+user	0m16.531s
+sys	0m1.847s
+
+# ---- 모델 단독 (C-A1 둘째 명령)
+### 2026-12-20T13:05:50Z env FC_RUNS=30000 FC_ONLY=model node test/invariants.prop.ts
+ok model: 30000 random scenarios (cut at random points, chain lands/never/fails/partial/fail-then-lands/lags/down/catches up, wallet retry 1010, fastDrop on/off, reconcile/resolve/discard/restart/reset, damaged entries + force discard; 4 fixed catch-up/genesis scenarios first), invariants held after every step, every leftover entry had a way out (30.2 s)
+   seen: pending 29352, callTx:CallNotStoredError 16418, dropped 14025, stored 10466, catchup 9744, callTx:Error 9513, callTx:PendingCallError 8640, fastDrop 7950, undecidable 7716, crash 5161, callTx:crashed 4840, busy 4630, callTx:stored 3687, resolve:drop 2572, offline 2388, foreign 2077, resolve:discard 935, conflict 795, resolve:force-discard 763, damage:nonHex 272, damage:noIds 259, damage:badTtl 258, damage:noTtl 251, resolve:store 162, callTx:InvariantError 130, resolve:set 112, force 50
+exit=0

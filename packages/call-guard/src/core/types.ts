@@ -67,9 +67,14 @@ export interface JournalStore {
    * Optional cross-process lock for one private state, held by the guard around a whole callTx / reconcile / resolve /
    * discard (I18) on top of Liveness.withLock. Returns a release function, or null at once if another live holder has it.
    * FileJournalStore implements it (lock file); IndexedDB needs none (Web Locks already span tabs).
+   * The release function may carry lost(): true once the store saw the lock taken over by another process (the guard
+   * then sends nothing more under it).
    */
-  hold?(key: string): Promise<(() => Promise<void>) | null>;
+  hold?(key: string): Promise<HoldRelease | null>;
 }
+
+/** What hold() returns: release the lock; lost() (optional) is true once the lock was seen taken over by someone else. */
+export type HoldRelease = (() => Promise<void>) & { lost?: () => boolean };
 
 export class JournalOwnershipError extends Error {
   constructor(key: string) { super(`call-guard: journal entry ${key.slice(0, 12)}… now belongs to another call; not written`); }

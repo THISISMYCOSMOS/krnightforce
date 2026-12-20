@@ -49,7 +49,7 @@
 | 실제 devnet 브라우저 시험 (탭 충돌·브라우저 강제 종료·증명 전 끊김·대조군) | 11/11 통과, 최종 집계 찬3 반1 (대조군 표 1개 분실) | test/logs/browser-devnet-B4.txt:37, :51 |
 | 다시 연 뒤 정리(reconcile) 판정 시간 | 0.01–0.02초 | test/logs/browser-devnet-B4.txt:53 |
 | 증명 포함 호출 한 번 (일지 → 정리) | 23.1–24.9초 (제출 → 저장 약 1초) | test/logs/browser-devnet-B4.txt:53 |
-| 단위·속성 시험 | ok 111줄, not ok 0줄 | test/logs/npm-test-F.txt |
+| 단위·속성 시험 | ok 126줄, not ok 0줄 | test/logs/npm-test-F3.txt:3 |
 | 비교 시험 (기본 SDK 대 call-guard, Preview, 0.1.0 이전 판) | 기본 SDK 12/12 분실, call-guard 13/13 복구 | test/logs/preview-RESULT.md:4 |
 <!-- numbers:end -->
 

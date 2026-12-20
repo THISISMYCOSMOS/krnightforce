@@ -1,0 +1,24 @@
+# twoproc C-A5  2026-12-20T13:06:24.668Z
+# commit b010951; src/ working tree: M ../../src/core/types.ts  M ../../src/guard.ts  M ../../src/journal/file.ts
+# node v22.23.5, linux; seed 984668; rounds 50; dir /tmp/twoproc-FOu7ME
+# TTL 400 ms, margin 300 ms, waitMs 120, pollMs 10; behaviours now 60% late 20% never 10% fail 10% (unless forced)
+# children pid 15820 and 15821 (separate OS processes)
+
+## case 1: concurrent callTx
+outcomes: call:pending=40 call:refused-busy=97 call:stored=63 housekeep rec:dropped=19 housekeep rec:pending=326 housekeep rec:stored=21
+case 1 (concurrent callTx): 50/50 rounds clean
+
+## case 2: concurrent reconcile
+outcomes: call:pending=119 call:stored=31 rec:dropped=78 rec:pending=5023 rec:stored=122
+case 2 (concurrent reconcile): 50/50 rounds clean
+
+## case 3: callTx in one process while the other reconciles
+outcomes: call:pending=39 call:refused-busy=59 call:stored=52 housekeep rec:dropped=21 housekeep rec:pending=360 housekeep rec:stored=18 rec:busy=277 rec:pending=625 rec:stored=51
+case 3 (callTx in one process while the other reconciles): 50/50 rounds clean
+
+## summary (seed 984668)
+case 1 (concurrent callTx): 50/50 rounds clean
+case 2 (concurrent reconcile): 50/50 rounds clean
+case 3 (callTx in one process while the other reconciles): 50/50 rounds clean
+txs on chain 296 (SucceedEntirely 247); detector hits: none
+RESULT: PASS (landed-state overwrite 0, live peer entry removed 0, landed tx dropped 0)

@@ -129,10 +129,11 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
   const live = opts.liveness;
   if (!live) throw new Error('call-guard: liveness missing (import createCallGuard from the package entry point)');
   // I18: the liveness lock (in-process / Web Locks) and, if the journal has one, its cross-process lock (FileJournalStore).
-  const withLock = <T>(key: string, fn: () => Promise<T>): Promise<T | typeof BUSY> => live.withLock(key, async () => {
+  // fn gets held(): false once the journal saw its cross-process lock taken over (callTx then sends nothing).
+  const withLock = <T>(key: string, fn: (held: () => boolean) => Promise<T>): Promise<T | typeof BUSY> => live.withLock(key, async () => {
     const release = journal.hold ? await journal.hold(key) : null;
     if (journal.hold && !release) return BUSY;
-    try { return await fn(); } finally { await release?.(); }
+    try { return await fn(() => !release?.lost?.()); } finally { await release?.(); }
   });
   let sdk: Sdk | undefined = opts.sdk;
   const emit = (e: GuardEvent) => { try { opts.onEvent?.(e); } catch { /* a UI handler must not break the call */ } };
@@ -208,7 +209,7 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
     const { contractAddress, privateStateId } = options;
     if (!privateStateId) throw new Error('call-guard: callTx needs privateStateId (calls without private state need no guard)');
     const key = keyOf(contractAddress, privateStateId);
-    const r = await withLock(key, () => callTxLocked(options, key));
+    const r = await withLock(key, (held) => callTxLocked(options, key, held));
     if (r === BUSY) {
       const other = await journal.get(key).catch(() => null);
       throw new PendingCallError(other ?? ({ id: '--------', circuitId: '?', phase: 'reserved' } as JournalEntry), 'another call or reconcile on this private state is running (this process, another process or another tab)');
@@ -216,7 +217,7 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
     return r;
   }
 
-  async function callTxLocked(options: CallOptions, key: string) {
+  async function callTxLocked(options: CallOptions, key: string, held: () => boolean = () => true) {
     const { contractAddress, privateStateId, circuitId } = options;
     sdk ??= await loadSdk();
     const network = await chain.genesis(); // before anything is reserved: no indexer, no call
@@ -264,6 +265,9 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
           const conflicts = await registry.claim({ label: entry.id, pid: entry.owner.pid, at: Date.now(), ttl: info.ttl, zswap: info.zswap, dust: info.dust });
           if (conflicts.length) throw new CoinConflictError(conflicts);
         }
+        // Fable F2 recommendation 3: the cross-process hold was broken and re-taken by another process (this one was
+        // frozen past holdStaleMs): it may be settling this key now, so nothing is sent (still pre-submit: entry dropped).
+        if (!held()) throw new PendingCallError(entry, 'the cross-process lock of this private state was taken over by another process while this call was building; not submitted');
         const ttl = new Date(info.ttl).toISOString();
         await update(entry, { phase: 'submitting', txIds: info.txIds, ttl });
         checkSubmittable(await journal.get(key), entry.id, info.txIds, ttl);
@@ -364,7 +368,10 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
     if (s !== 'SucceedEntirely' && s !== 'FailFallible') throw new Error(`call-guard: the chain shows ${s ?? 'no such tx yet'}; resolve() is only for landed calls (conflict or undecidable). Run reconcile().`);
     if (action !== 'drop') {
       const value = action === 'store' ? e.nextPrivateState : action.set;
-      const want = action === 'store' ? e.nextHash ?? stateHash(value) : stateHash(value);
+      // Compared with the hash of the value just written, not e.nextHash: an rc1 entry carries an rc1-style (key order)
+      // hash, which would report a false I5 after a successful store (Fable F2 recommendation 1). For an rc2+ entry the
+      // two are equal (the journaled candidate is in the I26 range).
+      const want = stateHash(value);
       await ps(e.contractAddress).set(e.privateStateId, value);
       // I5 for resolve: the store must hold what was written before the entry goes.
       invariant(stateHash(await ps(e.contractAddress).get(e.privateStateId)) === want, 'I5', 'resolve: private state not saved, journal entry kept');

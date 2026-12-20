@@ -85,3 +85,56 @@ assert.equal(await s.get(keyOf('c', 'other')), null); console.log('ok empty left
   const rel3 = await b.hold(k); assert.ok(rel3, 'unrefreshed hold not broken'); await rel3!();
   console.log('ok hold: a live holder keeps it past holdStaleMs (refreshed), a released one is free, an unrefreshed one older than holdStaleMs is broken');
 }
+
+// Fable F2 recommendation 2: holdStaleMs must be finite and positive (Infinity/NaN used to overflow the refresh
+// interval to 1 ms); a very large finite value is clamped to setInterval's maximum (no overflow, no rewrites).
+{
+  const d5 = mkdtempSync(path.join(tmpdir(), 'cg-stale-'));
+  for (const v of [Infinity, NaN, 0, -1, '600000' as any]) assert.throws(() => new FileJournalStore(d5, 'correct horse battery', { holdStaleMs: v }), /holdStaleMs must be a finite positive/, `holdStaleMs ${String(v)}`);
+  const warnings: string[] = []; const onWarn = (w: Error) => warnings.push(w.name); process.on('warning', onWarn);
+  const big = new FileJournalStore(d5, 'correct horse battery', { holdStaleMs: 1e12 }); // ~31 years: interval clamped
+  const k = keyOf('c', 'big'); const hf = path.join(d5, `${k}.hold`);
+  const rel = await big.hold(k); assert.ok(rel); const first = readFileSync(hf, 'utf8'); let changes = 0;
+  for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 10)); if (readFileSync(hf, 'utf8') !== first) changes++; }
+  await rel!(); process.off('warning', onWarn);
+  assert.equal(changes, 0, 'hold file rewritten'); assert.ok(!warnings.includes('TimeoutOverflowWarning'), 'TimeoutOverflowWarning');
+  console.log('ok holdStaleMs: Infinity/NaN/0/-1/non-number refused in the constructor; 1e12 ms is clamped (hold file not rewritten in 300 ms, no TimeoutOverflowWarning)');
+}
+
+// Fable F2 recommendation 3: a hold taken over by another process (this one was frozen past holdStaleMs) is marked
+// lost; refreshing stops and never touches the new holder's file; release leaves it alone. callTx then sends nothing.
+{
+  const d6 = mkdtempSync(path.join(tmpdir(), 'cg-lost-'));
+  const a = new FileJournalStore(d6, 'correct horse battery', { holdStaleMs: 300 });
+  const k = keyOf('c', 'lost'); const hf = path.join(d6, `${k}.hold`);
+  const rel = await a.hold(k); assert.ok(rel); assert.equal(rel!.lost?.(), false);
+  const theirs = JSON.stringify({ pid: process.pid, host: 'other', run: 'b', at: Date.now(), n: 'theirs' });
+  writeFileSync(hf, theirs); // broken and re-taken by another process
+  assert.equal(rel!.lost?.(), true);
+  await new Promise((r) => setTimeout(r, 350)); // past a refresh tick
+  assert.equal(readFileSync(hf, 'utf8'), theirs, 'refresh overwrote the new holder'); assert.equal(rel!.lost?.(), true);
+  await rel!(); assert.equal(readFileSync(hf, 'utf8'), theirs, 'release removed the new holder');
+  console.log('ok hold taken over: lost() true, refresh stops and leaves the new holder\'s file, release leaves it too');
+
+  // the guard: the hold is taken over while the call builds -> PendingCallError before the bytes leave, entry dropped
+  const { createCallGuard, PendingCallError } = await import('../src/index.ts');
+  const d7 = mkdtempSync(path.join(tmpdir(), 'cg-lostcall-'));
+  const j = new FileJournalStore(d7, 'correct horse battery', { holdStaleMs: 60_000 });
+  const store = new Map<string, any>([['ps', { n: 0n }]]); let sent = 0;
+  const kk = keyOf('c1', 'ps'); const hold7 = path.join(d7, `${kk}.hold`);
+  const providers: any = {
+    privateStateProvider: { forContract: () => ({ get: async (x: string) => store.get(x) ?? null, set: async (x: string, v: unknown) => { store.set(x, v); } }) },
+    midnightProvider: { submitTx: async (f: any) => { sent++; return f.id; } },
+  };
+  const sdk = {
+    createUnprovenCallTx: async () => { writeFileSync(hold7, theirs); return { private: { nextPrivateState: { n: 1n }, unprovenTx: { id: 'aa1', ttl: Date.now() + 3_600_000 } } }; },
+    submitTxAsync: async (p: any, o: any) => p.midnightProvider.submitTx(o.unprovenTx),
+    inspect: (f: any) => ({ txIds: [f.id], ttl: f.ttl, zswap: [], dust: [] }),
+  };
+  const chain: any = { observe: async () => ({ time: new Date(), found: null, network: 'g1' }), genesis: async () => 'g1' };
+  const g = createCallGuard(providers, { journal: j, sdk, chain, waitMs: 5, pollMs: 1 });
+  await assert.rejects(g.callTx({ contractAddress: 'c1', privateStateId: 'ps', circuitId: 'vote', args: [] } as any), (err: any) => err instanceof PendingCallError && /taken over/.test(err.message));
+  assert.equal(sent, 0, 'sent under a lost hold'); assert.equal((await j.list()).entries.length, 0, 'entry kept'); assert.deepEqual(store.get('ps'), { n: 0n });
+  assert.equal(readFileSync(hold7, 'utf8'), theirs, 'the new holder\'s hold was removed');
+  console.log('ok callTx under a hold taken over while building: PendingCallError before submit, node never called, journal entry dropped, the new holder\'s hold untouched');
+}

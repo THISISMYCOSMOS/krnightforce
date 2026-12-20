@@ -120,33 +120,33 @@
 - 로그 파일은 `test/logs/`에 두고 커밋해요. 저장소 밖 임시 폴더에만 있는 로그는 증거로 세지 않고, 필요한 줄을 인용해요.
 - 앞선 검토에서 틀렸던 증거는 지우지 않고 "정정"이라고 덧붙여요.
 
-## 4. 지금 상태 (2026-12-20, a292298)
+## 4. 지금 상태 (2026-12-20, 0.1.0-rc3 커밋, 부모 b010951)
 
-2절 표의 "지금" 칸은 cb57545 때 모습 그대로 두고, 지금 상태는 여기에 적어요. 증거는 [CRITERIA-EVIDENCE.md](CRITERIA-EVIDENCE.md)에 있어요. F는 `f227fd1`이고, Fable F 검토를 반영한 F2(0.1.0-rc2)가 `a292298`(깨끗함)이에요. `src/`가 바뀌어 "F에서 다시" 기준(A1·A3·A5·B1·B3·U1)은 F2 로그(`*-F2.txt`)로 다시 돌렸고, 나머지 devnet·Preview 줄은 2부(61ff2ce)·앞선 기록이에요(줄마다 본 커밋은 CRITERIA-EVIDENCE.md).
+2절 표의 "지금" 칸은 cb57545 때 모습 그대로 두고, 지금 상태는 여기에 적어요. 증거는 [CRITERIA-EVIDENCE.md](CRITERIA-EVIDENCE.md)에 있어요. F는 `f227fd1`이고, Fable F 검토를 반영한 F2(0.1.0-rc2)가 `a292298`(깨끗함)이에요. `src/`가 바뀌어 "F에서 다시" 기준(A1·A3·A5·R1·B1·B3·U1)은 F2 로그(`*-F2.txt`)로 다시 돌렸어요. 이어 Fable F2 권장(docs/FABLE-REVIEW-F2.md)을 반영한 F3(0.1.0-rc3)에서 `src/`가 다시 바뀌어 같은 7개(A1·A3·A5·R1·B1·B3·U1)를 F3 로그(`*-F3.txt`)로 다시 돌렸어요. 나머지 devnet·Preview 줄은 2부(61ff2ce)·앞선 기록이에요(줄마다 본 커밋은 CRITERIA-EVIDENCE.md).
 
-**27개 중 27개 통과**(본 커밋 e843dad, 0.1.0-rc2). 미통과 0개.
+**27개 중 27개 통과**(본 커밋: 0.1.0-rc3 커밋, 부모 b010951. 앞선 판 e843dad, 0.1.0-rc2). 미통과 0개.
 
 | ID | 지금 | 닫으려면 |
 |---|---|---|
-| C-A1 | 통과(ok 122, not ok 0, 모델 30000, `npm-test-F2.txt`) | — |
+| C-A1 | 통과(ok 126, not ok 0, 모델 30000, `npm-test-F3.txt`) | — |
 | C-A2 | 통과 | — (INVARIANTS.md:329 옛 문장은 2부에서 고침) |
-| C-A3 | 통과(12/12, 덤 15/15, `mutants-F2.txt`) | — |
+| C-A3 | 통과(12/12, 덤 17/17, `mutants-F3.txt`) | — |
 | C-A4 | 통과(필수 1–5 시험이 `npm test` 안) | — |
-| C-A5 | 통과(3경우 50/50, 씨앗 4개, `twoproc-F2.txt` 포함) | — |
-| C-A6 | 통과(FABLE-REVIEW-F2.md 채택, 필수 0) | — |
-| C-R1 | 통과(61ff2ce, 5/5, 찬3 반1, 남은 일지 0, `devnet-F.txt`) | — |
+| C-A5 | 통과(3경우 50/50, 씨앗 5개, `twoproc-F3.txt` 포함) | — |
+| C-A6 | 통과(FABLE-REVIEW-F2.md 채택, 필수 0; 권장 1·2·3·4·6·7은 rc3에서 반영) | — |
+| C-R1 | 통과(0.1.0-rc3 작업 트리, 5/5, 찬3 반1, 남은 일지 0, `devnet-F3.txt`. 앞선 기록 `devnet-F2.txt`(a292298), `devnet-F.txt`(61ff2ce)) | — |
 | C-R2 | 통과(Preview 7/7, devnet 7/7, 두 망 제네시스 다름) | — |
-| C-B1 | 통과(6/6, `browser-B3-F2.txt`) | — |
+| C-B1 | 통과(6/6, `browser-B3-F3.txt`) | — |
 | C-B2 | 통과(61ff2ce, 11/11, `browser-devnet-F.txt`) | — |
-| C-B3 | 통과(0건, 대조군 찾힘, `browser-plaintext-F2.txt`) | — |
-| C-U1 | 통과(꾸러미를 저장소 밖 투표 DApp에 설치: Node 호출 3회 `SucceedEntirely`, 브라우저 진입점 묶어 devnet 11/11) | — |
+| C-B3 | 통과(0건, 대조군 찾힘, `browser-plaintext-F3.txt`) | — |
+| C-U1 | 통과(꾸러미를 저장소 밖 투표 DApp에 설치: Node 호출 3회 `SucceedEntirely`(rc3 꾸러미, `adopt-F3.txt`), 브라우저 진입점 묶어 devnet 11/11(rc1 꾸러미, `adopt-diff-F.txt`)) | — |
 | C-U2 | 통과(실제 `git diff --stat`: 소스 +15/−3, `package.json` +1. README를 이 값으로) | — |
 | C-U3 | 통과(virtual-user-4: call-guard 없는 일반 SDK 투표 DApp(741256d) + README·꾸러미만, 도움 0회, 막힘 0, 끊김 → `stored`(block 1057), 공개에서 yes=1 집계, diff +16/−2. 대용 검증. virtual-user-3은 call-guard가 든 `test/vote.ts`를 받아 근거에서 뺌) | — |
 | C-U4 | 통과 | — |
 | C-D1 | 통과(grep 0, 절 7개) | — |
 | C-D2 | 통과 | — |
 | C-D3 | 통과(녹화 115.4초, 장면 1–3 PASS. 첫 시도는 데모 장치 문제로 FAIL, 고친 뒤 다시) | — |
-| C-H1 | 통과(대조표 70줄, a292298에서 다시 셈, 어긋남 0) | — |
+| C-H1 | 통과(대조표 73줄, 0.1.0-rc3에서 다시 셈, 어긋남 0) | — |
 | C-H2 | 통과 | — |
 | C-H3 | 통과 | — |
 | C-O1 | 통과(12/20 확인) | 제출이 12/22보다 늦으면 다시 확인 |

@@ -1,4 +1,4 @@
-# call-guard 설계 (0.1.0-rc2, 2026-12-20)
+# call-guard 설계 (0.1.0-rc3, 2026-12-20)
 
 > 검토 기준은 불변 조건 목록 [docs/INVARIANTS.md](docs/INVARIANTS.md)이고, 판정 규칙의 기준 문서는 [docs/DECISIONS.md](docs/DECISIONS.md)(코드는 `src/core/decide.ts`)예요. 코드를 바꾸면 그 두 문서와 `test/invariants.prop.ts`를 같이 고쳐요. 지난 판에서 바뀐 것은 맨 아래 "변경 기록"에 있어요.
 
@@ -107,13 +107,13 @@ reserve ─▶ built ─▶ submitting ─▶ submitted ─▶ (착지 확인) �
 
 | # | 지켜야 할 것 | 시험 | 결과 |
 |---|---|---|---|
-| Q1 | 어느 단계에서 끊겨도 잃음·잘못 저장 0건 | `npm test`(단위·속성·모델: 판정표 13줄, 저장 직후 죽음, 만들다 실패, 죽은 주인, 무작위 시나리오) | ok 111줄, not ok 0줄(`test/logs/npm-test-F.txt`). 모델 30000개 "invariants held after every step"(`FC_RUNS=30000`) |
-| Q2 | 시험이 실제로 어긴 코드를 잡음 | `node test/mutants.ts`: INVARIANTS.md의 망가뜨리기 12가지 | 12/12 잡음(`test/logs/mutants-F.txt`) |
+| Q1 | 어느 단계에서 끊겨도 잃음·잘못 저장 0건 | `npm test`(단위·속성·모델: 판정표 13줄, 저장 직후 죽음, 만들다 실패, 죽은 주인, 무작위 시나리오) | ok 126줄, not ok 0줄(`test/logs/npm-test-F3.txt`, 0.1.0-rc3). 모델 30000개 "invariants held after every step"(`FC_RUNS=30000`) |
+| Q2 | 시험이 실제로 어긴 코드를 잡음 | `node test/mutants.ts`: INVARIANTS.md의 망가뜨리기 12가지 | 12/12 잡음, 덤 17/17(`test/logs/mutants-F3.txt`) |
 | Q3 | 안 보이는 거래를 실패로 단정 안 함 | 단위: 대기 후 늦게 들어감 → 저장, 기기 시계는 TTL 지났지만 체인 시간은 전 → 대기, TTL+여유 지나야 버림, 인덱서 안 닿음·시간 초과 → offline. 실제 인덱서 전제 | 통과. Preview 인덱서 7/7(`test/logs/indexer-live.txt`) |
-| Q4 | 같은 상태 동시 호출은 하나만 | 단위(같은 프로세스), 두 OS 프로세스 3경우 × 50회, Chromium 두 탭 | 통과(`test/logs/twoproc-F.txt`, `test/logs/browser-B3-F.txt`) |
+| Q4 | 같은 상태 동시 호출은 하나만 | 단위(같은 프로세스), 두 OS 프로세스 3경우 × 50회, Chromium 두 탭 | 통과(`test/logs/twoproc-F3.txt`, `test/logs/browser-B3-F3.txt`) |
 | Q5 | 일부만 들어간 거래는 사람이 정함 | 단위: `FailFallible` → `undecidable`, `resolve` drop·set | 통과 |
-| Q6 | 브라우저 일지에 평문이 남지 않음 | 실제 Chromium 프로필 파일 전체에서 표식 찾기(대조군은 찾혀야 함) | 0건, 대조군 찾힘(`test/logs/browser-plaintext-F.txt`) |
-| Q7 | 남의 DApp에서 실제로 됨 | 남이 만든 투표 DApp + 로컬 devnet, Node 5경우·브라우저 11경우 | Node 5/5, 브라우저 11/11, 둘 다 61ff2ce(`src/` = f878a55)에서 다시 돌림(`test/logs/devnet-F.txt`, `test/logs/browser-devnet-F.txt`). 앞선 기록: 388111d, cb57545+작업트리 |
+| Q6 | 브라우저 일지에 평문이 남지 않음 | 실제 Chromium 프로필 파일 전체에서 표식 찾기(대조군은 찾혀야 함) | 0건, 대조군 찾힘(`test/logs/browser-plaintext-F3.txt`) |
+| Q7 | 남의 DApp에서 실제로 됨 | 남이 만든 투표 DApp + 로컬 devnet, Node 5경우·브라우저 11경우 | Node 5/5(0.1.0-rc3에서 다시, `test/logs/devnet-F3.txt`), 브라우저 11/11(61ff2ce, `src/` = f878a55, `test/logs/browser-devnet-F.txt`). 앞선 기록: `devnet-F2.txt`(rc2), `devnet-F.txt`, 388111d, cb57545+작업트리 |
 
 ## 하지 않는 것
 
@@ -130,6 +130,13 @@ reserve ─▶ built ─▶ submitting ─▶ submitted ─▶ (착지 확인) �
 ## 변경 기록
 
 아래는 판마다 바뀐 것이에요. 위 본문이 지금 판의 설명이고, 여기 적힌 옛 동작(한 요청 읽기, `O_EXCL` 만들기 등)은 지금 판에 없어요.
+
+### 0.1.0-rc3 (2026-12-20, Fable F2 검토 권장 반영)
+
+- **rc1 항목의 `resolve('store')`(F2 권장 1).** 저장 뒤 다시 읽은 값을 일지의 `nextHash`가 아니라 방금 쓴 값의 `stateHash`와 비교해요. rc1 항목의 `nextHash`는 rc1 방식(열쇠 순서 그대로) 해시라, 저장은 됐는데 거짓 `I5` 오류를 내고 항목을 남겼어요. rc2 이후 항목에서는 두 값이 같아요(일지의 후보는 I26 범위 안).
+- **`holdStaleMs` 확인(F2 권장 2).** 유한한 양수가 아니면 `FileJournalStore` 생성자가 던져요. 새로 적는 간격은 `min(2**31-1, max(10, holdStaleMs/3))`. `Infinity`·`NaN`·약 74.5일 이상이면 `setInterval`이 1ms로 넘쳐 `hold` 파일을 초당 수백 번 다시 썼어요.
+- **빼앗긴 `hold`(F2 권장 3).** 새로 적다가 파일이 남의 것이면 `hold`를 잃은 것으로 표시하고 새로 적기를 멈춰요(`HoldRelease.lost()`). guard의 `withLock`이 그 표시를 `callTx`에 넘기고, `callTx`는 `submitting`을 적기 직전에 보고 잃었으면 보내지 않아요(`PendingCallError`, 보내기 전이라 항목 지움). `refresh`의 주석은 "읽기와 rename 사이에 아무도 못 깬다"에서 "한도보다 오래 멈췄다 깬 주인은 그 사이 남의 잠금을 덮어쓸 수 있다(아주 좁은 창)"로 고쳤어요.
+- README "쓰는 법"에 끼우기 전 `assertJournalable(await provider.get(id))` 확인과 `Buffer`·`undefined` 칸 거부(F2 권장 4), 한계 13에 해시 비용(1MB 약 0.25초, F2 권장 7). 일지 형식·판정 경로(`decide`, `settle`)는 그대로예요. 시험: `journalable.unit.ts` rc1 항목 1개, `journal.unit.ts` 3개, 변이 X16·X17.
 
 ### 0.1.0-rc2 (2026-12-20, Fable F 검토 반영)
 

@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { createCallGuard, MemoryJournalStore, JournalValueError, assertJournalable, stateHash, type GuardEvent } from '../src/index.ts';
 import { encode, decode } from '../src/core/codec.ts';
+import { sha256hex } from '../src/core/hash.ts';
 
 // ---- the range ----
 class Point { x = 1; }
@@ -107,3 +108,21 @@ const p2 = (await j.list()).entries[0]; chain.set(p2.txIds![0], { status: 'Succe
 store.set('ps', { b: 2, a: 1 }); // same state, keys reordered by the store
 assert.equal((await g.reconcile())[0].outcome, 'stored'); assert.deepEqual(store.get('ps'), { a: 2, b: 2 });
 console.log('ok key order: stored state with reordered keys still matches prevHash -> stored (not conflict)');
+
+// Fable F2 recommendation 1: an entry written by rc1 carries rc1-style hashes (SHA-256 of the journal text, key order
+// as given). rc2 cannot match them -> conflict; resolve('store') must then save the candidate AND remove the entry
+// (it used to save it and then throw a false "I5 violated", keeping the entry).
+{
+  const rc1Hash = (v: unknown) => sha256hex(encode(v)); // key order kept, as rc1 hashed
+  const base = { secretKey: new Uint8Array([7]), voterState: 0n, vote: null }; // not in sorted key order
+  landOnSubmit = false; store.set('ps', base); nextOf = (c) => ({ ...c, voterState: 1n, vote: true });
+  await assert.rejects(call(), (e: any) => e.outcome === 'pending');
+  const e = (await j.list()).entries[0];
+  assert.notEqual(rc1Hash(e.nextPrivateState), stateHash(e.nextPrivateState), 'the test needs an rc1 hash that differs');
+  await j.put({ ...e, prevHash: rc1Hash(base), nextHash: rc1Hash(e.nextPrivateState) }); // as rc1 would have journaled it
+  chain.set(e.txIds![0], { status: 'SucceedEntirely', blockHeight: 13 });
+  assert.equal((await g.reconcile())[0].outcome, 'conflict'); assert.deepEqual(store.get('ps'), base); assert.equal(await open(), 1);
+  await g.resolve(e.key, 'store'); // no InvariantError
+  assert.deepEqual(store.get('ps'), { secretKey: new Uint8Array([7]), voterState: 1n, vote: true }); assert.equal(await open(), 0);
+  console.log('ok rc1 entry: rc1-style hashes -> conflict, nothing written; resolve("store") saves the candidate and removes the entry (no false I5)');
+}

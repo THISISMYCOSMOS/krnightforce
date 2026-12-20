@@ -20,7 +20,7 @@ import { hostname, uptime } from 'node:os';
 import path from 'node:path';
 import { encode, decode } from '../core/codec.ts';
 import { deriveKey, newSalt, seal, unseal } from '../core/seal.ts';
-import { type JournalEntry, type JournalStore, type JournalList, type EntryInfo, type Owner, entryInfo, JournalUnreadableError, JournalOwnershipError } from '../core/types.ts';
+import { type JournalEntry, type JournalStore, type JournalList, type EntryInfo, type Owner, type HoldRelease, entryInfo, JournalUnreadableError, JournalOwnershipError } from '../core/types.ts';
 import { nodeLiveness } from '../lock/owner.ts';
 
 /** fsync a directory so a create/rename/unlink in it survives an OS crash. Platforms that can't (Windows: EISDIR/EPERM on
@@ -82,7 +82,10 @@ export class FileJournalStore implements JournalStore {
     if (!password || password.length < 12) throw new Error('journal password must be at least 12 characters');
     this.dir = dir;
     this.readOnly = !!opts.readOnly;
-    this.holdStaleMs = opts.holdStaleMs ?? 30 * 60_000;
+    const stale = opts.holdStaleMs ?? 30 * 60_000;
+    // Infinity/NaN would make the refresh interval overflow to 1 ms (the hold file rewritten hundreds of times a second).
+    if (typeof stale !== 'number' || !Number.isFinite(stale) || stale <= 0) throw new Error(`call-guard: holdStaleMs must be a finite positive number of milliseconds (got ${String(stale)})`);
+    this.holdStaleMs = stale;
     this.me = nodeLiveness().me();
     const saltFile = path.join(dir, 'salt');
     if (this.readOnly) {
@@ -189,16 +192,24 @@ export class FileJournalStore implements JournalStore {
    * The cross-process per-key lock the guard holds for a whole callTx / reconcile / resolve / discard of one private
    * state (I18). Returns a release function, or null at once if another live holder has it.
    */
-  async hold(key: string): Promise<(() => Promise<void>) | null> {
+  async hold(key: string): Promise<HoldRelease | null> {
     this.writable();
     const f = path.join(this.dir, `${key}.hold`);
     let token = this.tryLock(f, this.holdStaleMs);
     if (!token) return null;
     // A live holder refreshes its hold well before holdStaleMs, so only a holder that stopped (dead, frozen, other host
     // gone) is ever broken by age; a long build/prove or wait no longer loses the lock (Fable recommendation 3).
-    const timer = setInterval(() => { try { token = this.refresh(f, token!) ?? token; } catch { /* next tick */ } }, Math.max(10, Math.floor(this.holdStaleMs / 3)));
+    // A file that is no longer ours (broken as stale while this process was frozen, re-taken by another) is marked lost:
+    // the guard checks it right before submit and sends nothing (Fable F2 recommendation 3). Refreshing stops then.
+    // The interval is clamped to setInterval's maximum (a larger one would overflow to 1 ms).
+    let lost = false;
+    const timer = setInterval(() => {
+      try { const next = this.refresh(f, token!); if (next === null) { lost = true; clearInterval(timer); } else token = next; } catch { /* next tick */ }
+    }, Math.min(2 ** 31 - 1, Math.max(10, Math.floor(this.holdStaleMs / 3))));
     (timer as any).unref?.();
-    return async () => { clearInterval(timer); this.unlock(f, token!); };
+    const release: HoldRelease = async () => { clearInterval(timer); this.unlock(f, token!); };
+    release.lost = () => lost || readOrNull(f) !== token;
+    return release;
   }
 
   /** Rewrite our own lock file with a new time (atomic rename). null if it is no longer ours (broken and re-taken). */
@@ -208,7 +219,9 @@ export class FileJournalStore implements JournalStore {
     const tmp = `${f}.${uid()}.tmp`;
     const fd = openSync(tmp, 'wx');
     try { writeSync(fd, next); } finally { closeSync(fd); }
-    // Between the read and the rename nobody breaks it: a live same-host holder is never stale before holdStaleMs.
+    // Not atomic with the read: a holder that was frozen longer than holdStaleMs can wake between the read and the
+    // rename after another process broke and re-took the lock, and then overwrites that lock (a very narrow window;
+    // two holders can overlap then, see README "겹칠 수 있어요"). A live, running holder refreshes long before that.
     try { renameSync(tmp, f); } catch (err) { rmSync(tmp, { force: true }); throw err; }
     return next;
   }
