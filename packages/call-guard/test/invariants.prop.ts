@@ -1,18 +1,19 @@
 // Property-based checks of docs/INVARIANTS.md. node test/invariants.prop.ts
 //  A. decide() over arbitrary entries and observations (I1 I2 I7 I8 I14 I15 I17 + time monotonicity).
 //  B. regressions for gaps found while writing the invariants (I18 concurrent settle, I19 in-memory vs durable entry,
-//     runtime checks I5 / I12-I13).
+//     runtime checks I5 / I12-I13), I21 force discard over random journals of healthy and damaged entries.
 //  C. random scenarios: createGuardCore + MemoryJournalStore + fake SDK + the REAL indexer reader (src/chain/indexer.ts)
 //     over a fake GraphQL endpoint whose chain lands, never lands, fails, partly fails, fails then lands again (replay),
 //     lags, goes down, catches up (lookups answered from an older snapshot than block fields), changes network; a wallet
 //     that retries (1010 after the tx landed); fastDrop on in 1 of 4 scenarios (without replays/retries, its premise); calls cut at random points (crash = the call hangs forever and its process dies,
-//     or an injected throw); random reconcile / resolve / discard / restart / network reset. After every step the
+//     or an injected throw); random reconcile / resolve / discard / restart / network reset; damaged entries (no tx ids,
+//     no TTL, broken TTL, no hex id) and discard(key, { force: true }); at the end every entry left must have a way out (I21). After every step the
 //     journal, the private states and the events are checked against a reference model of what the chain did.
 // Set FC_SEED / FC_RUNS to replay or widen a run.
 import assert from 'node:assert/strict';
 import * as fc from 'fast-check';
 import { decide, type EntryFacts, type Observation, type Decision } from '../src/core/decide.ts';
-import { checkDecision, InvariantError } from '../src/core/invariants.ts';
+import { checkDecision, InvariantError, stuckReason } from '../src/core/invariants.ts';
 import { createGuardCore, CallNotStoredError, PendingCallError, type GuardEvent } from '../src/guard.ts';
 import { indexerChain } from '../src/chain/indexer.ts';
 import { createCallGuard } from '../src/index.ts';
@@ -153,6 +154,30 @@ if (!modelOnly) {
 if (!modelOnly) assert.deepEqual(decide({ phase: 'submitted', txIds: ['t'], ttl: new Date(T0).toISOString() }, { pre: false, chain: { ok: true, answer: { time: new Date(T0 + 1000), found: null } } }, 1000).retryAfterMs, 0);
 if (!modelOnly) console.log('ok I17 boundary: chain time == TTL + margin -> pending, retryAfterMs 0 (documented)');
 
+// I21 (way out): an entry stuckReason() does not name is settled by decide() once the chain answers past TTL + margin, or
+// left to resolve() only because the chain shows it landed (SucceedEntirely/FailFallible). Conversely an entry without
+// tx ids or a valid TTL is never settled by an empty answer: only discard(key, { force: true }) removes it.
+const damagedA = fc.record({
+  phase: fc.constantFrom('reserved' as const, 'built' as const, 'submitting' as const, 'submitted' as const),
+  prevHash: hashA, nextHash: hashA,
+  txIds: fc.constantFrom(undefined, [] as string[], ['ab'], ['zz'], ['zz', 'ab'], ['0xab']),
+  ttl: fc.oneof(isoA, fc.constantFrom(undefined, '', 'garbage', '2026-13-45')),
+}, { requiredKeys: ['phase'] });
+prop('I21 every entry stuckReason() does not name has a way out once the chain answers', fc.tuple(damagedA, foundA, hashA, marginA, fastA), (e, found, storedHash, m, f) => {
+  const ent = asEntry(e as EntryFacts);
+  if (e.phase === 'reserved' || e.phase === 'built') { assert.equal(decide(e as EntryFacts, { pre: true, ownerAlive: false }, m, f).action, 'delete'); return; }
+  const ttlOk = typeof e.ttl === 'string' && Number.isFinite(Date.parse(e.ttl));
+  const time = new Date((ttlOk ? Date.parse(e.ttl!) : T0) + m + 1);
+  const d = decide(e as EntryFacts, { pre: false, chain: { ok: true, answer: { time, found } }, storedHash }, m, f);
+  if (stuckReason(ent) === null) {
+    const resolvable = (d.outcome === 'undecidable' || d.outcome === 'conflict') && (found?.status === 'SucceedEntirely' || found?.status === 'FailFallible');
+    assert.ok(d.action !== 'none' || resolvable, `${JSON.stringify(e)} ${found?.status}: ${d.outcome}`);
+  } else if (!e.txIds?.length || !ttlOk) {
+    assert.ok(found !== null || d.action === 'none');
+    if (found === null) assert.equal(d.action, 'none', `${JSON.stringify(e)}: an empty answer never settles a stuck entry`);
+  }
+});
+
 // ───────────────────────── B. regressions ─────────────────────────
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const TTL = T0 + H;
@@ -224,6 +249,74 @@ if (!modelOnly) {
   console.log('ok I12/I13 runtime: second submit refused before it leaves; journal stays submitted with the first tx id');
 }
 
+const entryShape = (e: any) => ({ phase: e.phase, txIds: e.txIds, ttl: e.ttl, owner: !!e.owner, updatedAt: e.updatedAt });
+if (!modelOnly) {
+  // I21 force discard, over random journals of healthy and damaged entries with a chain that always answers:
+  // reconcile, then resolve('drop') for landed ones, then discard(key, { force: true, reason }) leaves the journal empty;
+  // force removes only stuckReason() entries whose tx the chain does not show landed, never touches private state, and
+  // every removal is a 'resolved' event carrying the reason and a sanitized entry.
+  const shapeA = fc.record({
+    phase: fc.constantFrom('built', 'submitted', 'submitted', 'submitted'),
+    ids: fc.constantFrom('ok', 'ok', 'none', 'empty', 'nonhex', 'mixed'),
+    ttl: fc.constantFrom('ok', 'ok', 'none', 'garbage'),
+    owner: fc.constantFrom('ok', 'ok', 'none', 'badtime'),
+    status: fc.constantFrom(null, null, 'SucceedEntirely', 'FailFallible', 'FailEntirely'),
+    stored: fc.constantFrom('prev', 'prev', 'other'),
+    early: fc.boolean(), // also try force BEFORE reconcile, while settleable entries are still there
+  });
+  let runsN = 0, forced = 0;
+  await fc.assert(fc.asyncProperty(fc.array(shapeA, { minLength: 1, maxLength: 5 }), async (shapes) => {
+    runsN++;
+    const j = new MemoryJournalStore(); const st = new Map<string, any>(); const status = new Map<string, string>(); const evs: GuardEvent[] = [];
+    const chain: any = { genesis: async () => 'g', observe: async (ids: string[]) => {
+      const hex = ids.filter((i) => /^[0-9a-f]+$/i.test(i)); if (!hex.length) throw new Error('observe: no tx id is hex');
+      const id = hex.find((i) => status.has(i));
+      return { time: new Date(T0 + 10 * H), found: id ? { txId: id, status: status.get(id), blockHeight: 1 } : null, network: 'g' };
+    } };
+    const liveness: Liveness = { me: () => ({ pid: 1, host: 'h', run: 'me' }), withLock: async (_k, fn) => fn(),
+      alive: (o, u) => { if (!o || !Number.isFinite(Date.parse(u))) throw new Error('cannot tell'); return false; } };
+    const providers = { privateStateProvider: { get: async (k: string) => st.get(k) ?? null, set: async (k: string, x: unknown) => { st.set(k, x); } } };
+    const g = createGuardCore(providers, { journal: j, chain, liveness, sdk: {} as any, onEvent: (e) => evs.push(e) });
+    const prev = { v: 0 }, next = { v: 1, secret: 'CANDIDATE' };
+    for (const [i, sh] of shapes.entries()) {
+      const ps = `p${i}`; const tx = `ab${i}`; st.set(ps, sh.stored === 'prev' ? prev : { v: 9 });
+      if (sh.status) status.set(tx, sh.status);
+      const e: any = { key: keyOf('c', ps), id: `e${i}`, contractAddress: 'c', privateStateId: ps, circuitId: 'x', phase: sh.phase, network: 'g',
+        owner: sh.owner === 'none' ? undefined : { pid: 1, host: 'h', run: 'dead' }, createdAt: 'x', updatedAt: sh.owner === 'badtime' ? 'garbage' : new Date(T0).toISOString(),
+        prevHash: stateHash(prev), nextHash: stateHash(next), nextPrivateState: next };
+      if (sh.phase === 'submitted') {
+        e.txIds = { ok: [tx], none: undefined, empty: [], nonhex: [`zz${i}`], mixed: [`zz${i}`, tx] }[sh.ids];
+        e.ttl = { ok: new Date(T0).toISOString(), none: undefined, garbage: 'garbage' }[sh.ttl];
+      }
+      for (const k of Object.keys(e)) if (e[k] === undefined) delete e[k];
+      await j.put(e);
+    }
+    const forceOnce = async (e: JournalEntry, after: boolean) => {
+      const before = JSON.stringify([...st]); const stuck = stuckReason(e);
+      const landedTx = e.txIds?.some((t) => /^[0-9a-f]+$/i.test(t) && (status.get(t) === 'SucceedEntirely' || status.get(t) === 'FailFallible'));
+      const n = evs.length;
+      const r = await g.discard(e.key, { force: true, reason: 'prop' }).then((x) => ({ x }), (err) => ({ err }));
+      if ('x' in r) {
+        forced++;
+        assert.ok(stuck, `force removed a settleable entry ${JSON.stringify(entryShape(e))}`);
+        assert.ok(!landedTx, 'force removed an entry whose tx the chain shows landed');
+        assert.equal(JSON.stringify([...st]), before, 'force changed private state');
+        const ev = evs.slice(n).find((x) => x.kind === 'resolved') as any;
+        assert.ok(ev && ev.action === 'force-discard' && /reason: prop/.test(ev.detail) && Object.isFrozen(ev.entry) && !JSON.stringify(ev).includes('CANDIDATE'));
+      } else {
+        assert.ok(await j.get(e.key), 'refused force changed the journal');
+        assert.equal(JSON.stringify([...st]), before, 'refused force changed private state');
+        if (after) assert.ok(!stuck || landedTx, `force refused a stuck entry: ${(r as any).err?.message}`);
+        if (after) await g.resolve(e.key, 'drop'); // the other way out: landed (stuck with a hex id, or conflict / undecidable)
+      }
+    };
+    for (const [i, e] of (await j.list()).entries.entries()) if (shapes[i]?.early) await forceOnce(e, false);
+    await g.reconcile();
+    for (const e of (await j.list()).entries) await forceOnce(e, true);
+    assert.deepEqual((await j.list()).entries.map((e) => e.id), [], 'an entry was left with no way out');
+  }), { numRuns: runs(500), seed });
+  console.log(`ok I21 force discard over ${runsN} random journals (${forced} forced): journal always emptied; force only for stuck, never landed, state untouched, evented with reason`);
+}
 if (!modelOnly) {
   // indexer.ts read order (I1) and network (I14), against a scripted GraphQL endpoint.
   type Reply = (q: string, v: Record<string, string>) => any;
@@ -297,6 +390,9 @@ const stepA = fc.oneof(
   { weight: 3, arbitrary: fc.record({ t: fc.constant('restart' as const) }) },
   { weight: 1, arbitrary: fc.record({ t: fc.constant('reset' as const) }) },
   { weight: 3, arbitrary: fc.record({ t: fc.constant('discard' as const), ps: fc.constantFrom('a', 'b') }) },
+  // a damaged entry (file damage, another writer; the guard never writes these): no tx ids, no TTL, broken TTL, no hex id (I21)
+  { weight: 2, arbitrary: fc.record({ t: fc.constant('damage' as const), ps: fc.constantFrom('a', 'b'), how: fc.constantFrom('noIds', 'noTtl', 'badTtl', 'nonHex') }) },
+  { weight: 2, arbitrary: fc.record({ t: fc.constant('force' as const), ps: fc.constantFrom('a', 'b') }) }, // discard(key, { force: true, reason })
   { weight: 3, arbitrary: fc.record({ t: fc.constant('external' as const), ps: fc.constantFrom('a', 'b'), delta: fc.integer({ min: 1, max: 9 }) }) }, // the app (or another device) writes the private state itself
 );
 type Step = any;
@@ -489,7 +585,8 @@ async function scenario(fastDrop: boolean, steps: Step[]) {
 
   function checkResults(rs: any[]) {
     for (const r of rs) leak(r, 'result');
-    for (const r of rs) if ((r.retryAfterMs !== undefined) !== (r.outcome === 'pending') || (r.outcome === 'pending' && !(r.retryAfterMs >= 0))) bad(`I17 ${r.outcome} with retryAfterMs ${r.retryAfterMs}`);
+    // (a damaged entry with an unparseable TTL is pending with retryAfterMs NaN: the documented I17 gap, excluded here)
+    for (const r of rs) if (!(r.entry?.ttl && !Number.isFinite(Date.parse(r.entry.ttl))) && ((r.retryAfterMs !== undefined) !== (r.outcome === 'pending') || (r.outcome === 'pending' && !(r.retryAfterMs >= 0)))) bad(`I17 ${r.outcome} with retryAfterMs ${r.retryAfterMs}`);
   }
   // The only runtime invariant a well-behaved world may trip: a store whose set() silently does nothing (I5).
   const unexpected = (e: any, cut: Cut) => e instanceof InvariantError && !(e.id === 'I5' && cut?.point === 'set:noop');
@@ -552,19 +649,38 @@ async function scenario(fastDrop: boolean, steps: Step[]) {
     } else if (s.t === 'restart') kill();
     else if (s.t === 'reset') W.genesis = `g${++W.n}`;
     else if (s.t === 'external') { const cur = W.state.get(s.ps); const tag = `x${++W.n}`; W.delta.set(tag, s.delta); W.parent.set(tag, cur.tag); W.external.add(tag); W.state.set(s.ps, v(cur.total + s.delta, tag, cur.tag)); }
-    else if (s.t === 'discard') {
+    else if (s.t === 'damage') {
+      const key = keyOf('c', s.ps); const e = await rawGet(key);
+      if (e && (e.phase === 'submitting' || e.phase === 'submitted')) {
+        const d: any = { ...e };
+        if (s.how === 'noIds') delete d.txIds; else if (s.how === 'nonHex') d.txIds = (e.txIds ?? ['00']).map((i) => `zz-${i}`);
+        else if (s.how === 'noTtl') delete d.ttl; else d.ttl = 'not-a-date';
+        await inner.put(d); count(`damage:${s.how}`);
+        // without a hex id the chain can never be asked: the model no longer holds the guard to I1 for this tx
+        if (s.how === 'noIds' || s.how === 'nonHex') for (const i of e.txIds ?? []) { const tx = W.byId.get(i); if (tx) W.human.add(tx.tag); }
+      }
+    } else if (s.t === 'force') {
+      const key = keyOf('c', s.ps); const e = await rawGet(key);
+      const r = await op(() => P.guard.discard(key, { force: true, reason: 'model' }));
+      if (!r.e && e) {
+        count('force');
+        if (stuckReason(e) === null && e.network === W.genesis) bad(`I21/I1 force discard removed an entry reconcile/resolve could settle (${e.phase})`);
+        for (const i of e.txIds ?? []) { const tx = W.byId.get(i); if (tx) W.human.add(tx.tag); }
+      }
+      if (r.e && e && !(await rawGet(key))) bad('refused force discard removed the entry');
+    } else if (s.t === 'discard') {
       const key = keyOf('c', s.ps); const e = await rawGet(key);
       const r = await op(() => P.guard.discard(key));
       if (!r.e && e) { if (e.network === W.genesis) bad('I14 discard removed a this-network entry'); for (const i of e.txIds ?? []) { const tx = W.byId.get(i); if (tx) W.human.add(tx.tag); } }
     }
     // I7: a step that ran with the indexer down changes neither private state nor any submitted entry.
-    if (downAll && W.down && ['reconcile', 'reconcile2', 'resolve', 'call', 'race'].includes(s.t)) {
+    if (downAll && W.down && ['reconcile', 'reconcile2', 'resolve', 'call', 'race', 'discard', 'force'].includes(s.t)) {
       const after = await snapshot();
       const sub = (x: string) => JSON.parse(x).filter((r: any) => r[1] === 'submitting' || r[1] === 'submitted');
       if (after.s !== before.s || JSON.stringify(sub(after.j)) !== JSON.stringify(sub(before.j))) bad(`I7 step ${s.t} changed state or submitted entries while the indexer was down`);
     }
     // I14: foreign entries leave only through discard().
-    if (s.t !== 'discard') { const now = new Set((await inner.list()).entries.map((e) => e.id)); for (const id of foreignBefore) if (!now.has(id)) bad('I14 a foreign-network entry was removed without discard()'); }
+    if (s.t !== 'discard' && s.t !== 'force') { const now = new Set((await inner.list()).entries.map((e) => e.id)); for (const id of foreignBefore) if (!now.has(id)) bad('I14 a foreign-network entry was removed without discard()'); }
     // I22: events report durable facts only.
     for (const ev of events.slice(evFrom)) {
       if (ev.kind === 'journal' || ev.kind === 'submitted') {
@@ -580,8 +696,20 @@ async function scenario(fastDrop: boolean, steps: Step[]) {
     W.down = false; W.now += 3 * H; kill();
     const r1 = await op(() => P.guard.reconcile()); const r2 = await op(() => P.guard.reconcile());
     if (r1.e || r2.e) bad(`drain reconcile threw ${String(r1.e ?? r2.e)}`);
-    for (const x of r2.v ?? []) if (!['foreign', 'undecidable', 'conflict'].includes(x.outcome)) bad(`I24 drain: entry left as ${x.outcome}: ${x.detail}`);
+    const stuckIds = new Set((await inner.list()).entries.filter((e) => stuckReason(e) !== null).map((e) => e.id)); // damaged: outside I24
+    for (const x of r2.v ?? []) if (!['foreign', 'undecidable', 'conflict'].includes(x.outcome) && !stuckIds.has(x.entry?.id)) bad(`I24 drain: entry left as ${x.outcome}: ${x.detail}`);
     await checkAll('drain');
+    // I21 drain: every entry left has a way out: discard (foreign), discard with force (stuck), resolve (landed).
+    for (const e of (await inner.list()).entries) {
+      const tag = (e.txIds ?? []).map((i) => W.byId.get(i)?.tag).find(Boolean);
+      const way = e.network && e.network !== W.genesis ? () => P.guard.discard(e.key)
+        : stuckReason(e) !== null ? () => P.guard.discard(e.key, { force: true, reason: 'drain' }).catch((err) => { if (/use resolve/.test(err.message)) return P.guard.resolve(e.key, 'drop'); throw err; })
+        : () => P.guard.resolve(e.key, 'drop');
+      if (tag) W.human.add(tag);
+      const r = await op(way as () => Promise<unknown>);
+      if (r.e) bad(`I21 drain: no way out for a ${e.phase} entry (${stuckReason(e) ?? 'settleable'}): ${String(r.e?.message ?? r.e).slice(0, 120)}`);
+    }
+    if ((await inner.list()).entries.length) bad('I21 drain: entries left after discard / force / resolve');
   }
   if (W.violations.length) throw new Error(`${W.violations.join('\n')}\n--- log ---\n${W.log.join('\n')}`);
 }
@@ -602,5 +730,5 @@ const CATCHUP_EXAMPLES: [boolean, Step[]][] = [
 ];
 const t0 = performance.now();
 await fc.assert(fc.asyncProperty(fc.integer({ min: 0, max: 3 }).map((x) => x === 0), fc.array(stepA, { minLength: 1, maxLength: 30 }), scenario), { numRuns: runs(3000), seed, examples: CATCHUP_EXAMPLES });
-console.log(`ok model: ${runs(3000)} random scenarios (cut at random points, chain lands/never/fails/partial/fail-then-lands/lags/down/catches up, wallet retry 1010, fastDrop on/off, reconcile/resolve/discard/restart/reset; ${CATCHUP_EXAMPLES.length} fixed catch-up/genesis scenarios first), invariants held after every step (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
+console.log(`ok model: ${runs(3000)} random scenarios (cut at random points, chain lands/never/fails/partial/fail-then-lands/lags/down/catches up, wallet retry 1010, fastDrop on/off, reconcile/resolve/discard/restart/reset, damaged entries + force discard; ${CATCHUP_EXAMPLES.length} fixed catch-up/genesis scenarios first), invariants held after every step, every leftover entry had a way out (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
 console.log(`   seen: ${[...stats].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ')}`);

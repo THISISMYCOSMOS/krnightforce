@@ -161,3 +161,75 @@ assert.throws(() => createCallGuard(providers, { journal: j }), /indexerUri/); c
   assert.equal(inner, BUSY); assert.equal(await lb.withLock('k-held', async () => 'ran'), 'ran');
   console.log('ok HELD shared across two copies of the package (Symbol.for registry): second copy sees BUSY');
 }
+
+// I21: discard(key, { force: true, reason }) is the human way out for a readable entry the chain can never settle
+// (damaged file or another writer: no tx ids, no hex id, no or broken TTL; pre-submit without owner). It never runs on
+// its own, needs a reason, emits a 'resolved' event with the sanitized entry, and refuses anything reconcile() or
+// resolve() can still settle, a tx the chain shows landed, and an entry whose ids the chain can't be asked about.
+{
+  const j6 = new MemoryJournalStore(); const st = new Map<string, unknown>(); const evs: any[] = []; const cand = { secret: 'CANDIDATE-SECRET' };
+  const answers: Record<string, string> = { 'aa01': 'SucceedEntirely', 'aa02': 'FailEntirely' }; // aa00: none; ee00: indexer error
+  const ch = { genesis: async () => 'g-preview', observe: async (ids: string[]) => {
+    if (ids.includes('ee00')) throw new Error('indexer error: boom');
+    if (!ids.some((i) => /^[0-9a-f]+$/i.test(i))) throw new Error('observe: no tx id is hex'); // as indexerChain
+    const id = ids.find((i) => answers[i]);
+    return { time: new Date(t('23:00')), found: id ? { txId: id, status: answers[id], blockHeight: 5 } : null, network: 'g-preview' };
+  } };
+  const p6 = { privateStateProvider: { forContract: () => ({ get: async (k: string) => st.get(k) ?? null, set: async (k: string, x: unknown) => { st.set(k, x); } }) } };
+  const g6 = createCallGuard(p6, { journal: j6, chain: ch as any, sdk: {} as any, onEvent: (e) => evs.push(e) });
+  const put6 = async (id: string, over: any) => { st.set(id, v1); const e: any = { key: keyOf('c6', id), id, contractAddress: 'c6', privateStateId: id, circuitId: 'x', phase: 'submitted', owner: DEAD,
+    prevHash: stateHash(v1), nextHash: stateHash(cand), nextPrivateState: cand, txIds: ['aa00'], ttl: t('11:00'), network: 'g-preview', createdAt: t('10:00'), updatedAt: t('10:00'), ...over };
+    for (const k of Object.keys(e)) if (e[k] === undefined) delete e[k];
+    await j6.put(e); return keyOf('c6', id); };
+  const k = {
+    noIds: await put6('no-ids', { txIds: undefined }), emptyIds: await put6('empty-ids', { txIds: [] }), noTtl: await put6('no-ttl', { ttl: undefined }),
+    badTtl: await put6('bad-ttl', { ttl: 'not-a-date' }), badTtlLanded: await put6('bad-ttl-landed', { ttl: 'not-a-date', txIds: ['aa01'] }),
+    badTtlFail: await put6('bad-ttl-fail', { ttl: 'garbage', txIds: ['aa02'] }), badTtlOffline: await put6('bad-ttl-offline', { ttl: 'garbage', txIds: ['ee00'] }),
+    nonHex: await put6('non-hex', { txIds: ['zz-not-hex', '0xab'] }), healthy: await put6('healthy', { ttl: '2027-01-01T00:00:00.000Z' }),
+    preNoOwner: await put6('pre-no-owner', { phase: 'built', owner: undefined, updatedAt: new Date().toISOString(), txIds: undefined, ttl: undefined }),
+    preBadTime: await put6('pre-bad-time', { phase: 'reserved', owner: { pid: 1, host: 'elsewhere', run: 'r' }, updatedAt: 'yesterday', txIds: undefined, ttl: undefined }),
+    preLive: await put6('pre-live', { phase: 'built', owner: LIVE, updatedAt: new Date().toISOString(), txIds: undefined, ttl: undefined }),
+  };
+  // Before: reconcile can't settle the damaged ones, however long it waits (chain time is far past every TTL).
+  const before = Object.fromEntries((await g6.reconcile()).map((x) => [x.entry?.id, x.outcome]));
+  for (const id of ['no-ids', 'empty-ids', 'no-ttl']) assert.equal(before[id], 'undecidable', id);
+  for (const id of ['bad-ttl', 'bad-ttl-fail']) assert.equal(before[id], 'pending', id); // NaN deadline: pending forever (I17 gap, documented)
+  for (const id of ['non-hex', 'bad-ttl-offline', 'pre-no-owner']) assert.equal(before[id], 'offline', id);
+  assert.equal(before['pre-bad-time'], 'busy'); assert.equal(before['pre-live'], 'busy'); assert.equal(before.healthy, 'pending');
+  assert.equal(before['bad-ttl-landed'], 'stored'); // landed: settled from the chain, TTL not needed
+  await put6('bad-ttl-landed', { ttl: 'not-a-date', txIds: ['aa01'] }); st.set('bad-ttl-landed', { v: 77n }); // again, now with a conflicting stored state
+  console.log('ok I21 damaged entries: reconcile alone never settles them (undecidable / pending / offline / busy)');
+
+  // Never silently: plain discard refuses and names the escape; force without a reason refuses; nothing changes.
+  await assert.rejects(g6.discard(k.noIds), /force: true/);
+  await assert.rejects(g6.discard(k.noIds, { force: true }), /needs a reason/);
+  await assert.rejects(g6.discard(k.noIds, { force: true, reason: '  ' }), /needs a reason/);
+  assert.ok(await j6.get(k.noIds)); assert.equal(evs.filter((e) => e.kind === 'resolved').length, 0);
+  console.log('ok I21 force discard needs { force: true } and a reason; refusals change nothing and emit nothing');
+
+  // Refused: anything the chain can still settle, a landed tx (resolve instead), a chain that can't be asked, a live pre-submit owner.
+  await assert.rejects(g6.discard(k.healthy, { force: true, reason: 'x' }), /use reconcile/);
+  await assert.rejects(g6.discard(k.preLive, { force: true, reason: 'x' }), /use reconcile/);
+  await assert.rejects(g6.discard(k.badTtlLanded, { force: true, reason: 'x' }), /landed \(SucceedEntirely\); use resolve/);
+  await assert.rejects(g6.discard(k.badTtlOffline, { force: true, reason: 'x' }), /cannot ask the chain/);
+  for (const key of [k.healthy, k.preLive, k.badTtlLanded, k.badTtlOffline]) assert.ok(await j6.get(key));
+  assert.equal(evs.filter((e) => e.kind === 'resolved').length, 0);
+  console.log('ok I21 force refused: decidable entry, live owner, tx landed on chain, chain unreachable (entries kept)');
+  // The landed one has its way out through resolve() (needs tx ids, not a TTL).
+  await g6.resolve(k.badTtlLanded, 'store'); assert.deepEqual(st.get('bad-ttl-landed'), cand); assert.equal(await j6.get(k.badTtlLanded), null);
+  console.log('ok I21 landed tx with a broken TTL leaves through resolve()');
+
+  // Accepted: every stuck entry; journaled as a 'resolved' event with the sanitized entry and the reason; state untouched.
+  const stuck = ['noIds', 'emptyIds', 'noTtl', 'badTtl', 'badTtlFail', 'nonHex', 'preNoOwner', 'preBadTime'] as const;
+  for (const name of stuck) {
+    const id = (await j6.get(k[name]))!.id; const n = evs.length;
+    const rec = await g6.discard(k[name], { force: true, reason: `operator ticket 42 (${name})` });
+    assert.equal(await j6.get(k[name]), null, name); assert.deepEqual(st.get(id), v1, `${name}: private state unchanged`);
+    assert.equal(rec?.action, 'force-discard'); assert.equal(rec?.entry?.id, id); assert.match(rec!.detail, /operator ticket 42/);
+    const ev = evs.slice(n).find((e) => e.kind === 'resolved'); assert.deepEqual(ev, { kind: 'resolved', ...rec });
+    assert.ok(Object.isFrozen(rec!.entry) && !('nextPrivateState' in rec!.entry!)); assert.ok(!JSON.stringify(ev).includes('CANDIDATE-SECRET'));
+  }
+  assert.equal(await g6.discard(k.noIds, { force: true, reason: 'again' }), null); // already gone: nothing to do, no event
+  assert.deepEqual((await j6.list()).entries.map((e) => e.id).sort(), ['bad-ttl-offline', 'healthy', 'pre-live']);
+  console.log(`ok I21 force discard removes all ${stuck.length} stuck shapes; 'resolved' event = returned record (sanitized entry + reason); private state unchanged`);
+}

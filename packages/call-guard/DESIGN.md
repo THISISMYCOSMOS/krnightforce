@@ -22,6 +22,22 @@
 - `callTx`가 정리하다 저장소 `set`(또는 `get`·일지 `remove`)이 던지면 날 오류 대신 `CallNotStoredError('offline')` + `settled` 사건, 일지 남음.
 - `settle`은 공개 객체에서 뺐어요(저장소 안에서 쓰는 곳 없음).
 
+## 공개 API 변경 기록 (0.1.0-rc1 → 0.1.0, 2026-12-20)
+
+앱 코드가 닿는 바뀐 점만 적어요. 근거 조건은 [docs/INVARIANTS.md](docs/INVARIANTS.md)의 ID예요.
+
+| 바뀐 것 | 전 (0.1.0-rc1) | 후 (0.1.0) | 옮기는 법 | 조건 |
+|---|---|---|---|---|
+| **`EntryInfo` 새 형** | 오류·사건·`reconcile()` 결과의 `entry`가 `JournalEntry`(평문 `nextPrivateState` 포함, guard가 쓰는 바로 그 객체) | `EntryInfo`: `nextPrivateState` 없는 **동결 사본**(`txIds`·`owner`도 동결). `entryInfo(e)`로 만들고, `index.ts`·`browser.ts`가 형과 함수를 내보내요 | `entry.nextPrivateState`를 읽던 코드는 자기 `JournalStore`에서 직접 읽어요. `entry`를 고치던 코드는 동작하지 않아요(일지에 닿지 않음) | I25, I12·I13 |
+| **`pending()` 정리됨** | 저장소 `list()`를 그대로(평문 후보 상태 포함) | `{ entries: EntryInfo[], unreadable }` | 위와 같음 | I25 |
+| **`settle` 없앰** | 공개 객체에 `settle(entry)`가 있었음 | 없음. 공개 함수는 `callTx`, `reconcile`, `resolve`, `discard`, `pending` | `reconcile()`을 부르세요(같은 판정, 잠금·항목별 실패 격리 포함) | I18, I23 |
+| **`discard(key, { force: true, reason })`** | `discard(key)`는 못 읽는 항목·다른 망 항목만. 같은 망의 손상된 항목(번호·TTL 없음, 깨진 TTL, 16진수 번호 없음)은 빠져나갈 길이 없었음 | 손상된 항목(`stuckReason`)만 사람이 지울 수 있어요. `reason` 필수, `resolved` 사건(`action: 'force-discard'`, `entry`, `detail`)과 같은 기록을 돌려줘요(`DiscardRecord`). 정할 수 있는 항목, 체인이 착지를 보이는 항목(→ `resolve`), 체인에 못 묻는 항목은 거부 | 새 기능. `force` 없이 부르면 거부 메시지가 이 길과 이유를 알려 줘요 | I21, I1 예외 |
+| `discard()` 반환값 | `void` | `DiscardRecord \| null`(지운 것이 없으면 `null`) | 반환값을 안 쓰던 코드는 그대로 | I21 |
+| `resolved` 사건 | `{ kind, key, action }` | `discard`·`force`는 `entry?: EntryInfo`, `detail?: string`도 실어요 | 칸이 늘기만 함 | I22, I25 |
+| 형 내보내기 | — | `DiscardOptions`, `DiscardRecord` | — | — |
+
+판정표(`decide`)의 결과는 바뀌지 않았어요. 깨진 TTL 항목은 여전히 `pending`(`retryAfterMs = NaN`)으로 보이고, 이를 `undecidable`로 바꾸자는 제안은 Fable 검토 대기예요(INVARIANTS.md I17).
+
 ## 한 문장
 
 **체인이 앞으로 갔으면 기기도 따라간다.** DApp 개발자가 자기 앱에 넣는 midnight-js 6 부품이에요. 계약 호출 한 번을 "증명 → 제출 → 블록 → 비공개 상태 저장"까지 지키고, 제출 **전에** 일지를 써 두었다가 끊긴 호출은 다음에 앱을 열 때 체인을 보고 저장하거나 버려요. 주인공은 DApp 개발자 한 명이고, midnight-js #807(Durable Transactions)은 사용자가 아니라 위치예요(공식이 흡수하면 그걸 쓰면 됨).

@@ -40,6 +40,26 @@ export function normTxId(id: unknown): string | null {
   return HEX.test(s) ? s : null;
 }
 
+/**
+ * I21: why a READABLE entry can never be settled by reconcile(), or null if it can. Submitted without tx ids, with
+ * only non-hex ids (the indexer can't be asked), without TTL or with an unparseable TTL (never provably dropped); pre-submit
+ * without an owner or a parseable updatedAt (liveness can never call it dead). The guard never writes such an entry
+ * (I4, I21 runtime): it comes from a damaged file or another writer. Only these, besides unreadable and foreign-network
+ * entries, may leave through discard(key, { force: true, reason }).
+ */
+export function stuckReason(e: Partial<JournalEntry>): string | null {
+  if (e.phase === 'reserved' || e.phase === 'built') {
+    if (!e.owner || typeof e.owner !== 'object') return 'pre-submit entry without an owner';
+    if (typeof e.updatedAt !== 'string' || !Number.isFinite(Date.parse(e.updatedAt))) return 'pre-submit entry without a valid updatedAt';
+    return null;
+  }
+  if (!Array.isArray(e.txIds) || !e.txIds.length) return 'submitted entry without tx ids';
+  if (!e.txIds.some((t) => typeof t === 'string' && HEX.test(t))) return 'submitted entry with no hex tx id (the indexer can only be asked for hex ids)';
+  if (typeof e.ttl !== 'string' || !e.ttl) return 'submitted entry without TTL';
+  if (!Number.isFinite(Date.parse(e.ttl))) return `submitted entry with an unparseable TTL "${String(e.ttl).slice(0, 30)}"`;
+  return null;
+}
+
 /** I3/I4: right before the bytes leave, the DURABLE entry is this call, phase submitting, with every tx id and the TTL. */
 export function checkSubmittable(durable: JournalEntry | null, id: string, txIds: string[], ttl: string) {
   invariant(durable && durable.id === id, 'I3', 'no durable journal entry for this call before submit');

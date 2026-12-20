@@ -9,7 +9,7 @@ import { keyOf, stateHash } from './core/hash.ts';
 import { nullifiersOf } from './core/nullifiers.ts';
 import { decide, isPreSubmit, type Outcome, type Observation, type ChainAnswer } from './core/decide.ts';
 import { indexerChain, type ChainReader } from './chain/indexer.ts';
-import { InvariantError, invariant, checkTransition, checkSubmittable, checkDecision, normTxId } from './core/invariants.ts';
+import { InvariantError, invariant, checkTransition, checkSubmittable, checkDecision, normTxId, stuckReason } from './core/invariants.ts';
 export { InvariantError } from './core/invariants.ts';
 export type { Outcome } from './core/decide.ts';
 
@@ -18,7 +18,12 @@ export type GuardEvent =
   | { kind: 'journal'; entry: EntryInfo }
   | { kind: 'submitted'; entry: EntryInfo }
   | { kind: 'settled'; entry: EntryInfo | { key: string }; outcome: Outcome; detail: string; ms: number; windowMs?: number }
-  | { kind: 'resolved'; key: string; action: string };
+  | { kind: 'resolved'; key: string; action: string; entry?: EntryInfo; detail?: string };
+
+/** discard(key, { force: true, reason }): the human escape for an entry the chain can never settle (I21). */
+export interface DiscardOptions { force?: boolean; reason?: string }
+/** What discard() removed; the same record is emitted as a 'resolved' event. */
+export interface DiscardRecord { key: string; action: 'discard' | 'force-discard'; entry?: EntryInfo; detail: string }
 
 export class PendingCallError extends Error {
   entry: EntryInfo;
@@ -342,23 +347,49 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
     emit({ kind: 'resolved', key, action: typeof action === 'string' ? action : 'set' });
   }
 
-  /** Remove an entry that can't be settled here: unreadable (wrong password, damaged file) or written on another network. */
-  async function discard(key: string) {
-    const r = await live.withLock(key, () => discardLocked(key));
+  /**
+   * Remove an entry that can't be settled here. Without force: unreadable (wrong password, damaged file) or written on
+   * another network. With { force: true, reason }: also a readable entry that reconcile() can never settle (I21,
+   * stuckReason: no tx ids, no hex id, no or broken TTL; pre-submit without owner / updatedAt). Never runs on its own.
+   * force never removes an entry the chain could still settle, nor one whose tx the chain shows landed (use resolve()),
+   * and refuses when the chain can't be asked about its ids. Every removal emits a 'resolved' event (with the sanitized
+   * entry and the reason) and returns the same record; the candidate private state goes with the entry.
+   */
+  async function discard(key: string, opts?: DiscardOptions): Promise<DiscardRecord | null> {
+    if (opts?.force && !(typeof opts.reason === 'string' && opts.reason.trim())) throw new Error('call-guard: discard(key, { force: true }) needs a reason (it is put in the resolved event)');
+    const r = await live.withLock(key, () => discardLocked(key, opts));
     if (r === BUSY) throw new Error('call-guard: another call or reconcile on this private state is running (this process or another tab); try again');
+    return r;
   }
-  async function discardLocked(key: string) {
+  async function discardLocked(key: string, opts?: DiscardOptions): Promise<DiscardRecord | null> {
+    const done = (rec: DiscardRecord) => { emit({ kind: 'resolved', ...rec }); return rec; };
     let e: JournalEntry | null;
     try { e = await journal.get(key); }
     catch (err) {
       if (!(err instanceof JournalUnreadableError)) throw err;
-      await journal.remove(key); emit({ kind: 'resolved', key, action: 'discard' }); return;
+      await journal.remove(key);
+      return done({ key, action: 'discard', detail: `unreadable: ${why(err)}${opts?.reason ? `; reason: ${opts.reason}` : ''}` });
     }
-    if (!e) return;
+    if (!e) return null;
     const here = await chain.genesis();
-    if (!e.network || e.network === here) throw new Error('call-guard: entry is readable and from this network; use reconcile() or resolve()');
+    if (e.network && e.network !== here) {
+      await journal.remove(key, e.id);
+      return done({ key, action: 'discard', entry: entryInfo(e), detail: `written on another network (genesis ${e.network.slice(0, 12)}…)${opts?.reason ? `; reason: ${opts.reason}` : ''}` });
+    }
+    const stuck = stuckReason(e);
+    if (!stuck) throw new Error('call-guard: entry is readable and from this network; use reconcile() or resolve()');
+    if (!opts?.force) throw new Error(`call-guard: entry is readable and from this network; use reconcile() or resolve(). It can never be settled from the chain (${stuck}): only discard(key, { force: true, reason }) removes it, losing its candidate private state`);
+    // I1 for force: if any id can be asked, the chain must answer and must not show it landed.
+    if (!isPreSubmit(e) && e.txIds?.some((t) => normTxId(t) === t)) {
+      let a: ChainAnswer;
+      try { a = await chain.observe(e.txIds); }
+      catch (err) { throw new Error(`call-guard: cannot ask the chain about this entry's tx ids, so nothing is changed: ${why(err)}`); }
+      if (e.network && a.network !== e.network) throw new Error('call-guard: the chain answer is not from this entry\'s network; nothing is changed');
+      const s = a.found?.status;
+      if (s === 'SucceedEntirely' || s === 'FailFallible') throw new Error(`call-guard: the chain shows this tx landed (${s}); use resolve(), not discard()`);
+    }
     await journal.remove(key, e.id);
-    emit({ kind: 'resolved', key, action: 'discard' });
+    return done({ key, action: 'force-discard', entry: entryInfo(e), detail: `${stuck}; reason: ${opts.reason!.trim()}` });
   }
 
   /** Read-only: what is journaled right now (sanitized copies, I25; the raw store is the caller's own JournalStore). */
