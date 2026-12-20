@@ -124,7 +124,7 @@
 
 2절 표의 "지금" 칸은 cb57545 때 모습 그대로 두고, 지금 상태는 여기에 적어요. 증거는 [CRITERIA-EVIDENCE.md](CRITERIA-EVIDENCE.md)에 있어요. F는 `f227fd1`이고, Fable F 검토를 반영한 F2(0.1.0-rc2)가 `a292298`(깨끗함)이에요. `src/`가 바뀌어 "F에서 다시" 기준(A1·A3·A5·B1·B3·U1)은 F2 로그(`*-F2.txt`)로 다시 돌렸고, 나머지 devnet·Preview 줄은 2부(61ff2ce)·앞선 기록이에요(줄마다 본 커밋은 CRITERIA-EVIDENCE.md).
 
-**27개 중 26개 통과.** 열린 것 1개: C-A6(Fable 최종 검토). 미통과 0개.
+**27개 중 27개 통과**(본 커밋 e843dad, 0.1.0-rc2). 미통과 0개.
 
 | ID | 지금 | 닫으려면 |
 |---|---|---|
@@ -133,7 +133,7 @@
 | C-A3 | 통과(12/12, 덤 15/15, `mutants-F2.txt`) | — |
 | C-A4 | 통과(필수 1–5 시험이 `npm test` 안) | — |
 | C-A5 | 통과(3경우 50/50, 씨앗 4개, `twoproc-F2.txt` 포함) | — |
-| C-A6 | 열림 | Fable 재검토(대기) |
+| C-A6 | 통과(FABLE-REVIEW-F2.md 채택, 필수 0) | — |
 | C-R1 | 통과(61ff2ce, 5/5, 찬3 반1, 남은 일지 0, `devnet-F.txt`) | — |
 | C-R2 | 통과(Preview 7/7, devnet 7/7, 두 망 제네시스 다름) | — |
 | C-B1 | 통과(6/6, `browser-B3-F2.txt`) | — |
