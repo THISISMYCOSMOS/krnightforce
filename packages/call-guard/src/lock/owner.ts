@@ -1,9 +1,10 @@
 // Node liveness: an entry's owner is a process (pid, host, a random id per run). The exclusive journal file is the lock.
 import { hostname } from 'node:os';
-import type { Liveness, Owner } from '../core/types.ts';
+import { type Liveness, type Owner, BUSY } from '../core/types.ts';
 
 const HOST = hostname();
 const RUN = globalThis.crypto.randomUUID(); // tells a restarted process (same pid, e.g. pid 1 in a container) from the old one
+const HELD = new Set<string>(); // keys this process is calling or settling right now (shared by every guard in the process)
 
 /** Is the call that owns a pre-submit entry still running? */
 export function ownerAlive(o: Owner, updatedAt: string, maxBuildMs: number, now = Date.now()): boolean {
@@ -17,6 +18,10 @@ export function nodeLiveness(maxBuildMs = 30 * 60_000): Liveness {
   return {
     me: () => ({ pid: process.pid, host: HOST, run: RUN }),
     alive: (o, updatedAt) => ownerAlive(o, updatedAt, maxBuildMs),
-    withLock: (_key, fn) => fn(),
+    withLock: async (key, fn) => { // in-process: one settle/call per private state at a time (I18); across processes the O_EXCL file
+      if (HELD.has(key)) return BUSY;
+      HELD.add(key);
+      try { return await fn(); } finally { HELD.delete(key); }
+    },
   };
 }

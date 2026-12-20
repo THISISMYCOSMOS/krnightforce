@@ -9,6 +9,8 @@ import { keyOf, stateHash } from './core/hash.ts';
 import { nullifiersOf } from './core/nullifiers.ts';
 import { decide, isPreSubmit, type Outcome, type Observation, type ChainAnswer } from './core/decide.ts';
 import { indexerChain, type ChainReader } from './chain/indexer.ts';
+import { InvariantError, invariant, checkTransition, checkSubmittable, checkDecision } from './core/invariants.ts';
+export { InvariantError } from './core/invariants.ts';
 export type { Outcome } from './core/decide.ts';
 
 export type GuardEvent =
@@ -113,9 +115,12 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
   const ps = (addr: string) => providers.privateStateProvider.forContract ? providers.privateStateProvider.forContract(addr) : providers.privateStateProvider;
   const iso = () => new Date().toISOString();
 
+  /** Rewrite the entry. The in-memory entry changes only after the write succeeded, so it never claims more than the journal holds (I19). */
   async function update(e: JournalEntry, patch: Partial<JournalEntry>) {
-    Object.assign(e, patch, { updatedAt: iso() });
-    await journal.put(e);
+    const next = { ...e, ...patch, updatedAt: iso() };
+    checkTransition(e, next);
+    await journal.put(next);
+    Object.assign(e, next);
   }
 
   const why = (err: unknown) => String((err as Error)?.message ?? err).slice(0, 120);
@@ -137,7 +142,11 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
       o = { pre: false, chain: c, storedHash: c.ok && c.answer.found?.status === 'SucceedEntirely' ? stateHash(await ps(e.contractAddress).get(e.privateStateId)) : undefined };
     }
     const d = decide(e, o, margin);
-    if (d.action === 'save') await ps(e.contractAddress).set(e.privateStateId, e.nextPrivateState);
+    checkDecision(e, o, d, margin);
+    if (d.action === 'save') {
+      await ps(e.contractAddress).set(e.privateStateId, e.nextPrivateState);
+      invariant(stateHash(await ps(e.contractAddress).get(e.privateStateId)) === e.nextHash, 'I5', 'private state not saved, journal entry kept');
+    }
     if (d.action !== 'none') await journal.remove(e.key, e.id);
     return { outcome: d.outcome, detail: d.detail, retryAfterMs: d.retryAfterMs, found: !o.pre && o.chain.ok ? o.chain.answer.found : undefined };
   }
@@ -162,7 +171,7 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
     const r = await live.withLock(key, () => callTxLocked(options, key));
     if (r === BUSY) {
       const other = await journal.get(key).catch(() => null);
-      throw new PendingCallError(other ?? ({ id: '--------', circuitId: '?', phase: 'reserved' } as JournalEntry), 'another call on this private state is in progress in another tab');
+      throw new PendingCallError(other ?? ({ id: '--------', circuitId: '?', phase: 'reserved' } as JournalEntry), 'another call or reconcile on this private state is running (this process or another tab)');
     }
     return r;
   }
@@ -205,7 +214,9 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
           const conflicts = await registry.claim({ label: entry.id, pid: entry.owner.pid, at: Date.now(), ttl: info.ttl, zswap: info.zswap, dust: info.dust });
           if (conflicts.length) throw new CoinConflictError(conflicts);
         }
-        await update(entry, { phase: 'submitting', txIds: info.txIds, ttl: new Date(info.ttl).toISOString() });
+        const ttl = new Date(info.ttl).toISOString();
+        await update(entry, { phase: 'submitting', txIds: info.txIds, ttl });
+        checkSubmittable(await journal.get(key), entry.id, info.txIds, ttl);
         let id: unknown;
         try { id = await inner.submitTx.call(inner, finalized); }
         catch (err) { if (isNodeRejection(err)) rejected = true; throw err; }
@@ -218,6 +229,7 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
     } catch (err) {
       // Not handed over, or refused by the node as invalid: nothing can land. Otherwise keep it for the chain to decide.
       await registry?.release(entry.id).catch(() => {});
+      if (err instanceof InvariantError) throw err; // change nothing more; reconcile() decides from the chain
       if (isPreSubmit(entry) || rejected) { await journal.remove(key, entry.id).catch(() => {}); throw err; }
       // Handed over but the submit call failed (transport error): it may still land. Ask the chain once.
       const r = await settle(entry);
@@ -245,15 +257,22 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
       out.push({ key: u.key, outcome: 'unreadable', detail: u.error, ms: 0 });
       emit({ kind: 'settled', entry: { key: u.key }, outcome: 'unreadable', detail: u.error, ms: 0 });
     }
+    let broken: unknown; // I23: one entry's failure must not stop the others; an InvariantError is rethrown at the end
     for (const e of entries) {
       const t = performance.now();
-      const got = await live.withLock(e.key, async () => { const cur = await journal.get(e.key).catch(() => null); return cur?.id === e.id ? settle(cur) : null; });
+      let got;
+      try { got = await live.withLock(e.key, async () => { const cur = await journal.get(e.key).catch(() => null); return cur?.id === e.id ? settle(cur) : null; }); }
+      catch (err) {
+        if (err instanceof InvariantError) broken ??= err;
+        got = { outcome: 'offline' as Outcome, detail: `not settled this time (${err instanceof InvariantError ? 'invariant' : 'error'}): ${String((err as Error)?.message ?? err).slice(0, 120)}`, retryAfterMs: undefined };
+      }
       if (got === null) continue; // settled or replaced meanwhile
-      const r = got === BUSY ? { outcome: 'busy' as Outcome, detail: 'another tab is working on this private state', retryAfterMs: undefined } : got;
+      const r = got === BUSY ? { outcome: 'busy' as Outcome, detail: 'another call or reconcile is working on this private state (this process or another tab)', retryAfterMs: undefined } : got;
       const ms = performance.now() - t;
       emit({ kind: 'settled', entry: e, outcome: r.outcome, detail: r.detail, ms });
       out.push({ key: e.key, entry: e, outcome: r.outcome, detail: r.detail, ms, retryAfterMs: r.retryAfterMs });
     }
+    if (broken) throw broken;
     return out;
   }
 
@@ -264,7 +283,7 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
    */
   async function resolve(key: string, action: 'store' | 'drop' | { set: unknown }) {
     const r = await live.withLock(key, () => resolveLocked(key, action));
-    if (r === BUSY) throw new Error('call-guard: another tab is working on this private state; try again');
+    if (r === BUSY) throw new Error('call-guard: another call or reconcile on this private state is running (this process or another tab); try again');
   }
   async function resolveLocked(key: string, action: 'store' | 'drop' | { set: unknown }) {
     const e = await journal.get(key);
@@ -284,7 +303,7 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
   /** Remove an entry that can't be settled here: unreadable (wrong password, damaged file) or written on another network. */
   async function discard(key: string) {
     const r = await live.withLock(key, () => discardLocked(key));
-    if (r === BUSY) throw new Error('call-guard: another tab is working on this private state; try again');
+    if (r === BUSY) throw new Error('call-guard: another call or reconcile on this private state is running (this process or another tab); try again');
   }
   async function discardLocked(key: string) {
     let e: JournalEntry | null;

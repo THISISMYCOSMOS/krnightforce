@@ -101,3 +101,16 @@ await j.remove(k9, 'old-call'); await j.put({ ...old, id: 'new-call', owner: LIV
 await j.remove(k9, 'old-call'); assert.equal((await j.get(k9))?.id, 'new-call');
 await assert.rejects(j.put({ ...old }), /another call/); console.log('ok remove/put by entry id: a late reconcile leaves the newer call alone');
 assert.throws(() => createCallGuard(providers, { journal: j }), /indexerUri/); console.log('ok no chain time source: refused');
+
+// I23: one entry whose private-state store throws does not stop reconcile from settling the others.
+{
+  const j3 = new MemoryJournalStore();
+  const st = new Map<string, unknown>([['ok', v1], ['bad', v1]]);
+  const p3 = { privateStateProvider: { forContract: () => ({ get: async (k: string) => { if (k === 'bad') throw new Error('store locked'); return st.get(k) ?? null; }, set: async (k: string, v: unknown) => { st.set(k, v); } }) } };
+  for (const id of ['bad', 'ok']) await j3.put({ key: keyOf('c3', id), id, contractAddress: 'c3', privateStateId: id, circuitId: 'x', phase: 'submitted', owner: DEAD,
+    prevHash: stateHash(v1), nextHash: stateHash(v2), nextPrivateState: v2, txIds: ['tx-ok'], ttl: t('13:00'), network: 'g-preview', createdAt: id === 'bad' ? t('10:00') : t('10:01'), updatedAt: t('10:00') });
+  const g3 = createCallGuard(p3, { journal: j3, chain: fakeChain(() => new Date(t('12:00'))) as any, sdk: {} as any });
+  const out = Object.fromEntries((await g3.reconcile()).map((x) => [x.entry?.id, x.outcome]));
+  assert.equal(out.ok, 'stored'); assert.equal(out.bad, 'offline'); assert.deepEqual(st.get('ok'), v2); assert.ok(await j3.get(keyOf('c3', 'bad')));
+  console.log('ok I23 one failing entry: others still settled, failing one kept (offline)');
+}

@@ -1,0 +1,253 @@
+# call-guard 불변 조건 (0.1.0-rc1, 2026-12-20)
+
+이 문서는 call-guard가 **언제나** 지켜야 하는 조건을 적어 둔 목록이에요. 코드 검토는 이 목록을 기준으로 해요. 바꾸는 코드가 어느 조건에 닿는지 적고, 그 조건을 지키는 근거(시험, 실행 중 검사, 또는 왜 기계로 못 보는지)를 같이 내요.
+
+## 표기
+
+- `e`: 일지 항목(`JournalEntry`). `e.phase ∈ {reserved < built < submitting < submitted}`.
+- `pre(e)`: `e.phase ∈ {reserved, built}` (제출 전).
+- `o`: 관측(`Observation`). 제출 전이면 `o = {pre, ownerAlive}`, 제출 뒤면 `o = {chain, storedHash}`.
+  - `o.chain.ok = false`: 답 없음(멈춤·시간 초과·오류). `o.chain.ok = true`: 명시적인 답 `{time, found}`. `found = null`은 "이 번호들은 없다"는 명시적 빈 답이에요.
+- `d = decide(e, o, m)`: 판정. `d.action ∈ {none, delete, save}`, `m`은 TTL 여유(기본 120초).
+- `S(k)`: 비공개 상태 저장소에 지금 있는 값, `h(x) = stateHash(x)`.
+- `J(k)`: 일지 저장소에 키 `k`로 **지속 저장된** 항목(없으면 ⊥).
+- `landedSE(t)`: 체인이 거래 `t`를 `SucceedEntirely`로 기록함.
+- 사건 순서는 `A ≺ B`("A가 끝난 뒤 B가 시작")로 적어요.
+
+검사 방법 칸의 이름:
+- **prop** `test/invariants.prop.ts` A부(decide 성질, 각 3000회)
+- **model** 같은 파일 C부(무작위 시나리오 3000회, 매 단계 뒤 검사. 끊김은 "그 자리에서 영원히 멈추고 프로세스 죽음" 또는 "그 자리에서 예외")
+- **reg** 같은 파일 B부(이번에 찾은 구멍의 회귀 시험)
+- **runtime** `src/core/invariants.ts`의 검사. 어기면 `InvariantError`를 던지고, 그 뒤 아무것도 바꾸지 않아요.
+- **unit** 기존 `test/*.unit.ts`
+
+## 목록
+
+| ID | 한 줄 |
+|---|---|
+| I1 | 체인의 증명 없이는 일지를 버리지 않아요 |
+| I2 | 시작 때와 다른 저장 상태를 덮어쓰지 않아요 |
+| I3 | 바이트가 노드로 가기 전에 일지가 지속 저장돼 있어요 |
+| I4 | 거래 번호와 TTL은 제출 전에 일지에 적혀 있어요 |
+| I5 | 일지 삭제 전에 저장이 끝나 있어요 |
+| I6 | (계약, 비공개 상태 id)마다 열린 항목은 많아야 하나예요 |
+| I7 | 체인이 답하지 않으면 상태도 일지도 바뀌지 않아요 |
+| I8 | 자동 저장은 `SucceedEntirely`에서만 해요 |
+| I9 | 일지 덮어쓰기·삭제는 같은 항목 id일 때만 해요 |
+| I10 | TTL 없는 거래는 보내지 않아요 |
+| I11 | `resolve`는 체인이 착지를 보여 줄 때만 받아요 |
+| I12 | 단계는 앞으로만 가요 |
+| I13 | 한 번 적은 거래 번호·TTL·해시는 바뀌지 않아요 |
+| I14 | 다른 망에서 제출된 항목은 자동으로 지우지 않아요 |
+| I15 | `decide`는 전역·결정적·순수 함수예요 |
+| I16 | 일지에는 평문 비공개 상태가 남지 않아요 |
+| I17 | `retryAfterMs`는 `pending`일 때만 있고 0 이상이에요 |
+| I18 | 한 비공개 상태를 동시에 정리하는 쪽은 하나뿐이에요 **(새로, 구멍 고침)** |
+| I19 | 메모리 속 항목은 일지에 저장된 것보다 앞서지 않아요 **(새로, 구멍 고침)** |
+| I20 | 끝난 `callTx`는 살아 있는 예약을 남기지 않아요 **(새로, 일부 구멍 남음)** |
+| I21 | 모든 항목에는 빠져나갈 길이 있어요 **(새로, 지켜지지 않음)** |
+| I22 | 사건(`onEvent`)은 이미 저장된 사실만 알려요 **(새로)** |
+| I23 | 한 항목의 실패가 다른 항목의 정리를 막지 않아요 **(새로, 12/20 고침)** |
+| I24 | 체인이 답하고 TTL+여유가 지나면 사람 몫만 남아요 **(새로)** |
+
+---
+
+### I1. 체인의 증명 없이는 버리지 않아요
+
+- **형식:** `d.action = delete ⇒`
+  - `pre(e) ∧ ¬o.ownerAlive` (노드에 넘기기 전에 주인이 죽음), 또는
+  - `o.chain.ok ∧ found.status = FailEntirely`, 또는
+  - `o.chain.ok ∧ found.status = SucceedEntirely ∧ o.storedHash = e.nextHash` (이미 저장됨), 또는
+  - `o.chain.ok ∧ found = null ∧ o.chain.answer.time > e.ttl + m` (명시적 빈 답, 체인 시간 기준).
+  - `callTx` 안에서는 하나 더: 노드가 무효로 거절(`isNodeRejection`)하면 지워요.
+  - 시간 단조성: 같은 항목에서 빈 답이 시각 `t`에 `dropped`면 `t' > t`에서도 `dropped`, `pending`이면 `t' < t`에서도 `pending`.
+- **왜:** 깨지면 체인에 들어간(또는 들어갈) 거래의 새 상태를 잃어요. 되돌릴 수 없는 금액·잔액 유실이에요.
+- **지키는 곳:** `src/core/decide.ts:41-45, 56, 58, 62-65`, 거절은 `src/guard.ts:222, 233`(`isNodeRejection` `src/guard.ts:84`).
+- **검사:** prop `I1 delete only with chain proof…`, `I1 time-monotone…`; runtime `checkDecision`(`src/core/invariants.ts:46`)이 지우기 직전에 같은 조건을 따로 다시 봐요; model은 매 단계 뒤 "SucceedEntirely로 착지한 거래는 저장 이력에 있거나, 일지에 있거나, 사람이 정했다"를 봐요(지표 체인은 착지를 최대 60초 늦게 보여 줘서 여유 120초가 실제로 필요한 경우를 만들어요. 여유를 0으로 바꾸면 model이 잡아요).
+- **기계로 못 보는 것:** 거절 판정은 오류 문구(`1010`, `Invalid Transaction`)에 기대요. midnight-js 6은 `submitTx`를 한 번 부르고, 우리는 SDK가 감싸기 전의 원래 오류를 봐요. 문구가 바뀌면 거절이 `pending`으로 떨어져요(안전한 쪽).
+
+### I2. 시작 때와 다른 저장 상태를 덮어쓰지 않아요
+
+- **형식:** `d.action = save ⇒ o.storedHash = e.prevHash ∧ o.storedHash ≠ e.nextHash`. 그리고 `outcome = conflict ⇔ (체인 답 있음, 같은 망, found = SucceedEntirely) ∧ o.storedHash ∉ {e.prevHash, e.nextHash}`.
+- **왜:** 그 사이 앱이나 다른 기기가 쓴 상태를 지우면, 그 변경을 잃어요.
+- **지키는 곳:** `src/core/decide.ts:58-60`. 저장 상태는 체인이 SucceedEntirely일 때 판정 직전에 읽어요(`src/guard.ts:142`).
+- **검사:** prop `I2/I8 save only on SucceedEntirely and only over prevHash`; runtime `checkDecision`; model은 앱이 직접 상태를 쓰는 단계(`external`)를 섞고, 저장소 `set`마다 "덮어쓰는 값 = 이 후보가 만들어진 바탕"을 봐요.
+- **예외(사람의 결정):** `resolve('store' | {set})`는 개발자가 고른 덮어쓰기라 이 조건 밖이에요. I11이 대신 지켜요.
+- **남은 틈:** "읽고 판정하고 쓰기"는 저장소 차원에서 원자적이지 않아요. 같은 프로세스 안은 I18이 막고, **다른 프로세스 둘이 같은 파일 일지를 동시에 정리**하는 경우는 막지 않아요(기계로 안 봄: 실제 2프로세스 시험 없음).
+
+### I3. 바이트가 노드로 가기 전에 일지가 지속 저장돼 있어요
+
+- **형식:** 노드 `submitTx(f)` 호출 시점에 `J(k).id = e.id ∧ J(k).phase = submitting`. 즉 `put(submitting) 완료 ≺ submitTx 시작`.
+- **왜:** 일지 없이 나간 거래가 착지하고 그 순간 끊기면, 새 상태를 되살릴 근거가 없어요.
+- **지키는 곳:** `src/guard.ts:218-221`(`update`가 `put`을 기다린 뒤에야 다음 줄).
+- **검사:** runtime `checkSubmittable`(`src/core/invariants.ts:33`, `src/guard.ts:219`)이 제출 직전에 일지를 **다시 읽어** 확인해요; model의 가짜 노드가 바이트를 받는 순간 일지를 봐요(`submitting` 쓰기를 빼면 model이 바로 잡아요).
+- **기계로 못 보는 것:** "지속"은 프로세스 죽음·탭 닫기 기준이에요. `FileJournalStore.put`은 tmp+rename만 하고 `fsync`를 하지 않아서 **OS가 죽거나 전원이 나가면** 마지막 쓰기가 사라질 수 있어요(`src/journal/file.ts:31-38`). IndexedDB는 `durability: 'strict'`예요.
+
+### I4. 거래 번호와 TTL은 제출 전에 적혀 있어요
+
+- **형식:** `phase(e) ∈ {submitting, submitted} ⇒ e.txIds ≠ ∅ ∧ e.ttl`이 유효한 ISO 시각. 노드에 넘기는 거래 `f`에 대해 `ids(f) ⊆ J(k).txIds ∧ J(k).ttl = ttl(f)`.
+- **왜:** 번호가 없으면 체인에 물을 수 없고, TTL이 없으면 "이제 못 들어간다"를 증명할 수 없어요(I1의 마지막 근거).
+- **지키는 곳:** `src/guard.ts:212-219`.
+- **검사:** runtime `checkSubmittable`; model(노드가 받는 순간 + 일지 `put`마다).
+
+### I5. 일지 삭제 전에 저장이 끝나 있어요
+
+- **형식:** `d.action = save`일 때 `S.set(next) 완료 ∧ h(S(k)) = e.nextHash ≺ J.remove(k, e.id)`.
+- **왜:** 지우고 저장하다 끊기면 일지도 새 상태도 없어요. 저장소가 조용히 저장을 안 해도 마찬가지예요.
+- **지키는 곳:** `src/guard.ts:146-150`. `set`이 던지면 지우지 않아요.
+- **검사:** runtime `invariant(... 'I5')`(`src/guard.ts:148`): 저장 뒤 다시 읽어 해시를 봐요; reg `I5 runtime`(아무것도 안 하는 `set` → `InvariantError`, 일지 남음); model(저장 전·후·삭제 전·후 끊김, `set` 실패, 조용한 `set`).
+
+### I6. 키마다 열린 항목은 많아야 하나예요
+
+- **형식:** `|{e ∈ J : e.key = k}| ≤ 1`, `e.key = keyOf(e.contractAddress, e.privateStateId)`. 새 호출은 `create`(이미 있으면 실패)로만 자리를 잡아요.
+- **왜:** 같은 상태에 두 호출이 열리면 둘 다 같은 바탕에서 후보를 만들어, 하나가 다른 하나를 덮어요.
+- **지키는 곳:** `src/guard.ts:188-195`, 저장소 `create`(파일 `O_EXCL` `src/journal/file.ts:24`, IndexedDB `add` `src/journal/indexeddb.ts:45`, 메모리 `src/journal/memory.ts:7`).
+- **검사:** unit `calltx.unit.ts` 2번(동시 두 호출); model(키 검사 + 동시 호출·정리 단계).
+
+### I7. 체인이 답하지 않으면 상태도 일지도 바뀌지 않아요
+
+- **형식:** `¬pre(e) ∧ ¬o.chain.ok ⇒ d.action = none`. 인덱서가 내내 닿지 않는 동안 `reconcile`·`resolve`·`callTx`는 `S`와 제출된 항목을 바꾸지 않아요(제출 전 항목은 체인과 무관하게 I1 첫 근거로 지울 수 있어요).
+- **왜:** 멈춘 조회를 "없음"으로 세면 착지한 거래를 버려요(0.0.2 결함).
+- **지키는 곳:** `src/core/decide.ts:49`, `look`은 어떤 실패도 `ok: false`로 바꿔요(`src/guard.ts:129-134`), 인덱서 읽기는 명시적 답이 아니면 던져요(`src/chain/indexer.ts`).
+- **검사:** prop `I7 no chain answer => no action`; runtime `checkDecision`; model(인덱서가 내려간 단계 전후 비교).
+
+### I8. 자동 저장은 `SucceedEntirely`에서만 해요
+
+- **형식:** `d.action = save ⇒ o.chain.ok ∧ found.status = SucceedEntirely`. 상태 수준: 저장된 상태의 이력(후보 → 바탕 → …)에 있는 모든 후보는 착지한 거래의 것이에요. 사람 몫(`resolve`)과 앱이 직접 쓴 값만 예외예요.
+- **왜:** 안 들어간(또는 일부만 들어간) 거래의 후보를 저장하면 기기가 체인보다 앞서요.
+- **지키는 곳:** `src/core/decide.ts:54-60`.
+- **검사:** prop; runtime `checkDecision`; model(저장소 `set`마다 체인 상태 확인, 매 단계 저장 이력과 합계 검사).
+
+### I9. 덮어쓰기·삭제는 같은 항목 id일 때만 해요
+
+- **형식:** `put(e')`는 `J(k) = ⊥ ∨ J(k).id = e'.id`일 때만 쓰고 아니면 `JournalOwnershipError`. `remove(k, id)`는 `J(k).id = id`일 때만 지워요. guard가 id 없이 `remove(k)`를 부르는 건 `J(k) = ⊥`(빈 파일)이거나 읽을 수 없을 때(`discard`)뿐이에요.
+- **왜:** 늦게 뜬 `reconcile`이 다른 호출의 새 일지를 지우면 I3가 깨져요.
+- **지키는 곳:** 저장소 `put`/`remove`(`src/journal/memory.ts:8-27`, `file.ts:31-59`, `indexeddb.ts:53-86`), guard 호출부 `src/guard.ts:150, 191, 233, 292, 311`.
+- **검사:** unit `settle.unit.ts`(늦은 reconcile); model(guard가 남의 항목에 `put` 시도, 항목이 있는데 id 없이 `remove` 하면 위반).
+- **기계로 못 보는 것:** 파일 저장소의 확인-쓰기는 프로세스 사이에서 원자적이지 않아요(최선, `file.ts:2`). IndexedDB는 한 트랜잭션이라 정확해요.
+
+### I10. TTL 없는 거래는 보내지 않아요
+
+- **형식:** `inspect(f).ttl = undefined ⇒ submitTx(f)`가 불리지 않음.
+- **지키는 곳:** `src/guard.ts:212`. 이 줄이 없어도 `new Date(undefined).toISOString()`이 던져서 보내지 않아요(두 겹).
+- **검사:** unit `calltx.unit.ts` 9번; model(10% 확률로 TTL 없는 거래, 노드가 받는 순간 검사).
+
+### I11. `resolve`는 체인이 착지를 보여 줄 때만 받아요
+
+- **형식:** `resolve(k, a)`가 성공 ⇒ 그 순간 `o.chain.ok ∧ 같은 망 ∧ found.status ∈ {SucceedEntirely, FailFallible}`. 거부되면 `S`와 `J`는 그대로예요.
+- **왜:** 개발자가 안 들어간 거래를 "저장"하면 I8이 사람 손으로 깨져요.
+- **지키는 곳:** `src/guard.ts:281-292`.
+- **검사:** unit `settle.unit.ts`; model(무작위 `resolve`, 성공했는데 체인이 착지를 안 보였으면 위반, 거부됐는데 상태가 바뀌어도 위반).
+
+### I12. 단계는 앞으로만 가요
+
+- **형식:** 같은 id의 연속된 두 기록 `e → e'`에 대해 `rank(e'.phase) ≥ rank(e.phase)`, `e'.key = e.key`, `e'.id = e.id`.
+- **왜:** `submitted`가 `submitting`이나 `built`로 돌아가면, 제출 전으로 보고 주인 판정으로 지울 수 있어요(I1 위반).
+- **지키는 곳/검사:** runtime `checkTransition`(`src/core/invariants.ts:24`, `src/guard.ts:121`)이 모든 일지 쓰기 전에 봐요; reg `I12/I13 runtime`(SDK가 두 번째 거래를 보내려 하면 나가기 전에 막고 일지는 `submitted` + 첫 번호로 남음); model(일지 `put`마다).
+
+### I13. 한 번 적은 사실은 바뀌지 않아요
+
+- **형식:** `e.txIds ⊆ e'.txIds`(늘기만 함), `e.ttl ≠ ⊥ ⇒ e'.ttl = e.ttl`, `e.prevHash ≠ ⊥ ⇒ (e'.prevHash, e'.nextHash) = (e.prevHash, e.nextHash)`.
+- **왜:** 이미 나간 거래의 번호를 잊으면 그 거래가 착지해도 못 찾고, TTL이 지나면 버려요.
+- **지키는 곳/검사:** I12와 같아요.
+
+### I14. 다른 망에서 제출된 항목은 자동으로 지우지 않아요
+
+- **형식:** `¬pre(e) ∧ e.network ∧ o.chain.network ∧ e.network ≠ o.chain.network ⇒ d.action = none`(답이 있고 번호·TTL이 있으면 `outcome = foreign`). 그런 항목은 `discard(k)`로만 나가요. `discard`는 같은 망 항목을 거부해요.
+- **왜:** 망이 바뀌면 그 망 체인에 물을 수 없으니 "없음"이 증명이 아니에요.
+- **지키는 곳:** `src/core/decide.ts:50-52`, `src/guard.ts:287, 310`.
+- **검사:** prop `I14`; runtime `checkDecision`; model(망 초기화 단계, 제출된 다른 망 항목이 `discard` 없이 사라지면 위반, `discard`가 같은 망 항목을 지우면 위반).
+- **전제:** `e.network`가 적혀 있어야 해요. `callTx`는 언제나 적어요(`src/guard.ts:182`). 제출 전 항목은 망과 무관하게 I1 첫 근거로 지울 수 있어요.
+
+### I15. `decide`는 전역·결정적·순수 함수예요
+
+- **형식:** 종류가 맞는 모든 `(e, o, m)`에 대해 `decide`는 판정표 안의 `(outcome, action)` 쌍을 돌려줘요(`stored→{save,delete}`, `dropped→delete`, 나머지→`none`). 같은 입력엔 같은 출력, 입력을 바꾸지 않아요. 종류가 틀린 관측(제출 전 항목에 체인 관측 등)은 추측하지 않고 던져요.
+- **전제(호출자):** 체인이 SucceedEntirely를 보이면 `o.storedHash`를 반드시 채워요(`src/guard.ts:142`). 비워 두고 `e.prevHash`도 없으면 `decide`는 저장을 골라요. guard에서는 일어나지 않지만, `decide`만 따로 쓰는 쪽은 지켜야 해요. runtime `checkDecision`은 이 경우도 막아요.
+- **검사:** prop `I15 …total, deterministic and pure`, `I15 …wrong kind is refused`; prop `runtime checkDecision accepts every decide() result`(위 전제 안에서 판정과 실행 중 검사가 서로 맞음).
+
+### I16. 일지에는 평문 비공개 상태가 남지 않아요
+
+- **형식:** 파일·IndexedDB 저장소에 쓰는 바이트 = `seal(AES-256-GCM, PBKDF2 키, encode(e))`. 파일 이름은 `keyOf` 해시, IndexedDB의 `#id` 칸은 무작위 UUID뿐이에요.
+- **지키는 곳:** `src/journal/file.ts:23`, `src/journal/indexeddb.ts:46, 54`, `src/core/seal.ts`.
+- **검사:** unit `journal.unit.ts:17`(파일에 평문 없음). IndexedDB는 같은 `seal`을 쓴다는 코드 읽기뿐이에요. `MemoryJournalStore`는 시험용이라 평문이에요.
+- **참고:** `onEvent`로 넘기는 항목에는 평문 `nextPrivateState`가 들어 있어요. 저장이 아니라 메모리 안 전달이지만, 앱이 사건을 로그로 남기면 평문이 디스크에 가요.
+
+### I17. `retryAfterMs`는 `pending`일 때만 있고 0 이상이에요
+
+- **형식:** `d.retryAfterMs ≠ ⊥ ⇔ d.outcome = pending`, 그때 `0 ≤ d.retryAfterMs = e.ttl + m − time`.
+- **경계(문서로 남김):** 체인 시간이 정확히 `e.ttl + m`이면 아직 `pending`이고 `retryAfterMs = 0`이에요(버리는 건 `>`일 때). 안전한 쪽이라 그대로 둬요.
+- **기계로 못 보는 것:** `e.ttl`이 깨진 문자열이면 마감이 `NaN`이라 영원히 `pending`, `retryAfterMs = NaN`이에요. guard는 유효한 TTL만 적어서(I4 runtime) 외부 손상일 때만 생겨요. I21 참고.
+- **검사:** prop `I17`; model(`reconcile` 결과와 `CallNotStoredError`마다).
+
+### I18. 한 비공개 상태를 동시에 정리하는 쪽은 하나뿐이에요 (새로)
+
+- **형식:** 같은 키 `k`에서 `settle`(reconcile·callTx 대기 뒤·resolve·discard 포함) 두 개의 [읽기 … 실행] 구간은 겹치지 않아요. 브라우저는 Web Locks, Node는 프로세스 안 잠금 + 프로세스 사이 `O_EXCL`.
+- **찾은 구멍:** Node `withLock`이 아무것도 잠그지 않았어요. 같은 프로세스에서 `reconcile` 두 번이 겹치면(시작 시 + 망 복구 시), 늦은 쪽이 옛 저장 상태를 읽은 채로 기다리는 동안 빠른 쪽이 저장·삭제하고, 새 호출이 착지해서 저장한 뒤, 늦은 쪽이 옛 후보를 그 위에 저장했어요. **착지한 SucceedEntirely 상태를 잃었어요**(합계 2여야 하는데 1). reg `I18`이 고치기 전 코드에서 실패해요.
+- **고친 것:** `src/lock/owner.ts:7, 21-25` 프로세스 전체가 같이 쓰는 키 집합으로, 잡혀 있으면 `BUSY`. 그래서 Node에서도 대기 중인 `callTx`와 겹친 `reconcile`은 그 키를 `busy`로 돌려줘요(브라우저와 같은 동작).
+- **검사:** reg `I18`; model(같은 프로세스 동시 `reconcile` 둘, `callTx`+`reconcile` 동시).
+- **남은 틈:** 다른 프로세스 둘이 같은 파일 일지를 동시에 정리하는 경우는 여전히 못 막아요(I2 남은 틈).
+
+### I19. 메모리 속 항목은 일지보다 앞서지 않아요 (새로)
+
+- **형식:** guard가 들고 있는 `entry`에 대해, 모든 `await` 지점에서 `entry = J(k)` 또는 `entry`가 `J(k)`보다 뒤처짐(앞서지 않음). `CallNotStoredError(entry, outcome)`가 항목을 남긴다고 말하면 `J(k).id = entry.id ∧ J(k).phase = entry.phase`.
+- **찾은 구멍:** `update()`가 `journal.put` **전에** 메모리 항목을 바꿨어요. `submitting` 쓰기가 실패하면(디스크 가득·IndexedDB 오류, 아무것도 안 보냄) 메모리는 `submitting`, 일지는 `built`. 그래서 ① 보내지도 않은 거래를 "`pending`, 아직 들어갈 수 있음"이라고 알렸고 ② 살아 있는 이 프로세스가 주인인 `built` 항목이 남아 Node에서 그 상태를 **30분(`maxBuildMs`) 막았어요.** reg `I19`가 고치기 전 코드에서 실패해요.
+- **고친 것:** `src/guard.ts:119-124` 새 항목을 만들어 저장한 뒤에야 메모리에 반영해요.
+- **검사:** reg `I19`; model(`CallNotStoredError`마다 일지와 대조).
+
+### I20. 끝난 `callTx`는 살아 있는 예약을 남기지 않아요 (새로)
+
+- **형식:** `callTx`가 (어떤 결과든) 끝나면 `¬∃e ∈ J: pre(e) ∧ alive(e.owner) ∧ e.owner = 이 프로세스`.
+- **왜:** 남으면 끝난 호출이 같은 상태의 다음 호출을 `maxBuildMs`(30분) 동안 막아요(Node; 브라우저는 잠금이 풀려 곧 넘겨받음).
+- **지키는 곳:** `src/guard.ts:233`.
+- **검사:** model(매 `callTx` 뒤).
+- **남은 틈(고치지 않음):** 제출 전 실패 뒤 `journal.remove` 자체가 실패하면 `.catch(() => {})`로 삼키고 예약이 남아요. model이 처음 찾았고, 지금은 이 경우만 model에서 알려진 틈으로 빼 두었어요. 고치려면 "이 프로세스에서 끝난 호출 id"를 liveness가 알아야 해서 작은 수정이 아니에요.
+
+### I21. 모든 항목에는 빠져나갈 길이 있어요 (새로, 지켜지지 않음)
+
+- **형식:** 모든 `e ∈ J`에 대해, 체인이 답하는 한 `reconcile`·`resolve`·`discard` 중 하나가 언젠가 `e`를 지울 수 있어요.
+- **어긋나는 곳:** 같은 망의 제출된 항목인데 번호나 TTL이 없거나, TTL 문자열이 깨진 경우. `decide`는 `undecidable`/영원한 `pending`, `resolve`는 착지가 안 보여 거부, `discard`는 같은 망이라 거부해요(`src/guard.ts:284-289, 310`). guard는 이런 항목을 쓰지 않으니(I4 runtime) 파일 손상이나 다른 작성자가 있을 때만 생겨요.
+- **검사:** 기계로 안 봄. 제안: `discard(key, { force: true })` 같은 사람용 탈출구.
+
+### I22. 사건은 이미 저장된 사실만 알려요 (새로)
+
+- **형식:** `emit(journal, e) ⇒ J(k).phase ≥ built`, `emit(submitted, e) ⇒ J(k).phase = submitted`, `emit(settled, stored|dropped)`는 저장·삭제가 끝난 뒤에만.
+- **지키는 곳:** `src/guard.ts:205, 225`와 `settle` 뒤의 `emit`.
+- **검사:** model(`journal`·`submitted` 사건마다 일지 확인).
+- **빈 곳:** 제출 전 실패·노드 거절로 지운 항목, 죽은 주인의 예약을 넘겨받으며 지운 항목에는 `settled` 사건이 없어요(`src/guard.ts:191, 233`). 안전 문제는 아니고 화면·측정(`windowMs`)이 그 경우를 못 봐요.
+
+### I23. 한 항목의 실패가 다른 항목의 정리를 막지 않아요 (새로, 12/20 고침)
+
+- **형식:** `reconcile()`에서 항목 `a`의 `settle`이 던져도 `b ≠ a`는 정리돼요. `a`는 일지에 남고 결과는 `offline`이에요. `InvariantError`였다면 모든 항목을 본 뒤 다시 던져요.
+- **지키는 곳:** `reconcile`의 항목별 `try`(`src/guard.ts`).
+- **검사:** unit `test/settle.unit.ts` "I23 one failing entry".
+
+### I24. 체인이 답하고 TTL+여유가 지나면 사람 몫만 남아요 (새로)
+
+- **형식:** 인덱서가 답하고, 모든 주인이 죽었고, 체인 시간이 모든 `e.ttl + m`을 넘은 뒤 `reconcile`을 하면, 남는 항목의 결과는 `{foreign, undecidable, conflict}`뿐이에요.
+- **검사:** model 각 시나리오 끝의 마무리 단계.
+
+---
+
+## 실행 중 검사 (`src/core/invariants.ts`)
+
+| 검사 | 부르는 곳 | 조건 |
+|---|---|---|
+| `checkTransition` | `update()` 안, 일지 쓰기 전 (`src/guard.ts:121`) | I12, I13 |
+| `checkSubmittable` | 노드에 넘기기 직전, 일지를 다시 읽고 (`src/guard.ts:219`) | I3, I4 |
+| `checkDecision` | `decide` 직후, 저장·삭제 전 (`src/guard.ts:145`) | I1, I2, I7, I8, I14 |
+| `invariant(…'I5')` | 저장 뒤 다시 읽어 해시 비교, 삭제 전 (`src/guard.ts:148`) | I5 |
+
+어기면 `InvariantError`(`id` 칸에 조건 ID)를 던져요. `callTx`의 예외 처리는 `InvariantError`를 받으면 일지를 지우지 않고 그대로 다시 던져요(`src/guard.ts:232`). 남은 항목은 다음 `reconcile`이 체인을 보고 정해요. 비용은 호출마다 일지 읽기 1번(제출 직전)과 저장 상태 읽기 1번(저장 뒤)이에요.
+
+## 무작위 시나리오가 만드는 것 (model)
+
+비공개 상태 둘(`a`, `b`), 가짜 SDK·노드·인덱서·저장소. 단계는: 호출(착지·안 들어감·FailEntirely·FailFallible, 바로·늦게·TTL 순간에 착지, 지표 지연 0~60초, 노드 거절·전송 오류 전후, TTL 없음, 번호 둘), 체인 시간 진행, TTL 근처로 이동, 인덱서 내림/올림, `reconcile`, 동시 `reconcile` 둘, `callTx`+`reconcile` 동시, `resolve`(store·drop·set), 깨끗한 재시작, 망 초기화, `discard`, 앱이 직접 상태 쓰기. 어느 연산이든 17군데 중 한 곳에서 "영원히 멈추고 프로세스 죽음" 또는 9군데 중 한 곳에서 예외로 끊어요. 매 단계 뒤 위 조건을 보고, 끝에 I24 마무리를 해요. 기본 3000개, 약 3초. `FC_RUNS`, `FC_SEED`로 늘리거나 재현하고, `FC_ONLY=model`이면 model만 돌아요.
+
+model이 실제로 잡는지 코드를 일부러 망가뜨려 확인했어요(그때만 `checkDecision`을 끄고): TTL 전에 버리기, 여유 0, 덮어쓰기, 답 없을 때 버리기, FailFallible·FailEntirely 저장, 다른 망 버리기, 저장 전 삭제, `submitting` 쓰기 빼기, 전송 오류 뒤 버리기, `update` 순서 되돌리기, 착지 안 한 `resolve`, 같은 망 `discard`. 모두 잡았어요. `resolve`의 "체인 못 물음" 검사와 TTL 검사 줄은 지워도 다른 줄이 막아서 겉으로 달라지지 않아요(두 겹).
+
+## 아직 기계로 보지 않는 것
+
+- 다른 **프로세스** 둘의 동시 정리(I2, I9, I18 남은 틈). 실제 2프로세스 시험이 없어요.
+- 파일 일지의 `fsync` 없음(I3): OS 충돌·전원 차단.
+- 노드 거절 문구 판정(I1).
+- I16의 IndexedDB 쪽, I21.
