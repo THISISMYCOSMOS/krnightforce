@@ -72,6 +72,14 @@ export interface GuardOptions {
   lookupMs?: number;
   /** A pre-submit entry older than this is treated as abandoned whoever owns it. Default 30 min. */
   maxBuildMs?: number;
+  /**
+   * Delete at once when the node refuses the tx (1010 / Invalid Transaction) or the chain records it FailEntirely.
+   * Default false: such entries are kept and settled from the chain (dropped once chain time passes TTL + margin),
+   * because FailEntirely leaves no replay protection (the same bytes can still land) and a wallet that retries
+   * internally can report 1010 for a tx that already landed. Only if your wallet never retries and you accept the
+   * replay premise.
+   */
+  fastDrop?: boolean;
   /** Side check: refuse a tx that spends a coin another in-flight tx spends. Default off. Node entry accepts true. */
   coinCheck?: false | CoinRegistry;
   /** Who owns an entry and whether it is alive. Given by the entry point (Node: processes, browser: Web Locks). */
@@ -105,6 +113,7 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
   const waitMs = opts.waitMs ?? 120_000;
   const lookupMs = opts.lookupMs ?? 10_000;
   const pollMs = opts.pollMs ?? 1_000;
+  const fastDrop = opts.fastDrop ?? false;
   if (!opts.chain && !opts.indexerUri) throw new Error('call-guard: give indexerUri (the chain decides when a missing tx can be dropped; a local clock is never used)');
   const chain: ChainReader = opts.chain ?? indexerChain(opts.indexerUri!, lookupMs);
   const registry = opts.coinCheck || null;
@@ -125,11 +134,16 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
 
   const why = (err: unknown) => String((err as Error)?.message ?? err).slice(0, 120);
 
-  /** One look at the chain for this entry. Never throws: no answer is { ok: false }. */
+  /**
+   * One look at the chain for this entry. Never throws: no answer is { ok: false }.
+   * The network comes from the same indexer request as the lookups (I14): a cached or separately read genesis could
+   * belong to another network than the answer.
+   */
   async function look(e: JournalEntry): Promise<Extract<Observation, { pre: false }>['chain']> {
     try {
-      const [answer, network] = await Promise.all([chain.observe(e.txIds!), e.network ? chain.genesis() : Promise.resolve(undefined)]);
-      return { ok: true, answer, network };
+      const answer = await chain.observe(e.txIds!);
+      if (e.network && !answer.network) return { ok: false, why: 'the chain reader gave no network (genesis hash) with its answer' };
+      return { ok: true, answer, network: answer.network };
     } catch (err) { return { ok: false, why: why(err) }; }
   }
 
@@ -141,7 +155,7 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
       const c = !e.txIds?.length || !e.ttl ? { ok: false as const, why: 'no tx ids' } : ans ?? await look(e);
       o = { pre: false, chain: c, storedHash: c.ok && c.answer.found?.status === 'SucceedEntirely' ? stateHash(await ps(e.contractAddress).get(e.privateStateId)) : undefined };
     }
-    const d = decide(e, o, margin);
+    const d = decide(e, o, margin, fastDrop);
     checkDecision(e, o, d, margin);
     if (d.action === 'save') {
       await ps(e.contractAddress).set(e.privateStateId, e.nextPrivateState);
@@ -227,15 +241,17 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
       };
       await sdk.submitTxAsync({ ...providers, midnightProvider }, { unprovenTx: unproven.private.unprovenTx, circuitId });
     } catch (err) {
-      // Not handed over, or refused by the node as invalid: nothing can land. Otherwise keep it for the chain to decide.
+      // Not handed over: nothing can land, drop. Refused by the node (1010): dropped at once only with fastDrop; by
+      // default it is settled from the chain like a transport error (a retrying wallet can report 1010 for a tx that
+      // already landed), so it stays pending until chain time passes TTL + margin.
       await registry?.release(entry.id).catch(() => {});
       if (err instanceof InvariantError) throw err; // change nothing more; reconcile() decides from the chain
-      if (isPreSubmit(entry) || rejected) { await journal.remove(key, entry.id).catch(() => {}); throw err; }
-      // Handed over but the submit call failed (transport error): it may still land. Ask the chain once.
+      if (isPreSubmit(entry) || (rejected && fastDrop)) { await journal.remove(key, entry.id).catch(() => {}); throw err; }
+      // Handed over but the submit call failed (transport error or node refusal): it may still land. Ask the chain once.
       const r = await settle(entry);
       emit({ kind: 'settled', entry, outcome: r.outcome, detail: `${r.detail} (submit reported: ${String((err as Error)?.message ?? err).slice(0, 80)})`, ms: performance.now() - t0 });
       if (r.outcome === 'stored') return r.found;
-      throw new CallNotStoredError(entry, r.outcome, r.detail, r.retryAfterMs);
+      throw new CallNotStoredError(entry, r.outcome, rejected ? `${r.detail} (the node refused it: ${why(err)})` : r.detail, r.retryAfterMs);
     }
 
     // 4. Wait for the block, bounded (the SDK waits forever). Then settle exactly as reconcile would.

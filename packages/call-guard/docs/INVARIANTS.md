@@ -1,4 +1,4 @@
-# call-guard 불변 조건 (0.1.0-rc1, 2026-12-20)
+# call-guard 불변 조건 (0.1.0-rc1 + 12/20 검토 반영, 2026-12-20)
 
 이 문서는 call-guard가 **언제나** 지켜야 하는 조건을 적어 둔 목록이에요. 코드 검토는 이 목록을 기준으로 해요. 바꾸는 코드가 어느 조건에 닿는지 적고, 그 조건을 지키는 근거(시험, 실행 중 검사, 또는 왜 기계로 못 보는지)를 같이 내요.
 
@@ -7,8 +7,8 @@
 - `e`: 일지 항목(`JournalEntry`). `e.phase ∈ {reserved < built < submitting < submitted}`.
 - `pre(e)`: `e.phase ∈ {reserved, built}` (제출 전).
 - `o`: 관측(`Observation`). 제출 전이면 `o = {pre, ownerAlive}`, 제출 뒤면 `o = {chain, storedHash}`.
-  - `o.chain.ok = false`: 답 없음(멈춤·시간 초과·오류). `o.chain.ok = true`: 명시적인 답 `{time, found}`. `found = null`은 "이 번호들은 없다"는 명시적 빈 답이에요.
-- `d = decide(e, o, m)`: 판정. `d.action ∈ {none, delete, save}`, `m`은 TTL 여유(기본 120초).
+  - `o.chain.ok = false`: 답 없음(멈춤·시간 초과·오류). `o.chain.ok = true`: 명시적인 답 `{time, found, network}`. `found = null`은 "이 번호들은 없다"는 명시적 빈 답이에요. `time`은 조회 전 요청(R1), `found`·`network`는 조회 요청(R2)에서 와요(I1, I14).
+- `d = decide(e, o, m, fastDrop)`: 판정. `d.action ∈ {none, delete, save}`, `m`은 TTL 여유(기본 120초), `fastDrop`은 `GuardOptions.fastDrop`(기본 `false`).
 - `S(k)`: 비공개 상태 저장소에 지금 있는 값, `h(x) = stateHash(x)`.
 - `J(k)`: 일지 저장소에 키 `k`로 **지속 저장된** 항목(없으면 ⊥).
 - `landedSE(t)`: 체인이 거래 `t`를 `SucceedEntirely`로 기록함.
@@ -16,7 +16,7 @@
 
 검사 방법 칸의 이름:
 - **prop** `test/invariants.prop.ts` A부(decide 성질, 각 3000회)
-- **model** 같은 파일 C부(무작위 시나리오 3000회, 매 단계 뒤 검사. 끊김은 "그 자리에서 영원히 멈추고 프로세스 죽음" 또는 "그 자리에서 예외")
+- **model** 같은 파일 C부(고정 시나리오 4개 + 무작위 시나리오 3000회, 매 단계 뒤 검사. 실제 `indexerChain`을 가짜 GraphQL 위에서 써요. 끊김은 "그 자리에서 영원히 멈추고 프로세스 죽음" 또는 "그 자리에서 예외")
 - **reg** 같은 파일 B부(이번에 찾은 구멍의 회귀 시험)
 - **runtime** `src/core/invariants.ts`의 검사. 어기면 `InvariantError`를 던지고, 그 뒤 아무것도 바꾸지 않아요.
 - **unit** 기존 `test/*.unit.ts`
@@ -25,7 +25,7 @@
 
 | ID | 한 줄 |
 |---|---|
-| I1 | 체인의 증명 없이는 일지를 버리지 않아요 |
+| I1 | 체인의 증명 없이는 일지를 버리지 않아요 **(12/20 읽기 순서·즉시 삭제 고침)** |
 | I2 | 시작 때와 다른 저장 상태를 덮어쓰지 않아요 |
 | I3 | 바이트가 노드로 가기 전에 일지가 지속 저장돼 있어요 |
 | I4 | 거래 번호와 TTL은 제출 전에 일지에 적혀 있어요 |
@@ -38,7 +38,7 @@
 | I11 | `resolve`는 체인이 착지를 보여 줄 때만 받아요 |
 | I12 | 단계는 앞으로만 가요 |
 | I13 | 한 번 적은 거래 번호·TTL·해시는 바뀌지 않아요 |
-| I14 | 다른 망에서 제출된 항목은 자동으로 지우지 않아요 |
+| I14 | 다른 망에서 제출된 항목은 자동으로 지우지 않아요 **(12/20 제네시스 캐시 고침)** |
 | I15 | `decide`는 전역·결정적·순수 함수예요 |
 | I16 | 일지에는 평문 비공개 상태가 남지 않아요 |
 | I17 | `retryAfterMs`는 `pending`일 때만 있고 0 이상이에요 |
@@ -54,17 +54,22 @@
 
 ### I1. 체인의 증명 없이는 버리지 않아요
 
-- **형식:** `d.action = delete ⇒`
+- **형식:** `d = decide(e, o, m, fastDrop)`이고 `d.action = delete ⇒`
   - `pre(e) ∧ ¬o.ownerAlive` (노드에 넘기기 전에 주인이 죽음), 또는
-  - `o.chain.ok ∧ found.status = FailEntirely`, 또는
   - `o.chain.ok ∧ found.status = SucceedEntirely ∧ o.storedHash = e.nextHash` (이미 저장됨), 또는
-  - `o.chain.ok ∧ found = null ∧ o.chain.answer.time > e.ttl + m` (명시적 빈 답, 체인 시간 기준).
-  - `callTx` 안에서는 하나 더: 노드가 무효로 거절(`isNodeRejection`)하면 지워요.
-  - 시간 단조성: 같은 항목에서 빈 답이 시각 `t`에 `dropped`면 `t' > t`에서도 `dropped`, `pending`이면 `t' < t`에서도 `pending`.
+  - `o.chain.ok ∧ found = null ∧ o.chain.answer.time > e.ttl + m` (명시적 빈 답, 체인 시간 기준), 또는
+  - `o.chain.ok ∧ found.status = FailEntirely ∧ (o.chain.answer.time > e.ttl + m ∨ fastDrop)`.
+  - `callTx` 안에서 노드가 무효로 거절(`isNodeRejection`)하면: 기본은 **지우지 않고** 전송 오류와 똑같이 체인으로 정해요(TTL+여유 전 `pending`, 그 뒤 명시적 빈 답이면 `dropped`). `fastDrop: true`일 때만 바로 지워요.
+  - 시간 단조성: 같은 항목에서 (빈 답 또는 `FailEntirely`)가 시각 `t`에 `dropped`면 `t' > t`에서도 `dropped`, `pending`이면 `t' < t`에서도 `pending`.
+  - 읽기 순서(인덱서): 답의 `time`은 거래 조회 **전에** 끝난 요청 R1의 머리 블록 시간 `T1`(높이 `H1`)이고, `found = null`은 R1이 끝난 **뒤에** 시작한 요청 R2에서만 나와요. R2는 같은 요청 안에서 머리 높이 `H2 ≥ H1`과 `H1` 블록 해시가 R1과 같음을 보여야 하고, 아니면 답 없음(던짐)이에요.
 - **왜:** 깨지면 체인에 들어간(또는 들어갈) 거래의 새 상태를 잃어요. 되돌릴 수 없는 금액·잔액 유실이에요.
-- **지키는 곳:** `src/core/decide.ts:41-45, 56, 58, 62-65`, 거절은 `src/guard.ts:222, 233`(`isNodeRejection` `src/guard.ts:84`).
-- **검사:** prop `I1 delete only with chain proof…`, `I1 time-monotone…`; runtime `checkDecision`(`src/core/invariants.ts:46`)이 지우기 직전에 같은 조건을 따로 다시 봐요; model은 매 단계 뒤 "SucceedEntirely로 착지한 거래는 저장 이력에 있거나, 일지에 있거나, 사람이 정했다"를 봐요(지표 체인은 착지를 최대 60초 늦게 보여 줘서 여유 120초가 실제로 필요한 경우를 만들어요. 여유를 0으로 바꾸면 model이 잡아요).
-- **기계로 못 보는 것:** 거절 판정은 오류 문구(`1010`, `Invalid Transaction`)에 기대요. midnight-js 6은 `submitTx`를 한 번 부르고, 우리는 SDK가 감싸기 전의 원래 오류를 봐요. 문구가 바뀌면 거절이 `pending`으로 떨어져요(안전한 쪽).
+- **읽기 순서 논증:** 거래는 시간이 TTL 이하인 블록에만 들어가요. `T1 > TTL + m`이면 그 거래를 담은 블록(있다면)의 높이는 `H1`보다 작아요. 인덱서는 블록을 순서대로, 블록과 그 거래를 함께 넣고(전제), 한 인덱서의 높이는 줄지 않아요(전제). R2는 R1이 끝난 뒤 시작하니 R2의 모든 칸(조회 포함)은 높이 `≥ H1`에서 풀려요. 그래서 그 블록이 있으면 조회가 봐요. R2 **안의** 칸 순서는 상관없어요. 0.1.0-rc1의 "한 요청" 논증은 틀렸어요: 인덱서가 따라잡는 중이면 같은 요청 안에서 조회가 옛 높이에서, 블록 칸이 새 높이에서 풀려 "빈 답 + TTL+여유 넘은 시간"이 나와 착지한 거래를 버릴 수 있었어요(Fable 검토 필수 1).
+- **노드 거절·FailEntirely를 기본으로 바로 지우지 않는 이유(검토 필수 4):** ① `FailEntirely`는 원장에 재사용 방지 기록을 남기지 않아서(원장 `semantics.rs`), 같은 바이트가 TTL 전에 다시 들어갈 수 있어요. ② 지갑이 안에서 다시 보내면 첫 번째가 이미 들어갔는데 두 번째가 `1010`을 받을 수 있어요. 그래서 둘 다 TTL+여유까지 기다려요. 같은 바이트가 다시 들어가면 인덱서 목록에 `SUCCESS`가 생기고, 읽기는 `SUCCESS`를 먼저 골라요(`FAILURE`보다 우선) → 저장돼요. 기다린 뒤 지울 때 `FailEntirely` 기록(블록 높이)은 `detail`에 남겨요. `fastDrop: true`는 옛 즉시 삭제로 돌아가요. **지갑이 절대 다시 보내지 않고, 재사용 전제를 받아들일 때만** 쓰세요.
+- **지키는 곳:** `src/core/decide.ts:55-75`(FailEntirely `:63-66`, 빈 답 `:72`), 읽기 순서 `src/chain/indexer.ts` `observe`(머리말에 논증), 노드 거절 `src/guard.ts:236, 249`(`isNodeRejection` `src/guard.ts:92`).
+- **검사:** prop `I1 delete only with chain proof…`(fastDrop 켬·끔), `I1 time-monotone…`(빈 답과 FailEntirely), `I1 FailEntirely: dropped before TTL + margin only with fastDrop`; reg `indexer: time from R1, lookups+network from R2…`(R2의 머리가 뒤로 감·`H1` 해시 없음·다름 → 던짐, `SUCCESS` 우선, 16진수 아닌 번호 건너뜀); unit `calltx.unit.ts` 6–6d(노드 거절 기본 `pending`→TTL+여유 뒤 `dropped`, `fastDrop` 즉시; 지갑 재시도 1010인데 착지 → 기본 `stored`, `fastDrop`이면 잃음(전제); FailEntirely 기본 `pending`, 같은 바이트가 다시 들어가면 `stored`, TTL+여유 뒤 `dropped`), `settle.unit.ts`; runtime `checkDecision`(`src/core/invariants.ts:46`)이 지우기 직전에 다시 봐요(단 FailEntirely는 `fastDrop`을 모르고 언제나 증명으로 받아요: 더 느슨함, 아래 "기계로 못 보는 것"); model은 **실제 `indexerChain`을 가짜 GraphQL 위에서** 돌리고 매 단계 뒤 "SucceedEntirely로 착지한 거래는 저장 이력에 있거나, 일지에 있거나, 사람이 정했다"를 봐요. 가짜 인덱서는 착지를 최대 60초 늦게 보여 주고(여유 120초가 실제로 필요해짐), **따라잡는 중**(`catchup`: 머리보다 뒤처져 있다가 요청마다 앞으로 감, 같은 요청 안에서 조회는 옛 스냅숏, 블록 칸은 새 머리), FailEntirely 뒤 같은 바이트가 SucceedEntirely로 다시 들어감(`failThenLand`), 지갑 재시도(`retry1010`)를 만들어요. `fastDrop`은 시나리오 4개 중 1개에서 켜고, 그때는 전제대로 `failThenLand`·`retry1010`을 빼요. 따라잡는 중 고정 시나리오 3개를 매번 먼저 돌려요.
+- **변이 확인(2026-12-20):** ① 시간을 R2(조회와 같은 요청)에서 읽게 바꾸면 고정 시나리오 1번에서 바로 I1 위반(무작위만으로는 20000개 중 5365번째에서 찾음). ② `indexer.ts`와 `look()`을 0.1.0-rc1로 통째로 되돌리면 고정 시나리오 3번(한 번에 따라잡음)에서 I1 위반, 무작위로는 `failThenLand`(목록 첫 항목 `FAILURE`를 고름)에서 12번째에 위반. ③ FailEntirely를 기본에서도 바로 지우면, ④ 노드 거절을 기본에서도 바로 지우면, 각각 무작위에서 I1 위반.
+- **남은 틈(문서로만):** 인덱서가 **부하 분산기 뒤에서 높이가 다른 복제본** 여럿이면, R2가 마침 그 요청 도중에 `H1`을 지나며 따라잡는 복제본에 닿을 수 있어요. 머리·`H1` 해시 칸은 `H1`을 지난 뒤, 조회 칸은 그 전에 풀리면 빈 답이 나와요. `H2 ≥ H1`과 해시 확인은 "R2 도중에 `H1`을 지난 복제본"으로 좁힐 뿐 막지는 못해요(GraphQL은 형제 칸 순서를 주지 않음). `indexerUri`를 인덱서 하나(또는 고정 세션)로 두면 없어져요. model은 한 인덱서만 흉내 내요.
+- **기계로 못 보는 것:** 거절 판정은 오류 문구(`1010`, `Invalid Transaction`)에 기대요. 문구가 바뀌면 거절이 전송 오류로 떨어져요. 이제 기본에서는 둘이 같은 길(체인으로 정함)이라 차이가 없고, `fastDrop`일 때만 즉시 삭제를 놓쳐요(안전한 쪽). 인덱서의 두 전제(블록과 거래를 함께 넣음, 높이 단조)는 실제 인덱서에서 시험하지 않았어요. `checkDecision`은 `fastDrop`을 받지 않아 FailEntirely 즉시 삭제를 기본에서도 막지 않아요(판정은 `decide`가, 기본값 회귀는 prop·model이 잡아요).
 
 ### I2. 시작 때와 다른 저장 상태를 덮어쓰지 않아요
 
@@ -153,11 +158,14 @@
 
 ### I14. 다른 망에서 제출된 항목은 자동으로 지우지 않아요
 
-- **형식:** `¬pre(e) ∧ e.network ∧ o.chain.network ∧ e.network ≠ o.chain.network ⇒ d.action = none`(답이 있고 번호·TTL이 있으면 `outcome = foreign`). 그런 항목은 `discard(k)`로만 나가요. `discard`는 같은 망 항목을 거부해요.
-- **왜:** 망이 바뀌면 그 망 체인에 물을 수 없으니 "없음"이 증명이 아니에요.
-- **지키는 곳:** `src/core/decide.ts:50-52`, `src/guard.ts:287, 310`.
-- **검사:** prop `I14`; runtime `checkDecision`; model(망 초기화 단계, 제출된 다른 망 항목이 `discard` 없이 사라지면 위반, `discard`가 같은 망 항목을 지우면 위반).
-- **전제:** `e.network`가 적혀 있어야 해요. `callTx`는 언제나 적어요(`src/guard.ts:182`). 제출 전 항목은 망과 무관하게 I1 첫 근거로 지울 수 있어요.
+- **형식:** `¬pre(e) ∧ e.network ∧ o.chain.network ∧ e.network ≠ o.chain.network ⇒ d.action = none`(답이 있고 번호·TTL이 있으면 `outcome = foreign`). 그런 항목은 `discard(k)`로만 나가요. `discard`는 같은 망 항목을 거부해요. 그리고 `o.chain.network`는 **그 답과 같은 요청**에서 읽은 제네시스 해시예요(`ChainAnswer.network`). `e.network`가 있는데 답에 망이 없으면 답 없음(`offline`)으로 봐요.
+- **왜:** 망이 바뀌면 그 망 체인에 물을 수 없으니 "없음"이 증명이 아니에요. 제네시스를 따로 읽거나 캐시하면 답과 다른 망의 값일 수 있어요.
+- **찾은 구멍(검토 필수 3):** 0.1.0-rc1의 실제 리더는 제네시스를 프로세스 동안 영원히 캐시했어요. 오래 사는 프로세스에서 망이 바뀌면(devnet 재시작) 옛 제네시스 = `e.network`라 `foreign`이 아니라 새 망의 빈 답 + TTL 넘은 시간으로 **버렸어요**. prop은 `decide`만 봐서 못 잡았고, model의 가짜 체인은 캐시하지 않아서 못 잡았어요.
+- **고친 것:** `observe`의 R2에 `g: block(offset: { height: 0 }) { hash }`를 넣고 `look()`이 `answer.network`를 써요(`src/guard.ts:142-148`). `genesis()`는 캐시하지 않고 `callTx` 시작과 `discard`에만 써요. R1과 R2 사이에 망이 바뀌면 `H1` 해시 확인이 실패해서 답 없음이에요(R1의 시간이 다른 망의 것일 수 있어서).
+- **지키는 곳:** `src/core/decide.ts:55-57`, `src/chain/indexer.ts` `observe`, `src/guard.ts:142-148`(look), `:310, 332`(resolve, discard; 줄 번호는 동시 편집으로 바뀔 수 있음).
+- **검사:** prop `I14`; runtime `checkDecision`; reg `indexer: …genesis not cached`; unit `settle.unit.ts` "answer without network: offline, kept"; model(실제 `indexerChain`, 살아 있는 프로세스에서 망 초기화 `reset`, 제출된 다른 망 항목이 `discard` 없이 사라지면 위반, `discard`가 같은 망 항목을 지우면 위반) + 고정 시나리오 4번(착지했지만 지표 지연으로 아직 안 보이는 항목, 망 초기화, TTL 뒤 `reconcile`).
+- **변이 확인:** `genesis()`를 영원히 캐시하고 `look()`을 `chain.genesis()`로 되돌리면 고정 시나리오 4번에서 I14·I1 위반, 고정 시나리오 없이도 무작위 154번째에서 위반(망이 내려가 있는데 캐시로 `callTx`가 나가는 I7 위반으로도 나타남).
+- **전제:** `e.network`가 적혀 있어야 해요. `callTx`는 언제나 적어요(`genesis()`, 캐시 없음). 제출 전 항목은 망과 무관하게 I1 첫 근거로 지울 수 있어요. 직접 만든 `ChainReader`는 `observe`가 `network`를 돌려줘야 해요(안 주면 망이 적힌 항목은 영원히 `offline`: 안전한 쪽).
 
 ### I15. `decide`는 전역·결정적·순수 함수예요
 
@@ -234,14 +242,14 @@
 |---|---|---|
 | `checkTransition` | `update()` 안, 일지 쓰기 전 (`src/guard.ts:121`) | I12, I13 |
 | `checkSubmittable` | 노드에 넘기기 직전, 일지를 다시 읽고 (`src/guard.ts:219`) | I3, I4 |
-| `checkDecision` | `decide` 직후, 저장·삭제 전 (`src/guard.ts:145`) | I1, I2, I7, I8, I14 |
+| `checkDecision` | `decide` 직후, 저장·삭제 전 (`src/guard.ts:159`) | I1, I2, I7, I8, I14 |
 | `invariant(…'I5')` | 저장 뒤 다시 읽어 해시 비교, 삭제 전 (`src/guard.ts:148`) | I5 |
 
 어기면 `InvariantError`(`id` 칸에 조건 ID)를 던져요. `callTx`의 예외 처리는 `InvariantError`를 받으면 일지를 지우지 않고 그대로 다시 던져요(`src/guard.ts:232`). 남은 항목은 다음 `reconcile`이 체인을 보고 정해요. 비용은 호출마다 일지 읽기 1번(제출 직전)과 저장 상태 읽기 1번(저장 뒤)이에요.
 
 ## 무작위 시나리오가 만드는 것 (model)
 
-비공개 상태 둘(`a`, `b`), 가짜 SDK·노드·인덱서·저장소. 단계는: 호출(착지·안 들어감·FailEntirely·FailFallible, 바로·늦게·TTL 순간에 착지, 지표 지연 0~60초, 노드 거절·전송 오류 전후, TTL 없음, 번호 둘), 체인 시간 진행, TTL 근처로 이동, 인덱서 내림/올림, `reconcile`, 동시 `reconcile` 둘, `callTx`+`reconcile` 동시, `resolve`(store·drop·set), 깨끗한 재시작, 망 초기화, `discard`, 앱이 직접 상태 쓰기. 어느 연산이든 17군데 중 한 곳에서 "영원히 멈추고 프로세스 죽음" 또는 9군데 중 한 곳에서 예외로 끊어요. 매 단계 뒤 위 조건을 보고, 끝에 I24 마무리를 해요. 기본 3000개, 약 3초. `FC_RUNS`, `FC_SEED`로 늘리거나 재현하고, `FC_ONLY=model`이면 model만 돌아요.
+비공개 상태 둘(`a`, `b`), 가짜 SDK·노드·저장소, 실제 `indexerChain` + 가짜 GraphQL 인덱서(1초 블록, 높이·해시·제네시스). 시나리오마다 `fastDrop`을 4개 중 1개 켜요. 단계는: 호출(착지·안 들어감·FailEntirely·FailFallible·FailEntirely 뒤 같은 바이트 착지, 바로·늦게·TTL 순간에 착지, 지표 지연 0~60초, 노드 거절·전송 오류 전후·지갑 재시도 1010, TTL 없음, 번호 둘), 체인 시간 진행, TTL 근처로 이동, 인덱서 내림/올림, 인덱서 따라잡기(`catchup`), `reconcile`, 동시 `reconcile` 둘, `callTx`+`reconcile` 동시, `resolve`(store·drop·set), 깨끗한 재시작, 망 초기화, `discard`, 앱이 직접 상태 쓰기. 어느 연산이든 17군데 중 한 곳에서 "영원히 멈추고 프로세스 죽음" 또는 9군데 중 한 곳에서 예외로 끊어요. 매 단계 뒤 위 조건을 보고, 끝에 I24 마무리를 해요. 기본 3000개, 약 3초. `FC_RUNS`, `FC_SEED`로 늘리거나 재현하고, `FC_ONLY=model`이면 model만 돌아요.
 
 model이 실제로 잡는지 코드를 일부러 망가뜨려 확인했어요(그때만 `checkDecision`을 끄고): TTL 전에 버리기, 여유 0, 덮어쓰기, 답 없을 때 버리기, FailFallible·FailEntirely 저장, 다른 망 버리기, 저장 전 삭제, `submitting` 쓰기 빼기, 전송 오류 뒤 버리기, `update` 순서 되돌리기, 착지 안 한 `resolve`, 같은 망 `discard`. 모두 잡았어요. `resolve`의 "체인 못 물음" 검사와 TTL 검사 줄은 지워도 다른 줄이 막아서 겉으로 달라지지 않아요(두 겹).
 
@@ -249,5 +257,6 @@ model이 실제로 잡는지 코드를 일부러 망가뜨려 확인했어요(�
 
 - 다른 **프로세스** 둘의 동시 정리(I2, I9, I18 남은 틈). 실제 2프로세스 시험이 없어요.
 - 파일 일지의 `fsync` 없음(I3): OS 충돌·전원 차단.
-- 노드 거절 문구 판정(I1).
+- 노드 거절 문구 판정(I1). 기본(`fastDrop: false`)에서는 거절과 전송 오류가 같은 길이라 영향 없음.
+- 인덱서가 부하 분산기 뒤 높이가 다른 복제본일 때의 읽기 순서(I1 남은 틈), 인덱서의 두 전제(블록과 거래를 함께 넣음, 높이 단조). 실제 인덱서로 시험하지 않았어요.
 - I16의 IndexedDB 쪽, I21.

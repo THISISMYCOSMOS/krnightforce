@@ -2,8 +2,10 @@
 //  A. decide() over arbitrary entries and observations (I1 I2 I7 I8 I14 I15 I17 + time monotonicity).
 //  B. regressions for gaps found while writing the invariants (I18 concurrent settle, I19 in-memory vs durable entry,
 //     runtime checks I5 / I12-I13).
-//  C. random scenarios: createGuardCore + MemoryJournalStore + fake SDK + a fake chain that lands, never lands, fails,
-//     partly fails, lags, goes down; calls cut at random points (crash = the call hangs forever and its process dies,
+//  C. random scenarios: createGuardCore + MemoryJournalStore + fake SDK + the REAL indexer reader (src/chain/indexer.ts)
+//     over a fake GraphQL endpoint whose chain lands, never lands, fails, partly fails, fails then lands again (replay),
+//     lags, goes down, catches up (lookups answered from an older snapshot than block fields), changes network; a wallet
+//     that retries (1010 after the tx landed); fastDrop on in 1 of 4 scenarios (without replays/retries, its premise); calls cut at random points (crash = the call hangs forever and its process dies,
 //     or an injected throw); random reconcile / resolve / discard / restart / network reset. After every step the
 //     journal, the private states and the events are checked against a reference model of what the chain did.
 // Set FC_SEED / FC_RUNS to replay or widen a run.
@@ -12,6 +14,7 @@ import * as fc from 'fast-check';
 import { decide, type EntryFacts, type Observation, type Decision } from '../src/core/decide.ts';
 import { checkDecision, InvariantError } from '../src/core/invariants.ts';
 import { createGuardCore, CallNotStoredError, PendingCallError, type GuardEvent } from '../src/guard.ts';
+import { indexerChain } from '../src/chain/indexer.ts';
 import { createCallGuard } from '../src/index.ts';
 import { MemoryJournalStore } from '../src/journal/memory.ts';
 import { BUSY, type JournalEntry, type JournalStore, type Liveness } from '../src/core/types.ts';
@@ -45,6 +48,7 @@ const chainA = fc.oneof(
 const postObsA = fc.record({ pre: fc.constant(false as const), chain: chainA, storedHash: hashA });
 const preObsA = fc.record({ pre: fc.constant(true as const), ownerAlive: fc.boolean() });
 const marginA = fc.integer({ min: 0, max: 300_000 });
+const fastA = fc.boolean(); // GuardOptions.fastDrop
 const caseA = fc.oneof(fc.tuple(preA as fc.Arbitrary<EntryFacts>, preObsA as fc.Arbitrary<Observation>), fc.tuple(submittedA as fc.Arbitrary<EntryFacts>, postObsA as fc.Arbitrary<Observation>));
 
 function prop(name: string, arb: fc.Arbitrary<any>, p: (...a: any[]) => void, n = 3000) {
@@ -55,30 +59,30 @@ function prop(name: string, arb: fc.Arbitrary<any>, p: (...a: any[]) => void, n 
 const asEntry = (e: EntryFacts) => ({ key: 'k', id: 'i', contractAddress: 'c', privateStateId: 'p', circuitId: 'x', owner: { pid: 1, host: 'h', run: 'r' }, createdAt: '', updatedAt: '', ...e }) as JournalEntry;
 
 // I15: total (every well-formed input gets a decision from the table) and deterministic and pure.
-prop('I15 decide is total, deterministic and pure', fc.tuple(caseA, marginA), ([e, o], m) => {
+prop('I15 decide is total, deterministic and pure', fc.tuple(caseA, marginA, fastA), ([e, o], m, f) => {
   const e0 = structuredClone(e), o0 = structuredClone(o);
-  const d = decide(e, o, m);
+  const d = decide(e, o, m, f);
   assert.ok(OUTCOMES.has(d.outcome) && ACTIONS[d.outcome]?.includes(d.action) && typeof d.detail === 'string', JSON.stringify(d));
-  assert.deepEqual(decide(e, o, m), d);
+  assert.deepEqual(decide(e, o, m, f), d);
   assert.deepEqual(structuredClone(e), e0); assert.deepEqual(structuredClone(o), o0); // (fast-check records have a null prototype)
 });
 prop('I15 an observation of the wrong kind is refused, never guessed', fc.tuple(fc.oneof(fc.tuple(preA, postObsA), fc.tuple(submittedA, preObsA)), marginA), ([e, o], m) => {
   assert.throws(() => decide(e as EntryFacts, o as Observation, m), /decide: /);
 });
 // I1: delete only with proof.
-prop('I1 delete only with chain proof or a dead pre-submit owner', fc.tuple(caseA, marginA), ([e, o], m) => {
-  const d = decide(e, o, m);
+prop('I1 delete only with chain proof or a dead pre-submit owner', fc.tuple(caseA, marginA, fastA), ([e, o], m, f) => {
+  const d = decide(e, o, m, f);
   if (d.action !== 'delete') return;
   if (o.pre) { assert.equal(o.ownerAlive, false); return; }
   assert.ok(o.chain.ok, 'delete without an answer');
-  const f = o.chain.answer.found;
-  const proof = f ? f.status === 'FailEntirely' || (f.status === 'SucceedEntirely' && o.storedHash === e.nextHash)
-    : o.chain.answer.time.getTime() > Date.parse(e.ttl!) + m;
+  const found = o.chain.answer.found;
+  const late = o.chain.answer.time.getTime() > Date.parse(e.ttl!) + m;
+  const proof = found ? (found.status === 'FailEntirely' && (f || late)) || (found.status === 'SucceedEntirely' && o.storedHash === e.nextHash) : late;
   assert.ok(proof, JSON.stringify({ e, o, d }));
 });
 // I2 + I8: save only on SucceedEntirely over exactly the state the call started from.
-prop('I2/I8 save only on SucceedEntirely and only over prevHash', fc.tuple(caseA, marginA), ([e, o], m) => {
-  const d = decide(e, o, m);
+prop('I2/I8 save only on SucceedEntirely and only over prevHash', fc.tuple(caseA, marginA, fastA), ([e, o], m, f) => {
+  const d = decide(e, o, m, f);
   if (o.pre) { assert.notEqual(d.action, 'save'); return; }
   if (d.action === 'save') {
     assert.ok(o.chain.ok && o.chain.answer.found?.status === 'SucceedEntirely');
@@ -88,26 +92,26 @@ prop('I2/I8 save only on SucceedEntirely and only over prevHash', fc.tuple(caseA
   assert.equal(d.outcome === 'conflict', !!landed && o.storedHash !== e.prevHash && o.storedHash !== e.nextHash);
 });
 // I7: no answer, no change.
-prop('I7 no chain answer => no action', fc.tuple(submittedA, postObsA.filter((o) => !o.chain.ok), marginA), (e, o, m) => {
-  const d = decide(e, o, m);
+prop('I7 no chain answer => no action', fc.tuple(submittedA, postObsA.filter((o) => !o.chain.ok), marginA, fastA), (e, o, m, f) => {
+  const d = decide(e, o, m, f);
   assert.equal(d.action, 'none'); assert.ok(d.outcome === 'offline' || d.outcome === 'undecidable');
 });
 // I14: foreign entries are kept.
-prop('I14 another network => foreign, kept', fc.tuple(submittedA, postObsA, marginA), (e, o, m) => {
-  const d = decide(e, o, m);
+prop('I14 another network => foreign, kept', fc.tuple(submittedA, postObsA, marginA, fastA), (e, o, m, f) => {
+  const d = decide(e, o, m, f);
   const foreign = o.chain.ok && e.network && o.chain.network && e.network !== o.chain.network;
   if (foreign) assert.equal(d.action, 'none');
   if (foreign && e.txIds?.length && e.ttl) assert.equal(d.outcome, 'foreign');
 });
 // I17: retryAfterMs exactly for pending, never negative.
-prop('I17 retryAfterMs defined iff pending, and >= 0', fc.tuple(caseA, marginA), ([e, o], m) => {
-  const d = decide(e, o, m);
+prop('I17 retryAfterMs defined iff pending, and >= 0', fc.tuple(caseA, marginA, fastA), ([e, o], m, f) => {
+  const d = decide(e, o, m, f);
   assert.equal(d.retryAfterMs !== undefined, d.outcome === 'pending');
   if (d.outcome === 'pending') assert.ok(Number.isFinite(d.retryAfterMs) && d.retryAfterMs! >= 0, String(d.retryAfterMs));
 });
 // Time only moves a missing tx towards dropped, never back: pending at t => pending at any earlier t; dropped => dropped later.
-prop('I1 time-monotone: a later chain time never revives, an earlier one never drops', fc.tuple(submittedA, postObsA.filter((o) => o.chain.ok && !o.chain.answer.found), marginA, fc.integer({ min: 0, max: 2 * H })), (e, o, m, dt) => {
-  const at = (ms: number) => decide(e, { ...o, chain: { ...(o.chain as any), answer: { time: new Date(ms), found: null } } }, m).outcome;
+prop('I1 time-monotone: a later chain time never revives, an earlier one never drops', fc.tuple(submittedA, postObsA.filter((o) => o.chain.ok && (!o.chain.answer.found || o.chain.answer.found.status === 'FailEntirely')), marginA, fc.integer({ min: 0, max: 2 * H }), fastA), (e, o, m, dt, f) => {
+  const at = (ms: number) => decide(e, { ...o, chain: { ...(o.chain as any), answer: { ...(o.chain as any).answer, time: new Date(ms) } } }, m, f).outcome;
   const t = (o.chain as any).answer.time.getTime();
   if (at(t) === 'dropped') assert.equal(at(t + dt), 'dropped');
   if (at(t) === 'pending') assert.equal(at(t - dt), 'pending');
@@ -115,8 +119,15 @@ prop('I1 time-monotone: a later chain time never revives, an earlier one never d
 // The runtime restatement (src/core/invariants.ts checkDecision) accepts every decision decide() makes.
 // Domain: guard.ts always reads storedHash when the chain shows SucceedEntirely (decide's precondition, INVARIANTS.md I15).
 const guardDomain = ([e, o]: [EntryFacts, Observation]) => o.pre || !(o.chain.ok && o.chain.answer.found?.status === 'SucceedEntirely') || o.storedHash !== undefined;
-prop('runtime checkDecision accepts every decide() result', fc.tuple(caseA.filter(guardDomain), marginA), ([e, o], m) => {
-  checkDecision(asEntry(e), o, decide(e, o, m), m);
+prop('runtime checkDecision accepts every decide() result', fc.tuple(caseA.filter(guardDomain), marginA, fastA), ([e, o], m, f) => {
+  checkDecision(asEntry(e), o, decide(e, o, m, f), m);
+});
+// FailEntirely (I1, review must-fix 4): before TTL + margin it is kept unless fastDrop; after, it is dropped either way.
+prop('I1 FailEntirely: dropped before TTL + margin only with fastDrop', fc.tuple(submittedA.filter((e) => !!e.txIds?.length && !!e.ttl && !e.network), marginA, fc.integer({ min: -2 * H, max: 2 * H }), fastA), (e, m, dt, f) => {
+  const time = new Date(Date.parse(e.ttl!) + m + dt);
+  const d = decide(e, { pre: false, chain: { ok: true, answer: { time, found: { txId: 't1', status: 'FailEntirely', blockHeight: 5 } } } }, m, f);
+  assert.equal(d.outcome, f || dt > 0 ? 'dropped' : 'pending', d.detail);
+  assert.match(d.detail, /block 5 as FailEntirely/);
 });
 // ... and rejects the unsafe ones (a decision table edited by mistake).
 if (!modelOnly) {
@@ -152,7 +163,7 @@ function rig(opts: { slowFirstGet?: boolean; failPut?: string } = {}) {
   };
   const sdk = { createUnprovenCallTx: async () => { const cur = store.get('ps'); const id = `tx${++n}`; return { private: { nextPrivateState: v(cur.total + 1, id, cur.tag), unprovenTx: { id, ttl: TTL } } }; },
     submitTxAsync: async (p: any, o: any) => p.midnightProvider.submitTx(o.unprovenTx), inspect: (f: any) => ({ txIds: [f.id], ttl: f.ttl, zswap: [], dust: [] }) };
-  const fake: any = { observe: async (ids: string[]) => { for (const id of ids) { const r = chain.get(id); if (r) return { time: new Date(T0), found: { txId: id, ...r } }; } return { time: new Date(T0), found: null }; }, genesis: async () => 'g' };
+  const fake: any = { observe: async (ids: string[]) => { for (const id of ids) { const r = chain.get(id); if (r) return { time: new Date(T0), found: { txId: id, ...r }, network: 'g' }; } return { time: new Date(T0), found: null, network: 'g' }; }, genesis: async () => 'g' };
   return { store, chain, j, providers, sdk, fake };
 }
 const callOpts = { contractAddress: 'c', privateStateId: 'ps', circuitId: 'x' };
@@ -207,8 +218,49 @@ if (!modelOnly) {
   console.log('ok I12/I13 runtime: second submit refused before it leaves; journal stays submitted with the first tx id');
 }
 
+if (!modelOnly) {
+  // indexer.ts read order (I1) and network (I14), against a scripted GraphQL endpoint.
+  type Reply = (q: string, v: Record<string, string>) => any;
+  const reader = (replies: Reply[]) => {
+    const seen: { q: string; v: Record<string, string> }[] = [];
+    const f = async (_u: string, init: { body: string }) => {
+      const { query, variables } = JSON.parse(init.body); seen.push({ q: query, v: variables });
+      const r = replies.shift(); if (!r) throw new Error('unexpected request');
+      return { ok: true, status: 200, json: async () => ({ data: r(query, variables) }) };
+    };
+    return { c: indexerChain('http://indexer.invalid', 1000, f as any), seen };
+  };
+  const r1 = (height: number, ts: number, hash = `h${height}`) => () => ({ block: { height, timestamp: ts, hash } });
+  const r2 = (o: { head: number; at?: string | null; g?: string; lists?: Record<string, any[]> }) => (_q: string, v: Record<string, string>) => {
+    const d: any = { head: { height: o.head }, at: o.at === undefined ? { hash: 'h10' } : o.at === null ? null : { hash: o.at }, g: { hash: o.g ?? 'gen' } };
+    for (const [k, id] of Object.entries(v)) d[k.replace('i', 't')] = o.lists?.[id] ?? [];
+    return d;
+  };
+  const S = (status: string, height = 3) => ({ block: { height }, transactionResult: { status } });
+  // time from R1 (the head BEFORE the lookups), network and found from R2; SUCCESS wins over an earlier FAILURE of the same bytes
+  let x = reader([r1(10, T0), r2({ head: 12, lists: { ab: [S('FAILURE', 4), S('SUCCESS', 7)] } })]);
+  let a = await x.c.observe(['ab']);
+  assert.equal(a.time.getTime(), T0); assert.equal(a.network, 'gen'); assert.deepEqual(a.found, { txId: 'ab', status: 'SucceedEntirely', blockHeight: 7 });
+  assert.ok(!x.seen[0].q.includes('transactions') && x.seen[1].q.includes('transactions') && /at: block\(offset: \{ height: 10 \}\)/.test(x.seen[1].q) && /g: block\(offset: \{ height: 0 \}\)/.test(x.seen[1].q));
+  // empty lists: found null, still the time of R1
+  x = reader([r1(10, T0 / 1000), r2({ head: 10 })]); a = await x.c.observe(['ab', 'cd']);
+  assert.equal(a.found, null); assert.equal(a.time.getTime(), T0);
+  // R2 from an indexer that does not hold block H1 of the same chain: no answer (throws), never "empty"
+  for (const bad of [r2({ head: 9 }), r2({ head: 12, at: null }), r2({ head: 12, at: 'other' })]) {
+    x = reader([r1(10, T0), bad]); await assert.rejects(x.c.observe(['ab']), /went back|no block 10 hash|changed between/);
+  }
+  // non-hex ids are skipped; all non-hex is an error, not an empty answer
+  x = reader([r1(10, T0), r2({ head: 10, lists: { ab: [S('SUCCESS')] } })]); a = await x.c.observe(['not-hex', 'ab']);
+  assert.equal(a.found?.txId, 'ab'); assert.deepEqual(Object.values(x.seen[1].v), ['ab']);
+  x = reader([]); await assert.rejects(x.c.observe(['not-hex']), /no tx id is hex/);
+  // genesis() is not cached: a network change in a long-lived process is seen
+  x = reader([() => ({ block: { hash: 'g1' } }), () => ({ block: { hash: 'g2' } })]);
+  assert.equal(await x.c.genesis(), 'g1'); assert.equal(await x.c.genesis(), 'g2');
+  console.log('ok indexer: time from R1, lookups+network from R2, head/hash checked, SUCCESS first, non-hex skipped, genesis not cached');
+}
+
 // ───────────────────────── C. random scenarios ─────────────────────────
-type Fate = 'land' | 'never' | 'fail' | 'partial';
+type Fate = 'land' | 'never' | 'fail' | 'partial' | 'failThenLand'; // failThenLand: FailEntirely, then the same bytes land SucceedEntirely (no replay protection)
 type Cut = { kind: 'crash' | 'fail'; point: string; nth: number } | null;
 const CRASH_POINTS = ['build', 'inspect', 'put:built:before', 'put:built:after', 'put:submitting:before', 'put:submitting:after', 'submit:before', 'submit:after',
   'put:submitted:before', 'put:submitted:after', 'observe', 'psget', 'set:before', 'set:after', 'remove:before', 'remove:after', 'create:after'];
@@ -219,16 +271,19 @@ const cutA: fc.Arbitrary<Cut> = fc.option(fc.oneof(
 ), { nil: null, freq: 4 }); // a cut in about 1 of 4 operations
 const callA = fc.record({
   t: fc.constant('call' as const), ps: fc.constantFrom('a', 'b'), delta: fc.integer({ min: 1, max: 9 }),
-  fate: fc.constantFrom<Fate>('land', 'land', 'land', 'land', 'land', 'never', 'fail', 'partial'),
+  fate: fc.constantFrom<Fate>('land', 'land', 'land', 'land', 'land', 'never', 'fail', 'partial', 'failThenLand'), againSec: fc.integer({ min: 1, max: 600 }),
   landSec: fc.oneof({ weight: 5, arbitrary: fc.constant(0) }, fc.constant(-1), fc.integer({ min: 0, max: 900 })), lagSec: fc.oneof({ weight: 4, arbitrary: fc.constant(0) }, fc.integer({ min: 0, max: 60 }), fc.constant(60)), // -1: lands exactly at its TTL
   ttlSec: fc.integer({ min: 30, max: 600 }), noTtl: fc.integer({ min: 0, max: 9 }).map((x) => x === 0), multiId: fc.boolean(),
-  node: fc.constantFrom('ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'reject', 'lost', 'arrivedErr'), cut: cutA,
+  node: fc.constantFrom('ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'reject', 'lost', 'arrivedErr', 'retry1010'), cut: cutA, // retry1010: a wallet that retried; the first send landed, the retry got 1010
 });
 const stepA = fc.oneof(
   { weight: 18, arbitrary: callA },
   { weight: 9, arbitrary: fc.record({ t: fc.constant('advance' as const), sec: fc.oneof(fc.integer({ min: 1, max: 120 }), fc.integer({ min: 100, max: 1200 })) }) },
   { weight: 6, arbitrary: fc.record({ t: fc.constant('nearTtl' as const), sec: fc.integer({ min: -5, max: 200 }) }) }, // chain time to the newest tx's TTL + sec: the boundary
   { weight: 4, arbitrary: fc.record({ t: fc.constant('indexer' as const), down: fc.integer({ min: 0, max: 9 }).map((x) => x < 3) }) },
+  // the indexer restarts and catches up: it is behindSec behind the head and gains stepSec DURING each request, so a
+  // request's tx lookups are answered from an older snapshot than its block fields (the review's must-fix 1)
+  { weight: 4, arbitrary: fc.record({ t: fc.constant('catchup' as const), behindSec: fc.integer({ min: 60, max: 1800 }), stepSec: fc.integer({ min: 30, max: 1800 }) }) },
   { weight: 12, arbitrary: fc.record({ t: fc.constant('reconcile' as const), cut: cutA }) },
   { weight: 3, arbitrary: fc.record({ t: fc.constant('reconcile2' as const) }) },
   { weight: 3, arbitrary: fc.record({ t: fc.constant('race' as const), call: callA.map((c) => ({ ...c, cut: null })) }) },
@@ -243,11 +298,15 @@ const MARGIN = 120_000;
 
 const stats = new Map<string, number>(); // shows the scenarios are not vacuous
 const count = (k: string) => stats.set(k, (stats.get(k) ?? 0) + 1);
-interface Tx { ids: string[]; tag: string; ps: string; ttl: number; fate: Fate; landSec: number; lagSec: number; node: string; arrived: boolean; landAt?: number; network: string; entryId?: string }
+type St = 'SucceedEntirely' | 'FailFallible' | 'FailEntirely';
+interface Tx { ids: string[]; tag: string; ps: string; ttl: number; fate: Fate; landSec: number; againSec: number; lagSec: number; node: string; arrived: boolean; lands: { at: number; status: St }[]; network: string; entryId?: string }
+const GQL: Record<St, string> = { SucceedEntirely: 'SUCCESS', FailFallible: 'PARTIAL_SUCCESS', FailEntirely: 'FAILURE' };
+const BASE = T0 - 24 * H; // block height h has time BASE + h s (1 s blocks)
+const heightAt = (t: number) => Math.floor((t - BASE) / 1000);
 
-async function scenario(steps: Step[]) {
+async function scenario(fastDrop: boolean, steps: Step[]) {
   const W = {
-    now: T0, genesis: 'g0', down: false, n: 0,
+    now: T0, genesis: 'g0', down: false, n: 0, behind: 0, catchStep: 0,
     state: new Map<string, any>([['a', v(0, 'init-a')], ['b', v(0, 'init-b')]]),
     delta: new Map<string, number>([['init-a', 0], ['init-b', 0]]),
     parent: new Map<string, string | null>([['init-a', null], ['init-b', null]]),
@@ -262,9 +321,11 @@ async function scenario(steps: Step[]) {
   const bad = (m: string) => { W.violations.push(m); };
   const inner = new MemoryJournalStore();
   const rawGet = (key: string) => inner.get(key).catch(() => null);
-  const visible = (tx: Tx) => tx.network === W.genesis && tx.arrived && tx.fate !== 'never' && tx.landAt !== undefined && tx.landAt <= tx.ttl && W.now >= tx.landAt + tx.lagSec * 1000;
-  const landed = (tx: Tx) => tx.arrived && tx.fate === 'land' && tx.landAt !== undefined && tx.landAt <= tx.ttl && tx.landAt <= W.now; // on its own network
-  const status = (tx: Tx) => ({ land: 'SucceedEntirely', fail: 'FailEntirely', partial: 'FailFallible' } as const)[tx.fate as 'land'];
+  // What an indexer that has indexed up to time `at` lists for this tx (each landing shows lagSec after its block).
+  const listed = (tx: Tx, at: number) => tx.network !== W.genesis || !tx.arrived ? [] : tx.lands.filter((l) => l.at <= tx.ttl && l.at + tx.lagSec * 1000 <= at);
+  const seen = (tx: Tx, ...st: St[]) => listed(tx, W.now).some((l) => st.includes(l.status)); // what a caught-up indexer shows now
+  const visible = (tx: Tx) => seen(tx, 'SucceedEntirely');
+  const landed = (tx: Tx) => tx.arrived && tx.lands.some((l) => l.status === 'SucceedEntirely' && l.at <= tx.ttl && l.at <= W.now); // on its own network
 
   async function hook(point: string) {
     const c = W.cut;
@@ -300,7 +361,7 @@ async function scenario(steps: Step[]) {
         const cur = W.state.get(k);
         if (x.from !== cur.tag) bad(`I2 save of ${x.tag} over ${cur.tag}, it was built on ${x.from}`);
         const tx = W.byTag.get(x.tag);
-        if (!tx || !visible(tx) || tx.fate !== 'land') bad(`I8 save of ${x.tag} whose tx is not SucceedEntirely on chain`);
+        if (!tx || !visible(tx)) bad(`I8 save of ${x.tag} whose tx is not SucceedEntirely on chain`);
       }
       W.state.set(k, x); await hook('set:after');
     },
@@ -313,9 +374,13 @@ async function scenario(steps: Step[]) {
       if (!e || e.phase !== 'submitting' || !tx.ids.every((i) => e.txIds?.includes(i)) || !f.ttl || e.ttl !== new Date(f.ttl).toISOString()) bad(`I3/I4/I10 bytes left without a durable submitting entry with ids+TTL (entry ${e?.phase})`);
       if (tx.node === 'reject') throw new Error('1010: Invalid Transaction: Custom error');
       if (tx.node === 'lost') throw new Error('socket hang up ECONNRESET');
-      tx.arrived = true; tx.landAt = tx.landSec < 0 ? tx.ttl : W.now + tx.landSec * 1000; tx.entryId = e?.id;
+      tx.arrived = true; tx.entryId = e?.id;
+      const at = tx.landSec < 0 ? tx.ttl : W.now + tx.landSec * 1000;
+      tx.lands = ({ land: [{ at, status: 'SucceedEntirely' }], never: [], fail: [{ at, status: 'FailEntirely' }], partial: [{ at, status: 'FailFallible' }],
+        failThenLand: [{ at, status: 'FailEntirely' }, { at: at + tx.againSec * 1000, status: 'SucceedEntirely' }] } as Record<Fate, Tx['lands']>)[tx.fate];
       await hook('submit:after');
       if (tx.node === 'arrivedErr') throw new Error('ECONNRESET after send');
+      if (tx.node === 'retry1010') throw new Error('1010: Invalid Transaction: Custom error (retry of a tx that already arrived)');
       return tx.ids[0];
     },
   };
@@ -323,8 +388,10 @@ async function scenario(steps: Step[]) {
     async createUnprovenCallTx(_p: any, o: any) {
       await hook('build');
       const s = o.step; const cur = await ps.get(o.privateStateId);
-      const tag = `c${++W.n}`; const ids = s.multiId ? [`t${W.n}`, `t${W.n}x`] : [`t${W.n}`];
-      const tx: Tx = { ids, tag, ps: o.privateStateId, ttl: W.now + s.ttlSec * 1000, fate: s.fate, landSec: s.landSec, lagSec: s.lagSec, node: s.node, arrived: false, network: W.genesis };
+      const tag = `c${++W.n}`; const ids = s.multiId ? [`ab${W.n}`, `cd${W.n}`] : [`ab${W.n}`]; // hex, as real tx identifiers
+      // fastDrop is only for wallets that never retry and chains without replays (its documented premise): no such worlds then
+      const fate: Fate = fastDrop && s.fate === 'failThenLand' ? 'fail' : s.fate; const nodeB = fastDrop && s.node === 'retry1010' ? 'reject' : s.node;
+      const tx: Tx = { ids, tag, ps: o.privateStateId, ttl: W.now + s.ttlSec * 1000, fate, landSec: s.landSec, againSec: s.againSec, lagSec: s.lagSec, node: nodeB, arrived: false, lands: [], network: W.genesis };
       W.txs.push(tx); W.byTag.set(tag, tx); for (const i of ids) W.byId.set(i, tx);
       W.delta.set(tag, s.delta); W.parent.set(tag, cur.tag);
       return { private: { nextPrivateState: v(cur.total + s.delta, tag, cur.tag), unprovenTx: { tx, ttl: s.noTtl ? undefined : tx.ttl } } };
@@ -332,14 +399,31 @@ async function scenario(steps: Step[]) {
     async submitTxAsync(p: any, o: any) { return p.midnightProvider.submitTx(o.unprovenTx); },
     inspect(f: any) { return { txIds: f.tx.ids, ttl: f.ttl, zswap: [], dust: [] }; },
   };
-  const chain = {
-    async observe(ids: string[]) {
-      if (W.down) throw new Error('indexer request timed out');
+  // A fake indexer GraphQL endpoint behind the REAL indexerChain (src/chain/indexer.ts), so its read order is what is tested.
+  // While catching up (W.behind > 0) the indexer gains catchStep DURING each request: block fields are answered from the
+  // new head, tx lookups from the snapshot before (the worst order GraphQL allows between sibling fields).
+  const blk = (t: number) => { const h = heightAt(t); return { height: h, timestamp: BASE + h * 1000, hash: `${W.genesis}:${h}` }; };
+  const fakeFetch = async (_u: string, init: { body: string }) => {
+    const { query, variables } = JSON.parse(init.body) as { query: string; variables: Record<string, string> };
+    if (W.down) throw new Error('indexer request timed out');
+    const data: any = {};
+    if (query.includes('block(offset: { height: 0 }) { hash } }') && !query.includes('transactions')) data.block = { hash: W.genesis }; // genesis()
+    else {
       await hook('observe');
-      for (const i of ids) { const tx = W.byId.get(i); if (tx && visible(tx)) return { time: new Date(W.now), found: { txId: i, status: status(tx), blockHeight: 1 } }; }
-      return { time: new Date(W.now), found: null };
-    },
-    async genesis() { if (W.down) throw new Error('indexer request timed out'); return W.genesis; },
+      const before = W.now - W.behind; W.behind = Math.max(0, W.behind - W.catchStep); const head = blk(W.now - W.behind);
+      if (!query.includes('transactions')) data.block = head; // R1
+      else { // R2
+        data.head = head; data.block = head; // (block: lets the pre-0.1.0 single-request reader run against this fake, for mutation checks)
+        const h1 = Number(/at: block\(offset: \{ height: (\d+) \}\)/.exec(query)?.[1]);
+        data.at = h1 <= head.height ? { hash: `${W.genesis}:${h1}` } : null;
+        data.g = { hash: W.genesis };
+        for (const [, alias, v] of query.matchAll(/(t\d+): transactions\(offset: \{ identifier: \$(i\d+) \}\)/g)) {
+          const tx = W.byId.get(variables[v]);
+          data[alias] = tx ? listed(tx, before).map((l) => ({ block: { height: heightAt(l.at) }, transactionResult: { status: GQL[l.status] } })) : [];
+        }
+      }
+    }
+    return { ok: true, status: 200, json: async () => ({ data }) };
   };
   const providers = { privateStateProvider: ps, midnightProvider: node };
   const events: GuardEvent[] = [];
@@ -352,7 +436,8 @@ async function scenario(steps: Step[]) {
       withLock: async (key, fn) => { if (held.has(key)) return BUSY; held.add(key); try { return await fn(); } finally { held.delete(key); } },
     };
     const onEvent = async (ev: GuardEvent) => { events.push(ev); if (ev.kind === 'settled') count(ev.outcome); if (ev.kind === 'resolved') count(`resolve:${ev.action}`); };
-    return { run, guard: createGuardCore(providers, { journal, chain, sdk, liveness, waitMs: 2, pollMs: 1, ttlMarginMs: MARGIN, onEvent }) };
+    const chain = indexerChain('http://indexer.invalid/api/v4/graphql', 60_000, fakeFetch as any);
+    return { run, guard: createGuardCore(providers, { journal, chain, sdk, liveness, waitMs: 2, pollMs: 1, ttlMarginMs: MARGIN, fastDrop, onEvent }) };
   }
   let P = proc();
   const kill = () => { liveRuns.delete(P.run); P = proc(); };
@@ -411,6 +496,7 @@ async function scenario(steps: Step[]) {
     for (const e of left) bad(`I20 finished callTx left a live ${e.phase} reservation (${r.e?.message?.slice(0, 60)})`);
   }
 
+  W.log.push(`fastDrop ${fastDrop}`); if (fastDrop) count('fastDrop');
   for (const s of steps) {
     W.log.push(JSON.stringify(s));
     const before = await snapshot();
@@ -423,6 +509,7 @@ async function scenario(steps: Step[]) {
       await afterCall(r, s);
     } else if (s.t === 'advance') W.now += s.sec * 1000;
     else if (s.t === 'indexer') W.down = s.down;
+    else if (s.t === 'catchup') { W.behind = Math.min(s.behindSec * 1000, W.now - BASE); W.catchStep = s.stepSec * 1000; count('catchup'); }
     else if (s.t === 'nearTtl') { const last = W.txs[W.txs.length - 1]; if (last) W.now = Math.max(W.now, last.ttl + s.sec * 1000); }
     else if (s.t === 'reconcile') {
       const r = await op(() => P.guard.reconcile(), s.cut);
@@ -437,7 +524,7 @@ async function scenario(steps: Step[]) {
     } else if (s.t === 'resolve') {
       const key = keyOf('c', s.ps); const e = await rawGet(key);
       const tx = e?.txIds?.length ? W.byId.get(e.txIds[0]) : undefined;
-      const landedNow = !!tx && visible(tx) && (tx.fate === 'land' || tx.fate === 'partial') && !W.down && e!.network === W.genesis;
+      const landedNow = !!tx && seen(tx, 'SucceedEntirely', 'FailFallible') && !W.down && e!.network === W.genesis;
       const cur = W.state.get(s.ps);
       const action = s.action === 'set' ? { set: v(cur.total + 1000, `s${++W.n}`, cur.tag) } : s.action;
       if (typeof action === 'object') { W.delta.set(action.set.tag, 1000); W.parent.set(action.set.tag, cur.tag); W.humanSet.add(action.set.tag); }
@@ -484,7 +571,21 @@ async function scenario(steps: Step[]) {
   if (W.violations.length) throw new Error(`${W.violations.join('\n')}\n--- log ---\n${W.log.join('\n')}`);
 }
 
+// Fixed scenarios always run first: the indexer is catching up while a tx that landed is past TTL + margin. A tx lands
+// 100 s after submit (TTL 300 s); the indexer restarts 900 s behind and gains 500 s per request; reconcile at TTL + 150 s.
+// R1 reads the head at submit + 50 s, R2's lookups see submit + 50 s (tx not indexed yet: empty) while R2's block field
+// is at submit + 550 s, past TTL + margin. Taking the time from the lookup request (the pre-fix single request) drops it.
+const landedCall = { t: 'call', ps: 'a', delta: 1, fate: 'land', againSec: 1, landSec: 100, lagSec: 0, ttlSec: 300, noTtl: false, multiId: false, node: 'ok', cut: null };
+const CATCHUP_EXAMPLES: [boolean, Step[]][] = [
+  [false, [landedCall, { t: 'catchup', behindSec: 900, stepSec: 500 }, { t: 'nearTtl', sec: 150 }, { t: 'reconcile', cut: null }]],
+  [false, [landedCall, { t: 'catchup', behindSec: 700, stepSec: 600 }, { t: 'nearTtl', sec: 130 }, { t: 'reconcile', cut: null }]],
+  // one jump covers the whole gap: the pre-fix single request saw "empty" (lookup at submit - 550 s) next to a block time
+  // of submit + 450 s, past TTL + margin, and dropped the landed tx
+  [false, [landedCall, { t: 'catchup', behindSec: 1000, stepSec: 1000 }, { t: 'nearTtl', sec: 150 }, { t: 'reconcile', cut: null }]],
+  // the same, but the network is reset while the process lives: the landed tx's entry must stay (foreign), never be dropped
+  [false, [{ ...landedCall, landSec: 0, lagSec: 60 }, { t: 'reset' }, { t: 'nearTtl', sec: 600 }, { t: 'reconcile', cut: null }]],
+];
 const t0 = performance.now();
-await fc.assert(fc.asyncProperty(fc.array(stepA, { minLength: 1, maxLength: 30 }), scenario), { numRuns: runs(3000), seed });
-console.log(`ok model: ${runs(3000)} random scenarios (cut at random points, chain lands/never/fails/partial/lags/down, reconcile/resolve/discard/restart/reset), invariants held after every step (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
+await fc.assert(fc.asyncProperty(fc.integer({ min: 0, max: 3 }).map((x) => x === 0), fc.array(stepA, { minLength: 1, maxLength: 30 }), scenario), { numRuns: runs(3000), seed, examples: CATCHUP_EXAMPLES });
+console.log(`ok model: ${runs(3000)} random scenarios (cut at random points, chain lands/never/fails/partial/fail-then-lands/lags/down/catches up, wallet retry 1010, fastDrop on/off, reconcile/resolve/discard/restart/reset; ${CATCHUP_EXAMPLES.length} fixed catch-up/genesis scenarios first), invariants held after every step (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
 console.log(`   seen: ${[...stats].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ')}`);

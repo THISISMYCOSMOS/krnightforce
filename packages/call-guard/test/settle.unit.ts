@@ -14,8 +14,8 @@ const providers = {
 const fakeChain = (time: () => Date) => ({
   observe: async (ids: string[]) => {
     if (hang) throw new Error('indexer request timed out');
-    for (const id of ids) { if (broken.has(id)) throw new Error('indexer error: boom'); const r = chain.get(id); if (r) return { time: time(), found: { txId: id, ...r } }; }
-    return { time: time(), found: null };
+    for (const id of ids) { if (broken.has(id)) throw new Error('indexer error: boom'); const r = chain.get(id); if (r) return { time: time(), found: { txId: id, ...r }, network: genesis }; }
+    return { time: time(), found: null, network: genesis };
   },
   genesis: async () => genesis,
 });
@@ -56,22 +56,41 @@ const g = createCallGuard(providers, { journal: j, chain: fakeChain(() => chainN
 const r = Object.fromEntries((await g.reconcile()).map((x) => [x.entry?.id ?? x.key, x]));
 const expect: Record<string, string> = {
   'built-dead': 'dropped', 'built-live': 'busy', 'built-stale': 'dropped',
-  landed: 'stored', 'landed-saved': 'stored', 'landed-changed': 'conflict', failed: 'dropped', partial: 'undecidable',
+  landed: 'stored', 'landed-saved': 'stored', 'landed-changed': 'conflict', failed: 'pending', partial: 'undecidable',
   'missing-ttl-passed': 'dropped', 'missing-before-ttl': 'pending', 'submitting-missing': 'pending', 'indexer-error': 'offline', 'bad-key': 'unreadable', 'other-net': 'foreign',
 };
 for (const [id, want] of Object.entries(expect)) { assert.equal(r[id]?.outcome, want, `${id}: ${r[id]?.detail}`); console.log(`ok ${id}: ${want} — ${r[id].detail}`); }
 assert.deepEqual(store.get('landed'), v2); assert.deepEqual(store.get('landed-changed'), { v: 9n }); assert.deepEqual(store.get('failed'), v1); assert.deepEqual(store.get('partial'), v1);
 assert.ok(r['missing-before-ttl'].retryAfterMs! > 0);
 const left = (await j.list()).entries.map((e) => e.id).sort();
-assert.deepEqual(left, ['built-live', 'indexer-error', 'landed-changed', 'missing-before-ttl', 'other-net', 'partial', 'submitting-missing']);
+assert.deepEqual(left, ['built-live', 'failed', 'indexer-error', 'landed-changed', 'missing-before-ttl', 'other-net', 'partial', 'submitting-missing']);
 console.log('ok store and journal after reconcile');
 
 // The old prototype dropped a tx after 15 s unseen. The local clock is now far past the TTL (12/19 13:00 vs real time),
 // but chain time is not: still pending. Only chain time past TTL + margin drops it.
 chainNow = new Date(t('13:01'));
-assert.equal((await g.reconcile()).find((x) => x.entry?.id === 'missing-before-ttl')?.outcome, 'pending'); console.log('ok within margin after TTL: still pending');
+{ const rr = await g.reconcile(); for (const id of ['missing-before-ttl', 'failed']) assert.equal(rr.find((x) => x.entry?.id === id)?.outcome, 'pending'); }
+console.log('ok within margin after TTL: still pending (empty answer, and FailEntirely by default)');
 chainNow = new Date(t('13:03'));
-assert.equal((await g.reconcile()).find((x) => x.entry?.id === 'missing-before-ttl')?.outcome, 'dropped'); console.log('ok chain time past TTL + margin: dropped');
+{ const rr = await g.reconcile(); for (const id of ['missing-before-ttl', 'failed']) assert.equal(rr.find((x) => x.entry?.id === id)?.outcome, 'dropped'); }
+assert.deepEqual(store.get('failed'), v1); console.log('ok chain time past TTL + margin: dropped (empty answer, and FailEntirely by default)');
+// fastDrop: FailEntirely is dropped at once, before TTL.
+{
+  await add('failed-fast', 'submitted', { tx: 'tx-fail' }); chainNow = new Date(t('12:00'));
+  const gf = createCallGuard(providers, { journal: j, chain: fakeChain(() => chainNow) as any, sdk: {} as any, fastDrop: true });
+  assert.equal((await g.reconcile()).find((x) => x.entry?.id === 'failed-fast')?.outcome, 'pending');
+  assert.equal((await gf.reconcile()).find((x) => x.entry?.id === 'failed-fast')?.outcome, 'dropped');
+  console.log('ok FailEntirely before TTL: pending by default, dropped with fastDrop');
+}
+// The network must come with the answer (I14): a reader that leaves it out gets no decision for an entry with a network.
+{
+  await add('no-net', 'submitted', { tx: 'tx-none7', ttl: t('11:00') }); chainNow = new Date(t('23:00'));
+  const gn = createCallGuard(providers, { journal: j, chain: { observe: async () => ({ time: chainNow, found: null }), genesis: async () => genesis } as any, sdk: {} as any });
+  const rn = (await gn.reconcile()).find((x) => x.entry?.id === 'no-net');
+  assert.equal(rn?.outcome, 'offline'); assert.match(rn!.detail, /no network/); assert.ok(await j.get(keyOf('c1', 'no-net')));
+  assert.equal((await g.reconcile()).find((x) => x.entry?.id === 'no-net')?.outcome, 'dropped');
+  console.log('ok answer without network: offline, kept; with network: decided');
+}
 // A lookup that hangs/times out is NOT "not found": even long past TTL nothing is dropped (Fable 12/20, must-fix 1).
 await add('hung', 'submitted', { tx: 'tx-none5', ttl: t('11:00') });
 hang = true; chainNow = new Date(t('23:00'));

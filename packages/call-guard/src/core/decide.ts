@@ -2,9 +2,10 @@
 // calls decide(), then carries out the action. Order follows DESIGN.md / docs/DECISIONS.md.
 //
 // Principles:
-//  1. Never drop unless the chain proves the tx can't land: not handed to the node, refused by the node as invalid,
-//     recorded as FailEntirely, or an EXPLICIT empty answer for its ids whose chain time is past TTL + margin.
-//     A lookup that hangs, times out or errors is NOT "not found".
+//  1. Never drop unless the chain proves the tx can't land: not handed to the node, or an EXPLICIT answer for its ids
+//     whose chain time is past TTL + margin (empty, or FailEntirely). A lookup that hangs, times out or errors is NOT
+//     "not found". FailEntirely before TTL + margin is not proof by default: it leaves no replay protection in the
+//     ledger, so the same bytes can still land. fastDrop (opt-in) drops FailEntirely at once.
 //  2. If the chain can't be asked, don't decide (offline): keep the entry.
 //  3. Never overwrite a private state that changed since the call began (conflict).
 
@@ -21,8 +22,11 @@ export type Outcome =
 
 export type TxStatus = 'SucceedEntirely' | 'FailFallible' | 'FailEntirely';
 
-/** One answer from the chain for a set of tx ids. found === null means the indexer explicitly answered "none of these". */
-export interface ChainAnswer { time: Date; found: { txId: string; status: TxStatus; blockHeight?: number } | null }
+/**
+ * One answer from the chain for a set of tx ids. found === null means the indexer explicitly answered "none of these".
+ * time: chain time read BEFORE the lookups (indexer.ts). network: genesis hash read in the same request as the lookups.
+ */
+export interface ChainAnswer { time: Date; found: { txId: string; status: TxStatus; blockHeight?: number } | null; network?: string }
 
 export interface EntryFacts {
   phase: 'reserved' | 'built' | 'submitting' | 'submitted';
@@ -37,7 +41,8 @@ export interface Decision { outcome: Outcome; action: 'none' | 'delete' | 'save'
 
 export const isPreSubmit = (e: EntryFacts) => e.phase === 'reserved' || e.phase === 'built';
 
-export function decide(e: EntryFacts, o: Observation, marginMs: number): Decision {
+/** fastDrop: drop a FailEntirely at once instead of waiting for TTL + margin (GuardOptions.fastDrop, default false). */
+export function decide(e: EntryFacts, o: Observation, marginMs: number, fastDrop = false): Decision {
   if (isPreSubmit(e)) {
     if (o.pre !== true) throw new Error('decide: pre-submit entry needs an owner observation');
     return o.ownerAlive
@@ -51,16 +56,20 @@ export function decide(e: EntryFacts, o: Observation, marginMs: number): Decisio
     return { outcome: 'foreign', action: 'none', detail: `written on another network (genesis ${e.network.slice(0, 12)}…, now ${o.chain.network.slice(0, 12)}…): kept; discard() it if that network is gone` };
   }
   const { time, found } = o.chain.answer;
+  const deadline = new Date(e.ttl).getTime() + marginMs;
+  const late = time.getTime() > deadline;
   if (found) {
     const at = `block ${found.blockHeight ?? '?'}`;
-    if (found.status === 'FailEntirely') return { outcome: 'dropped', action: 'delete', detail: `landed in ${at} as FailEntirely: nothing changed` };
+    if (found.status === 'FailEntirely') {
+      if (fastDrop || late) return { outcome: 'dropped', action: 'delete', detail: `landed in ${at} as FailEntirely: nothing changed${fastDrop && !late ? ' (fastDrop)' : `; chain time ${time.toISOString()} is past its TTL ${e.ttl} (+${marginMs / 1000} s), so the same bytes can no longer land`}` };
+      return { outcome: 'pending', action: 'none', detail: `landed in ${at} as FailEntirely, which leaves no replay protection: the same bytes could still land until ${e.ttl} (+${marginMs / 1000} s); kept until then (chain time ${time.toISOString()})`, retryAfterMs: deadline - time.getTime() };
+    }
     if (found.status === 'FailFallible') return { outcome: 'undecidable', action: 'none', detail: `landed in ${at} as FailFallible: part of the call may be on chain; decide with resolve()` };
     if (o.storedHash === e.nextHash) return { outcome: 'stored', action: 'delete', detail: `landed in ${at}; already saved` };
     if (o.storedHash !== e.prevHash) return { outcome: 'conflict', action: 'none', detail: `landed in ${at}, but the stored private state changed since the call began: not overwritten; decide with resolve()` };
     return { outcome: 'stored', action: 'save', detail: `landed in ${at}; saved` };
   }
-  const deadline = new Date(e.ttl).getTime() + marginMs;
-  if (time.getTime() > deadline) {
+  if (late) {
     return { outcome: 'dropped', action: 'delete', detail: `the indexer has none of its ids and chain time ${time.toISOString()} is past its TTL ${e.ttl} (+${marginMs / 1000} s): it can no longer land` };
   }
   return { outcome: 'pending', action: 'none', detail: `not on chain yet; it can still land until ${e.ttl} (chain time ${time.toISOString()})`, retryAfterMs: deadline - time.getTime() };

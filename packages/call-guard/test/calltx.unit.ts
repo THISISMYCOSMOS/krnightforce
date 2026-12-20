@@ -7,13 +7,15 @@ const TTL = Date.parse('2026-12-19T13:00:00Z');
 let chainNow = new Date('2026-12-19T12:00:00Z');
 const store = new Map<string, any>();
 const chain = new Map<string, any>();
-let nodeBehaviour: 'accept' | 'reject' | 'transport' = 'accept';
+let nodeBehaviour: 'accept' | 'reject' | 'transport' | 'retry1010' | 'failEntirely' = 'accept';
 let landOnSubmit = true; let n = 0;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const providers: any = {
   privateStateProvider: { forContract: () => ({ get: async (k: string) => store.get(k) ?? null, set: async (k: string, v: unknown) => { store.set(k, v); } }) },
   midnightProvider: { submitTx: async (f: any) => {
     if (nodeBehaviour === 'reject') throw new Error('1010: Invalid Transaction: Custom error: 239');
+    if (nodeBehaviour === 'retry1010') { chain.set(f.id, { status: 'SucceedEntirely', blockHeight: 98 }); throw new Error('1010: Invalid Transaction: Custom error: 170'); } // a wallet that retried: the first send landed
+    if (nodeBehaviour === 'failEntirely') { chain.set(f.id, { status: 'FailEntirely', blockHeight: 8 }); return f.id; }
     if (nodeBehaviour === 'transport') { if (landOnSubmit) chain.set(f.id, { status: 'SucceedEntirely', blockHeight: 99 }); throw new Error('socket hang up ECONNRESET'); }
     if (landOnSubmit) chain.set(f.id, { status: 'SucceedEntirely', blockHeight: 7 });
     return f.id;
@@ -27,7 +29,7 @@ const sdk = {
 };
 const events: GuardEvent[] = [];
 const j = new MemoryJournalStore();
-const fakeChain: any = { observe: async (ids: string[]) => { for (const id of ids) { const r = chain.get(id); if (r) return { time: chainNow, found: { txId: id, ...r } }; } return { time: chainNow, found: null }; }, genesis: async () => 'g1' };
+const fakeChain: any = { observe: async (ids: string[]) => { for (const id of ids) { const r = chain.get(id); if (r) return { time: chainNow, found: { txId: id, ...r }, network: 'g1' }; } return { time: chainNow, found: null, network: 'g1' }; }, genesis: async () => 'g1' };
 const g = createCallGuard(providers, { journal: j, sdk, chain: fakeChain, waitMs: 5, pollMs: 1, onEvent: (e) => events.push(e) });
 const call = (...args: unknown[]) => g.callTx({ contractAddress: 'c1', privateStateId: 'ps', circuitId: 'deposit', args });
 const open = async () => (await j.list()).entries.length;
@@ -63,9 +65,42 @@ const ct = g; const gOff = createCallGuard(providers, { journal: j, sdk, chain: 
 await assert.rejects(gOff.callTx({ contractAddress: 'c1', privateStateId: 'ps', circuitId: 'deposit', args: [1] }), (e: any) => e.outcome === 'offline');
 assert.equal(await open(), 1); chainNow = new Date(TTL + 180_000); await ct.reconcile(); chainNow = new Date('2026-12-19T12:00:00Z'); console.log('ok indexer unreachable: offline, kept');
 
-// 6. node refuses the tx as invalid: dropped at once
+// 6. node refuses the tx as invalid. Default: kept and settled from the chain (pending until TTL + margin, then dropped).
 landOnSubmit = true; nodeBehaviour = 'reject';
-await assert.rejects(call(1), /Invalid Transaction/); assert.equal(await open(), 0); console.log('ok node rejection: dropped, slot free');
+await assert.rejects(call(1), (e: any) => e instanceof CallNotStoredError && e.outcome === 'pending' && /node refused it: 1010/.test(e.detail) && e.retryAfterMs > 0);
+assert.equal(await open(), 1); console.log('ok node rejection (default): pending, entry kept, slot blocked');
+chainNow = new Date(TTL + 60_000); assert.equal((await g.reconcile())[0].outcome, 'pending');
+chainNow = new Date(TTL + 180_000); assert.equal((await g.reconcile())[0].outcome, 'dropped'); assert.equal(await open(), 0);
+chainNow = new Date('2026-12-19T12:00:00Z'); console.log('ok node rejection (default): dropped only after chain time passes TTL + margin');
+// 6b. fastDrop: the old behaviour, dropped at once
+const gFast = createCallGuard(providers, { journal: j, sdk, chain: fakeChain, waitMs: 5, pollMs: 1, fastDrop: true });
+const callFast = (...args: unknown[]) => gFast.callTx({ contractAddress: 'c1', privateStateId: 'ps', circuitId: 'deposit', args });
+await assert.rejects(callFast(1), /Invalid Transaction/); assert.equal(await open(), 0); console.log('ok node rejection (fastDrop): dropped at once, slot free');
+// 6c. a wallet that retries internally: the first send landed, the retry got 1010. Default: the chain shows it, stored.
+nodeBehaviour = 'retry1010'; const t6 = store.get('ps').total;
+rec = await call(3); assert.equal(rec.status, 'SucceedEntirely'); assert.equal(store.get('ps').total, t6 + 3n); assert.equal(await open(), 0);
+console.log('ok 1010 from a retrying wallet after the tx landed (default): stored, nothing lost');
+// ... with fastDrop the landed state is lost: that is the premise fastDrop asks you to accept.
+await assert.rejects(callFast(4), /Invalid Transaction/); assert.equal(store.get('ps').total, t6 + 3n); assert.equal(await open(), 0);
+console.log('ok same with fastDrop: entry deleted although the tx landed (documented premise)');
+nodeBehaviour = 'accept';
+// 6d. the chain records FailEntirely. Default: pending until TTL + margin (the same bytes could land again), then dropped.
+nodeBehaviour = 'failEntirely'; const t6d = store.get('ps').total;
+await assert.rejects(call(1), (e: any) => e instanceof CallNotStoredError && e.outcome === 'pending' && /FailEntirely/.test(e.detail) && e.retryAfterMs > 0);
+assert.equal(await open(), 1); assert.equal(store.get('ps').total, t6d);
+// the same bytes land again before TTL: the SUCCESS record wins, stored
+const feTx = (await j.list()).entries[0].txIds![0]; chain.set(feTx, { status: 'SucceedEntirely', blockHeight: 9 });
+assert.equal((await g.reconcile())[0].outcome, 'stored'); assert.equal(store.get('ps').total, t6d + 1n);
+console.log('ok FailEntirely (default): pending, kept; the same bytes landing later are stored');
+await assert.rejects(call(1), (e: any) => e.outcome === 'pending');
+chainNow = new Date(TTL + 60_000); assert.equal((await g.reconcile())[0].outcome, 'pending');
+chainNow = new Date(TTL + 180_000); const rFE = (await g.reconcile())[0]; assert.equal(rFE.outcome, 'dropped'); assert.match(rFE.detail, /block 8 as FailEntirely/);
+chainNow = new Date('2026-12-19T12:00:00Z'); assert.equal(store.get('ps').total, t6d + 1n);
+console.log('ok FailEntirely (default): dropped after TTL + margin, found record in detail');
+const eFast = await callFast(1).then(() => null, (e) => e);
+assert.ok(eFast instanceof CallNotStoredError && eFast.outcome === 'dropped'); assert.equal(await open(), 0);
+console.log('ok FailEntirely (fastDrop): dropped at once');
+nodeBehaviour = 'accept';
 
 // 7. transport error after handing it over, but it did land: ask the chain, store
 nodeBehaviour = 'transport'; const t7 = store.get('ps').total;
