@@ -1,0 +1,7 @@
+1 normal tab close: journal after restart [submitted] -> reconcile stored -> votes 1
+2 reload: journal after restart [submitted] -> reconcile stored -> votes 1
+3 renderer crash: journal after restart [submitted] -> reconcile stored -> votes 1
+4 whole browser SIGKILL, same profile: journal after restart [submitted] -> reconcile stored -> votes 1
+5 two tabs at once: [stored:SucceedEntirely] [busy] -> votes 1
+6 reconcile in tab 2 during tab 1's call: busy -> tab 1 still stores, votes 2
+ok browser: 6 trials passed (Chromium chromium-1243)

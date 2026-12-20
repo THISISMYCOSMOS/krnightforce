@@ -9,7 +9,8 @@
     "call-guard": "bin/call-guard.ts"
   },
   "scripts": {
-    "test": "node test/hash.unit.ts && node test/settle.unit.ts && node test/journal.unit.ts && node test/idb.unit.ts && node test/calltx.unit.ts && node test/browser-bundle.check.ts && tsc -p tsconfig.core.json"
+    "test": "node test/hash.unit.ts && node test/settle.unit.ts && node test/journal.unit.ts && node test/idb.unit.ts && node test/calltx.unit.ts && node test/browser-bundle.check.ts && tsc -p tsconfig.core.json",
+    "test:browser": "node test/browser/run.ts"
   },
   "engines": {
     "node": ">=22.18"
