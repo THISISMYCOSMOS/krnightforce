@@ -25,6 +25,23 @@ export interface JournalEntry {
   updatedAt: string;
 }
 
+/**
+ * What leaves the guard about an entry (errors, events, reconcile results): a frozen copy WITHOUT nextPrivateState (I25).
+ * Plaintext private state stays inside the guard and the journal; nothing a caller holds aliases journal state.
+ */
+export type EntryInfo = Readonly<Omit<JournalEntry, 'nextPrivateState' | 'owner' | 'txIds'> & { owner?: Readonly<Owner>; txIds?: readonly string[] }>;
+
+/** I25: frozen, sanitized copy of an entry (tolerates partial objects, e.g. a BUSY placeholder). */
+export function entryInfo(e: Partial<JournalEntry>): EntryInfo {
+  const out: Record<string, unknown> = {};
+  for (const k of ['key', 'id', 'contractAddress', 'privateStateId', 'circuitId', 'phase', 'prevHash', 'nextHash', 'ttl', 'network', 'createdAt', 'updatedAt'] as const) {
+    if (e[k] !== undefined) out[k] = e[k];
+  }
+  if (e.txIds) out.txIds = Object.freeze(e.txIds.map(String));
+  if (e.owner) out.owner = Object.freeze({ pid: e.owner.pid, host: e.owner.host, run: e.owner.run });
+  return Object.freeze(out) as EntryInfo;
+}
+
 export class JournalUnreadableError extends Error {
   key: string;
   constructor(key: string, cause: unknown) {

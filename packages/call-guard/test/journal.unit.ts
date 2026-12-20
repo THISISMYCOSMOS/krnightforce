@@ -23,3 +23,33 @@ const l = await new FileJournalStore(dir, 'wrong password here').list();
 assert.equal(l.entries.length, 0); assert.equal(l.unreadable.length, 1); console.log('ok list reports unreadable instead of throwing');
 writeFileSync(path.join(dir, `${keyOf('c', 'other')}.entry`), '');
 assert.equal(await s.get(keyOf('c', 'other')), null); console.log('ok empty leftover of a crash inside create() reads as none');
+
+// I3 durability: create() fsyncs the file and then the directory; put() fsyncs the tmp file BEFORE rename and the
+// directory AFTER it. Traced by patching node:fs (syncBuiltinESMExports updates the ESM bindings file.ts imported).
+{
+  const { createRequire, syncBuiltinESMExports } = await import('node:module');
+  const fs = createRequire(import.meta.url)('node:fs');
+  const orig = { openSync: fs.openSync, fsyncSync: fs.fsyncSync, renameSync: fs.renameSync, closeSync: fs.closeSync };
+  const log: string[] = []; const fdPath = new Map<number, string>(); let dirSyncError: string | null = null;
+  fs.openSync = (p: string, ...r: any[]) => { const fd = orig.openSync(p, ...r); fdPath.set(fd, String(p)); return fd; };
+  fs.fsyncSync = (fd: number) => {
+    const p = fdPath.get(fd)!; const isDir = !p.endsWith('.tmp') && !p.endsWith('.entry');
+    if (isDir && dirSyncError) { const e: any = new Error(dirSyncError); e.code = dirSyncError; throw e; }
+    log.push(`fsync:${isDir ? 'dir' : p.endsWith('.tmp') ? 'tmp' : 'entry'}`); return orig.fsyncSync(fd);
+  };
+  fs.renameSync = (a: string, b: string) => { log.push('rename'); return orig.renameSync(a, b); };
+  syncBuiltinESMExports();
+  try {
+    const d2 = mkdtempSync(path.join(tmpdir(), 'cg-sync-')); const s2 = new FileJournalStore(d2, 'correct horse battery');
+    const e2 = { ...e, key: keyOf('c', 'sync') };
+    await s2.create(e2); assert.deepEqual(log, ['fsync:entry', 'fsync:dir'], `create: ${log}`);
+    log.length = 0; await s2.put({ ...e2, phase: 'submitting' as any });
+    assert.deepEqual(log, ['fsync:tmp', 'rename', 'fsync:dir'], `put: ${log}`);
+    // platforms that cannot fsync a directory (Windows: EISDIR / EPERM): skipped, the write still succeeds
+    for (const code of ['EISDIR', 'EPERM']) { dirSyncError = code; await s2.put({ ...e2, phase: 'submitted' as any }); }
+    assert.equal((await s2.get(e2.key))?.phase, 'submitted');
+    // any other directory fsync error is a real failure and is reported
+    dirSyncError = 'EIO'; await assert.rejects(s2.put({ ...e2, phase: 'submitted' as any }), /EIO/); dirSyncError = null;
+    console.log('ok I3 file journal: create fsyncs file then dir; put fsyncs tmp before rename and dir after; EISDIR/EPERM on dir fsync tolerated, EIO reported');
+  } finally { Object.assign(fs, orig); syncBuiltinESMExports(); }
+}

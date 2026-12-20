@@ -12,6 +12,16 @@
 - 옛 `chainTime` 옵션은 `chain`(observe·genesis)으로 바뀜. PR 38에서 가져온 `test/rolling.ts`는 0.0.1 API라 `indexerUri`를 넣어야 이 판에서 돌아요(시험 장치는 고치지 않음).
 
 
+## 12/20 2차 검토 반영 (Fable 필수 2·5, 고치면 좋은 것 일부)
+- **평문이 밖으로 안 나가요(I25).** 오류(`PendingCallError.entry`, `CallNotStoredError.entry`), 사건(`journal`·`submitted`·`settled`), `reconcile()` 결과, `pending()`이 주는 항목은 `nextPrivateState`를 뺀 **동결 사본**(`EntryInfo`, `entryInfo()`)이에요. 호출자가 그 객체를 고쳐도 다음 일지 쓰기에 닿지 않아요.
+- **저장 뒤 다시 읽기를 `resolve`에도(I5).** `'store'`·`{ set }` 뒤 저장소를 다시 읽어 쓴 값의 해시와 같아야 일지를 지워요. 다르면 `InvariantError('I5')`, 일지 남음.
+- **파일 일지 `fsync`(I3).** `create`는 파일 fsync 뒤 디렉터리 fsync, `put`은 임시 파일 fsync → rename → 디렉터리 fsync, `remove`도 디렉터리 fsync. 디렉터리 fsync를 못 하는 곳(Windows의 `EISDIR`·`EPERM` 등)은 건너뛰어요.
+- `checkDecision`이 `fastDrop`을 알아요: 기본에서 TTL+여유 전 `FailEntirely` 삭제를 실행 중 검사가 막아요(I1).
+- 16진수 아닌 거래 번호는 일지에 안 적어요: `0x`를 떼서 16진수면 받아들이고, 아니면 보내지 않고 거부해요(I21). 노드가 돌려준 번호가 16진수가 아니면 그 번호만 안 적어요.
+- Node의 프로세스 안 잠금(`HELD`)은 `globalThis[Symbol.for('call-guard.held')]`라 패키지 사본 둘이 같이 써요(I18).
+- `callTx`가 정리하다 저장소 `set`(또는 `get`·일지 `remove`)이 던지면 날 오류 대신 `CallNotStoredError('offline')` + `settled` 사건, 일지 남음.
+- `settle`은 공개 객체에서 뺐어요(저장소 안에서 쓰는 곳 없음).
+
 ## 한 문장
 
 **체인이 앞으로 갔으면 기기도 따라간다.** DApp 개발자가 자기 앱에 넣는 midnight-js 6 부품이에요. 계약 호출 한 번을 "증명 → 제출 → 블록 → 비공개 상태 저장"까지 지키고, 제출 **전에** 일지를 써 두었다가 끊긴 호출은 다음에 앱을 열 때 체인을 보고 저장하거나 버려요. 주인공은 DApp 개발자 한 명이고, midnight-js #807(Durable Transactions)은 사용자가 아니라 위치예요(공식이 흡수하면 그걸 쓰면 됨).

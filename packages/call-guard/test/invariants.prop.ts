@@ -120,7 +120,7 @@ prop('I1 time-monotone: a later chain time never revives, an earlier one never d
 // Domain: guard.ts always reads storedHash when the chain shows SucceedEntirely (decide's precondition, INVARIANTS.md I15).
 const guardDomain = ([e, o]: [EntryFacts, Observation]) => o.pre || !(o.chain.ok && o.chain.answer.found?.status === 'SucceedEntirely') || o.storedHash !== undefined;
 prop('runtime checkDecision accepts every decide() result', fc.tuple(caseA.filter(guardDomain), marginA, fastA), ([e, o], m, f) => {
-  checkDecision(asEntry(e), o, decide(e, o, m, f), m);
+  checkDecision(asEntry(e), o, decide(e, o, m, f), m, f);
 });
 // FailEntirely (I1, review must-fix 4): before TTL + margin it is kept unless fastDrop; after, it is dropped either way.
 prop('I1 FailEntirely: dropped before TTL + margin only with fastDrop', fc.tuple(submittedA.filter((e) => !!e.txIds?.length && !!e.ttl && !e.network), marginA, fc.integer({ min: -2 * H, max: 2 * H }), fastA), (e, m, dt, f) => {
@@ -139,9 +139,15 @@ if (!modelOnly) {
     [ok({ txId: 't1', status: 'FailFallible' }), { outcome: 'stored', action: 'save', detail: '' }],                     // save on FailFallible
     [ok({ txId: 't1', status: 'SucceedEntirely' }, 'h9'), { outcome: 'stored', action: 'save', detail: '' }],            // overwrite
     [{ pre: true, ownerAlive: true }, { outcome: 'dropped', action: 'delete', detail: '' }],                             // live owner
+    [ok({ txId: 't1', status: 'FailEntirely' }), { outcome: 'dropped', action: 'delete', detail: '' }],                  // FailEntirely before TTL+margin, no fastDrop
   ];
   for (const [o, d] of bad) assert.throws(() => checkDecision({ ...e, phase: o.pre ? 'built' : 'submitted' }, o, d, 120_000), InvariantError);
-  console.log('ok runtime checkDecision rejects 5 unsafe decisions');
+  // FailEntirely before TTL+margin is accepted only with fastDrop; after TTL+margin either way
+  const fe = (time: number): Observation => ({ pre: false, chain: { ok: true, answer: { time: new Date(time), found: { txId: 't1', status: 'FailEntirely' } } } });
+  const del: Decision = { outcome: 'dropped', action: 'delete', detail: '' };
+  checkDecision(e, fe(T0), del, 120_000, true); checkDecision(e, fe(T0 + 120_001), del, 120_000, false);
+  assert.throws(() => checkDecision(e, fe(T0 + 120_000), del, 120_000, false), (x: any) => x instanceof InvariantError && x.id === 'I1');
+  console.log('ok runtime checkDecision rejects 6 unsafe decisions (FailEntirely before TTL+margin only with fastDrop)');
 }
 // Boundary noted in INVARIANTS.md (I17): exactly at TTL + margin the entry is still pending, with retryAfterMs 0.
 if (!modelOnly) assert.deepEqual(decide({ phase: 'submitted', txIds: ['t'], ttl: new Date(T0).toISOString() }, { pre: false, chain: { ok: true, answer: { time: new Date(T0 + 1000), found: null } } }, 1000).retryAfterMs, 0);
@@ -161,7 +167,7 @@ function rig(opts: { slowFirstGet?: boolean; failPut?: string } = {}) {
       set: async (k: string, x: unknown) => { store.set(k, x); } }) },
     midnightProvider: { submitTx: async (f: any) => { chain.set(f.id, { status: 'SucceedEntirely', blockHeight: 1 }); return f.id; } },
   };
-  const sdk = { createUnprovenCallTx: async () => { const cur = store.get('ps'); const id = `tx${++n}`; return { private: { nextPrivateState: v(cur.total + 1, id, cur.tag), unprovenTx: { id, ttl: TTL } } }; },
+  const sdk = { createUnprovenCallTx: async () => { const cur = store.get('ps'); const id = `ee${++n}`; return { private: { nextPrivateState: v(cur.total + 1, id, cur.tag), unprovenTx: { id, ttl: TTL } } }; },
     submitTxAsync: async (p: any, o: any) => p.midnightProvider.submitTx(o.unprovenTx), inspect: (f: any) => ({ txIds: [f.id], ttl: f.ttl, zswap: [], dust: [] }) };
   const fake: any = { observe: async (ids: string[]) => { for (const id of ids) { const r = chain.get(id); if (r) return { time: new Date(T0), found: { txId: id, ...r }, network: 'g' }; } return { time: new Date(T0), found: null, network: 'g' }; }, genesis: async () => 'g' };
   return { store, chain, j, providers, sdk, fake };
@@ -172,10 +178,10 @@ if (!modelOnly) {
   // the same entry at once. A stale one read the old stored state, a new call landed and saved, then the stale one saved
   // its candidate over it: a landed SucceedEntirely state was lost (final total 1 instead of 2).
   const r = rig({ slowFirstGet: true });
-  const v0 = v(0, 'init'), v1 = v(1, 'tx0', 'init');
-  r.store.set('ps', v0); r.chain.set('tx0', { status: 'SucceedEntirely', blockHeight: 1 });
+  const v0 = v(0, 'init'), v1 = v(1, 'ee0', 'init');
+  r.store.set('ps', v0); r.chain.set('ee0', { status: 'SucceedEntirely', blockHeight: 1 });
   await r.j.create({ key: keyOf('c', 'ps'), id: 'e1', contractAddress: 'c', privateStateId: 'ps', circuitId: 'x', phase: 'submitted', owner: { pid: 1, host: 'h', run: 'r' },
-    prevHash: stateHash(v0), nextHash: stateHash(v1), nextPrivateState: v1, txIds: ['tx0'], ttl: new Date(TTL).toISOString(), network: 'g', createdAt: 'a', updatedAt: 'a' });
+    prevHash: stateHash(v0), nextHash: stateHash(v1), nextPrivateState: v1, txIds: ['ee0'], ttl: new Date(TTL).toISOString(), network: 'g', createdAt: 'a', updatedAt: 'a' });
   const g = createCallGuard(r.providers, { journal: r.j, chain: r.fake, sdk: r.sdk, waitMs: 5, pollMs: 1 });
   const slowOne = g.reconcile();
   await sleep(5);
@@ -210,11 +216,11 @@ if (!modelOnly) {
   // I12/I13 runtime check: an SDK that hands a second, different tx to submitTx after the first was accepted must not
   // rewind the journal to 'submitting' or forget the first tx id (it may land). midnight-js 6 calls submitTx once.
   const r = rig(); r.store.set('ps', v(0, 'init'));
-  r.sdk.submitTxAsync = async (p: any, o: any) => { await p.midnightProvider.submitTx(o.unprovenTx); return p.midnightProvider.submitTx({ ...o.unprovenTx, id: 'other' }); };
+  r.sdk.submitTxAsync = async (p: any, o: any) => { await p.midnightProvider.submitTx(o.unprovenTx); return p.midnightProvider.submitTx({ ...o.unprovenTx, id: 'bb' }); };
   r.chain.clear(); r.providers.midnightProvider.submitTx = async (f: any) => f.id; // nothing lands yet
   const g = createCallGuard(r.providers, { journal: r.j, chain: r.fake, sdk: r.sdk, waitMs: 5, pollMs: 1 });
   await assert.rejects(g.callTx(callOpts), (e: any) => e instanceof InvariantError && e.id === 'I12');
-  const left = (await r.j.list()).entries; assert.equal(left[0]?.phase, 'submitted'); assert.deepEqual(left[0]?.txIds, ['tx1']);
+  const left = (await r.j.list()).entries; assert.equal(left[0]?.phase, 'submitted'); assert.deepEqual(left[0]?.txIds, ['ee1']);
   console.log('ok I12/I13 runtime: second submit refused before it leaves; journal stays submitted with the first tx id');
 }
 
@@ -427,6 +433,13 @@ async function scenario(fastDrop: boolean, steps: Step[]) {
   };
   const providers = { privateStateProvider: ps, midnightProvider: node };
   const events: GuardEvent[] = [];
+  // I25: what leaves the guard (events, errors, reconcile results) carries no candidate state and no live journal object.
+  const leak = (x: any, where: string) => {
+    const ent = x?.entry;
+    if (ent && 'id' in ent && ('nextPrivateState' in ent || !Object.isFrozen(ent) || (ent.txIds && !Object.isFrozen(ent.txIds)))) bad(`I25 ${where}: entry is not a frozen copy without nextPrivateState`);
+    const dump = JSON.stringify({ message: x?.message, ...x }, (_k, v) => typeof v === 'bigint' ? String(v) : v);
+    if (/"from":|nextPrivateState/.test(dump)) bad(`I25 ${where}: candidate private state left the guard`);
+  };
   const liveRuns = new Set<string>(); let procN = 0;
   function proc() {
     const run = `run${++procN}`; liveRuns.add(run); const held = new Set<string>();
@@ -435,7 +448,7 @@ async function scenario(fastDrop: boolean, steps: Step[]) {
       alive: (o) => liveRuns.has(o.run),
       withLock: async (key, fn) => { if (held.has(key)) return BUSY; held.add(key); try { return await fn(); } finally { held.delete(key); } },
     };
-    const onEvent = async (ev: GuardEvent) => { events.push(ev); if (ev.kind === 'settled') count(ev.outcome); if (ev.kind === 'resolved') count(`resolve:${ev.action}`); };
+    const onEvent = async (ev: GuardEvent) => { events.push(ev); leak(ev, `'${ev.kind}' event`); if (ev.kind === 'settled') count(ev.outcome); if (ev.kind === 'resolved') count(`resolve:${ev.action}`); };
     const chain = indexerChain('http://indexer.invalid/api/v4/graphql', 60_000, fakeFetch as any);
     return { run, guard: createGuardCore(providers, { journal, chain, sdk, liveness, waitMs: 2, pollMs: 1, ttlMarginMs: MARGIN, fastDrop, onEvent }) };
   }
@@ -475,12 +488,14 @@ async function scenario(fastDrop: boolean, steps: Step[]) {
   }
 
   function checkResults(rs: any[]) {
+    for (const r of rs) leak(r, 'result');
     for (const r of rs) if ((r.retryAfterMs !== undefined) !== (r.outcome === 'pending') || (r.outcome === 'pending' && !(r.retryAfterMs >= 0))) bad(`I17 ${r.outcome} with retryAfterMs ${r.retryAfterMs}`);
   }
   // The only runtime invariant a well-behaved world may trip: a store whose set() silently does nothing (I5).
   const unexpected = (e: any, cut: Cut) => e instanceof InvariantError && !(e.id === 'I5' && cut?.point === 'set:noop');
   async function afterCall(r: { v?: any; e?: any; crashed?: true }, s: Step) {
     if (r.crashed) return;
+    if (r.e) leak(r.e, `callTx ${r.e.constructor?.name}`);
     if (unexpected(r.e, s.cut)) bad(`runtime ${r.e.message}`);
     if (r.v) { const st = W.state.get(s.ps); const tx = W.byTag.get(st.tag); if (!tx || tx.ps !== s.ps || !visible(tx)) bad('callTx returned stored but the stored state is not its landed candidate'); }
     if (r.e instanceof CallNotStoredError) {

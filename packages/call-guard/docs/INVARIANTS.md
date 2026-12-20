@@ -1,4 +1,4 @@
-# call-guard 불변 조건 (0.1.0-rc1 + 12/20 검토 반영, 2026-12-20)
+# call-guard 불변 조건 (0.1.0-rc1 + 12/20 검토 반영 + 2차 필수 2·5, 2026-12-20)
 
 이 문서는 call-guard가 **언제나** 지켜야 하는 조건을 적어 둔 목록이에요. 코드 검토는 이 목록을 기준으로 해요. 바꾸는 코드가 어느 조건에 닿는지 적고, 그 조건을 지키는 근거(시험, 실행 중 검사, 또는 왜 기계로 못 보는지)를 같이 내요.
 
@@ -27,9 +27,9 @@
 |---|---|
 | I1 | 체인의 증명 없이는 일지를 버리지 않아요 **(12/20 읽기 순서·즉시 삭제 고침)** |
 | I2 | 시작 때와 다른 저장 상태를 덮어쓰지 않아요 |
-| I3 | 바이트가 노드로 가기 전에 일지가 지속 저장돼 있어요 |
+| I3 | 바이트가 노드로 가기 전에 일지가 지속 저장돼 있어요 **(12/20 파일 fsync)** |
 | I4 | 거래 번호와 TTL은 제출 전에 일지에 적혀 있어요 |
-| I5 | 일지 삭제 전에 저장이 끝나 있어요 |
+| I5 | 일지 삭제 전에 저장이 끝나 있어요 **(12/20 `resolve`까지)** |
 | I6 | (계약, 비공개 상태 id)마다 열린 항목은 많아야 하나예요 |
 | I7 | 체인이 답하지 않으면 상태도 일지도 바뀌지 않아요 |
 | I8 | 자동 저장은 `SucceedEntirely`에서만 해요 |
@@ -45,10 +45,11 @@
 | I18 | 한 비공개 상태를 동시에 정리하는 쪽은 하나뿐이에요 **(새로, 구멍 고침)** |
 | I19 | 메모리 속 항목은 일지에 저장된 것보다 앞서지 않아요 **(새로, 구멍 고침)** |
 | I20 | 끝난 `callTx`는 살아 있는 예약을 남기지 않아요 **(새로, 일부 구멍 남음)** |
-| I21 | 모든 항목에는 빠져나갈 길이 있어요 **(새로, 지켜지지 않음)** |
+| I21 | 모든 항목에는 빠져나갈 길이 있어요 **(새로, 16진수 길은 막음, 손상된 항목은 아직)** |
 | I22 | 사건(`onEvent`)은 이미 저장된 사실만 알려요 **(새로)** |
 | I23 | 한 항목의 실패가 다른 항목의 정리를 막지 않아요 **(새로, 12/20 고침)** |
 | I24 | 체인이 답하고 TTL+여유가 지나면 사람 몫만 남아요 **(새로)** |
+| I25 | 평문 비공개 상태는 오류·사건으로 guard 밖에 나가지 않고, 호출자가 쥔 객체는 일지 상태와 이어져 있지 않아요 **(새로, 2차 필수 2)** |
 
 ---
 
@@ -66,10 +67,10 @@
 - **읽기 순서 논증:** 거래는 시간이 TTL 이하인 블록에만 들어가요. `T1 > TTL + m`이면 그 거래를 담은 블록(있다면)의 높이는 `H1`보다 작아요. 인덱서는 블록을 순서대로, 블록과 그 거래를 함께 넣고(전제), 한 인덱서의 높이는 줄지 않아요(전제). R2는 R1이 끝난 뒤 시작하니 R2의 모든 칸(조회 포함)은 높이 `≥ H1`에서 풀려요. 그래서 그 블록이 있으면 조회가 봐요. R2 **안의** 칸 순서는 상관없어요. 0.1.0-rc1의 "한 요청" 논증은 틀렸어요: 인덱서가 따라잡는 중이면 같은 요청 안에서 조회가 옛 높이에서, 블록 칸이 새 높이에서 풀려 "빈 답 + TTL+여유 넘은 시간"이 나와 착지한 거래를 버릴 수 있었어요(Fable 검토 필수 1).
 - **노드 거절·FailEntirely를 기본으로 바로 지우지 않는 이유(검토 필수 4):** ① `FailEntirely`는 원장에 재사용 방지 기록을 남기지 않아서(원장 `semantics.rs`), 같은 바이트가 TTL 전에 다시 들어갈 수 있어요. ② 지갑이 안에서 다시 보내면 첫 번째가 이미 들어갔는데 두 번째가 `1010`을 받을 수 있어요. 그래서 둘 다 TTL+여유까지 기다려요. 같은 바이트가 다시 들어가면 인덱서 목록에 `SUCCESS`가 생기고, 읽기는 `SUCCESS`를 먼저 골라요(`FAILURE`보다 우선) → 저장돼요. 기다린 뒤 지울 때 `FailEntirely` 기록(블록 높이)은 `detail`에 남겨요. `fastDrop: true`는 옛 즉시 삭제로 돌아가요. **지갑이 절대 다시 보내지 않고, 재사용 전제를 받아들일 때만** 쓰세요.
 - **지키는 곳:** `src/core/decide.ts:55-75`(FailEntirely `:63-66`, 빈 답 `:72`), 읽기 순서 `src/chain/indexer.ts` `observe`(머리말에 논증), 노드 거절 `src/guard.ts:236, 249`(`isNodeRejection` `src/guard.ts:92`).
-- **검사:** prop `I1 delete only with chain proof…`(fastDrop 켬·끔), `I1 time-monotone…`(빈 답과 FailEntirely), `I1 FailEntirely: dropped before TTL + margin only with fastDrop`; reg `indexer: time from R1, lookups+network from R2…`(R2의 머리가 뒤로 감·`H1` 해시 없음·다름 → 던짐, `SUCCESS` 우선, 16진수 아닌 번호 건너뜀); unit `calltx.unit.ts` 6–6d(노드 거절 기본 `pending`→TTL+여유 뒤 `dropped`, `fastDrop` 즉시; 지갑 재시도 1010인데 착지 → 기본 `stored`, `fastDrop`이면 잃음(전제); FailEntirely 기본 `pending`, 같은 바이트가 다시 들어가면 `stored`, TTL+여유 뒤 `dropped`), `settle.unit.ts`; runtime `checkDecision`(`src/core/invariants.ts:46`)이 지우기 직전에 다시 봐요(단 FailEntirely는 `fastDrop`을 모르고 언제나 증명으로 받아요: 더 느슨함, 아래 "기계로 못 보는 것"); model은 **실제 `indexerChain`을 가짜 GraphQL 위에서** 돌리고 매 단계 뒤 "SucceedEntirely로 착지한 거래는 저장 이력에 있거나, 일지에 있거나, 사람이 정했다"를 봐요. 가짜 인덱서는 착지를 최대 60초 늦게 보여 주고(여유 120초가 실제로 필요해짐), **따라잡는 중**(`catchup`: 머리보다 뒤처져 있다가 요청마다 앞으로 감, 같은 요청 안에서 조회는 옛 스냅숏, 블록 칸은 새 머리), FailEntirely 뒤 같은 바이트가 SucceedEntirely로 다시 들어감(`failThenLand`), 지갑 재시도(`retry1010`)를 만들어요. `fastDrop`은 시나리오 4개 중 1개에서 켜고, 그때는 전제대로 `failThenLand`·`retry1010`을 빼요. 따라잡는 중 고정 시나리오 3개를 매번 먼저 돌려요.
+- **검사:** prop `I1 delete only with chain proof…`(fastDrop 켬·끔), `I1 time-monotone…`(빈 답과 FailEntirely), `I1 FailEntirely: dropped before TTL + margin only with fastDrop`; reg `indexer: time from R1, lookups+network from R2…`(R2의 머리가 뒤로 감·`H1` 해시 없음·다름 → 던짐, `SUCCESS` 우선, 16진수 아닌 번호 건너뜀); unit `calltx.unit.ts` 6–6d(노드 거절 기본 `pending`→TTL+여유 뒤 `dropped`, `fastDrop` 즉시; 지갑 재시도 1010인데 착지 → 기본 `stored`, `fastDrop`이면 잃음(전제); FailEntirely 기본 `pending`, 같은 바이트가 다시 들어가면 `stored`, TTL+여유 뒤 `dropped`), `settle.unit.ts`; runtime `checkDecision`(`src/core/invariants.ts:59`, `src/guard.ts:161`)이 지우기 직전에 다시 봐요. 12/20부터 `fastDrop`을 받아서, 기본에서 TTL+여유 전 FailEntirely 삭제를 막아요(prop `runtime checkDecision rejects 6 unsafe decisions`: 그 경우 던짐, `fastDrop`이면 받음, TTL+여유 뒤면 둘 다 받음); model은 **실제 `indexerChain`을 가짜 GraphQL 위에서** 돌리고 매 단계 뒤 "SucceedEntirely로 착지한 거래는 저장 이력에 있거나, 일지에 있거나, 사람이 정했다"를 봐요. 가짜 인덱서는 착지를 최대 60초 늦게 보여 주고(여유 120초가 실제로 필요해짐), **따라잡는 중**(`catchup`: 머리보다 뒤처져 있다가 요청마다 앞으로 감, 같은 요청 안에서 조회는 옛 스냅숏, 블록 칸은 새 머리), FailEntirely 뒤 같은 바이트가 SucceedEntirely로 다시 들어감(`failThenLand`), 지갑 재시도(`retry1010`)를 만들어요. `fastDrop`은 시나리오 4개 중 1개에서 켜고, 그때는 전제대로 `failThenLand`·`retry1010`을 빼요. 따라잡는 중 고정 시나리오 3개를 매번 먼저 돌려요.
 - **변이 확인(2026-12-20):** ① 시간을 R2(조회와 같은 요청)에서 읽게 바꾸면 고정 시나리오 1번에서 바로 I1 위반(무작위만으로는 20000개 중 5365번째에서 찾음). ② `indexer.ts`와 `look()`을 0.1.0-rc1로 통째로 되돌리면 고정 시나리오 3번(한 번에 따라잡음)에서 I1 위반, 무작위로는 `failThenLand`(목록 첫 항목 `FAILURE`를 고름)에서 12번째에 위반. ③ FailEntirely를 기본에서도 바로 지우면, ④ 노드 거절을 기본에서도 바로 지우면, 각각 무작위에서 I1 위반.
 - **남은 틈(문서로만):** 인덱서가 **부하 분산기 뒤에서 높이가 다른 복제본** 여럿이면, R2가 마침 그 요청 도중에 `H1`을 지나며 따라잡는 복제본에 닿을 수 있어요. 머리·`H1` 해시 칸은 `H1`을 지난 뒤, 조회 칸은 그 전에 풀리면 빈 답이 나와요. `H2 ≥ H1`과 해시 확인은 "R2 도중에 `H1`을 지난 복제본"으로 좁힐 뿐 막지는 못해요(GraphQL은 형제 칸 순서를 주지 않음). `indexerUri`를 인덱서 하나(또는 고정 세션)로 두면 없어져요. model은 한 인덱서만 흉내 내요.
-- **기계로 못 보는 것:** 거절 판정은 오류 문구(`1010`, `Invalid Transaction`)에 기대요. 문구가 바뀌면 거절이 전송 오류로 떨어져요. 이제 기본에서는 둘이 같은 길(체인으로 정함)이라 차이가 없고, `fastDrop`일 때만 즉시 삭제를 놓쳐요(안전한 쪽). 인덱서의 두 전제(블록과 거래를 함께 넣음, 높이 단조)는 실제 인덱서에서 시험하지 않았어요. `checkDecision`은 `fastDrop`을 받지 않아 FailEntirely 즉시 삭제를 기본에서도 막지 않아요(판정은 `decide`가, 기본값 회귀는 prop·model이 잡아요).
+- **기계로 못 보는 것:** 거절 판정은 오류 문구(`1010`, `Invalid Transaction`)에 기대요. 문구가 바뀌면 거절이 전송 오류로 떨어져요. 이제 기본에서는 둘이 같은 길(체인으로 정함)이라 차이가 없고, `fastDrop`일 때만 즉시 삭제를 놓쳐요(안전한 쪽). 인덱서의 두 전제(블록과 거래를 함께 넣음, 높이 단조)는 실제 인덱서에서 시험하지 않았어요.
 
 ### I2. 시작 때와 다른 저장 상태를 덮어쓰지 않아요
 
@@ -84,9 +85,10 @@
 
 - **형식:** 노드 `submitTx(f)` 호출 시점에 `J(k).id = e.id ∧ J(k).phase = submitting`. 즉 `put(submitting) 완료 ≺ submitTx 시작`.
 - **왜:** 일지 없이 나간 거래가 착지하고 그 순간 끊기면, 새 상태를 되살릴 근거가 없어요.
-- **지키는 곳:** `src/guard.ts:218-221`(`update`가 `put`을 기다린 뒤에야 다음 줄).
-- **검사:** runtime `checkSubmittable`(`src/core/invariants.ts:33`, `src/guard.ts:219`)이 제출 직전에 일지를 **다시 읽어** 확인해요; model의 가짜 노드가 바이트를 받는 순간 일지를 봐요(`submitting` 쓰기를 빼면 model이 바로 잡아요).
-- **기계로 못 보는 것:** "지속"은 프로세스 죽음·탭 닫기 기준이에요. `FileJournalStore.put`은 tmp+rename만 하고 `fsync`를 하지 않아서 **OS가 죽거나 전원이 나가면** 마지막 쓰기가 사라질 수 있어요(`src/journal/file.ts:31-38`). IndexedDB는 `durability: 'strict'`예요.
+- **지키는 곳:** `src/guard.ts:238-239`(`update`가 `put`을 기다린 뒤에야 다음 줄).
+- **지속의 뜻(12/20 2차 필수 5):** 프로세스 죽음·탭 닫기뿐 아니라 **OS 충돌·전원 차단**까지. `FileJournalStore`는 내용을 보이게 하기 전에 fsync하고, 이름이 바뀐 뒤 디렉터리를 fsync해요: `create`는 `O_EXCL` 쓰기 → 파일 fsync → 디렉터리 fsync(`src/journal/file.ts:36-41`), `put`은 임시 파일 쓰기 → 임시 파일 fsync → rename → 디렉터리 fsync(`:43-52`), `remove`도 디렉터리 fsync(`:74`). 디렉터리 fsync를 지원하지 않는 곳(Windows: 디렉터리 열기·fsync에서 `EISDIR`/`EPERM`, 일부 파일 시스템 `EINVAL`/`ENOTSUP`/`EBADF`)은 건너뛰어요(`syncDir`, `:13-18`); 그 밖의 오류(`EIO` 등)는 던져요. IndexedDB는 `durability: 'strict'`예요.
+- **검사:** runtime `checkSubmittable`(`src/core/invariants.ts:44`, `src/guard.ts:239`)이 제출 직전에 일지를 **다시 읽어** 확인해요; model의 가짜 노드가 바이트를 받는 순간 일지를 봐요(`submitting` 쓰기를 빼면 model이 바로 잡아요); unit `journal.unit.ts` "I3 file journal"(`node:fs`를 감싸 순서를 기록: create = 파일 fsync, 디렉터리 fsync; put = 임시 fsync, rename, 디렉터리 fsync; 디렉터리 fsync `EISDIR`·`EPERM`은 넘어가고 쓰기 성공, `EIO`는 던짐).
+- **기계로 못 보는 것:** 실제 전원 차단은 시험하지 않았어요(호출 순서만 봐요). rename의 원자성과 fsync가 정말 디스크에 닿는다는 건 OS·파일 시스템 전제예요. 디렉터리 fsync를 건너뛰는 플랫폼에서는 전원 차단 때 rename이 사라질 수 있어요(내용은 fsync됨). `create` 뒤 디렉터리 fsync가 `EIO`로 실패하면 파일은 이미 있는데 `callTx`가 던져, 살아 있는 주인의 `reserved`가 남아요(I20 남은 틈과 같은 꼴, `maxBuildMs` 뒤 풀림).
 
 ### I4. 거래 번호와 TTL은 제출 전에 적혀 있어요
 
@@ -97,10 +99,10 @@
 
 ### I5. 일지 삭제 전에 저장이 끝나 있어요
 
-- **형식:** `d.action = save`일 때 `S.set(next) 완료 ∧ h(S(k)) = e.nextHash ≺ J.remove(k, e.id)`.
+- **형식:** `d.action = save`일 때 `S.set(next) 완료 ∧ h(S(k)) = e.nextHash ≺ J.remove(k, e.id)`. **`resolve`도 같아요(12/20 2차 필수 5):** `resolve(k, 'store')`면 `S.set(e.nextPrivateState) ∧ h(S(k)) = e.nextHash ≺ J.remove`, `resolve(k, {set: x})`면 `S.set(x) ∧ h(S(k)) = h(x) ≺ J.remove`. `'drop'`은 쓰지 않으니 바로 지워요.
 - **왜:** 지우고 저장하다 끊기면 일지도 새 상태도 없어요. 저장소가 조용히 저장을 안 해도 마찬가지예요.
-- **지키는 곳:** `src/guard.ts:146-150`. `set`이 던지면 지우지 않아요.
-- **검사:** runtime `invariant(... 'I5')`(`src/guard.ts:148`): 저장 뒤 다시 읽어 해시를 봐요; reg `I5 runtime`(아무것도 안 하는 `set` → `InvariantError`, 일지 남음); model(저장 전·후·삭제 전·후 끊김, `set` 실패, 조용한 `set`).
+- **지키는 곳:** `src/guard.ts:162-165`(settle), `:334-341`(resolve). `set`이 던지면 지우지 않아요. `callTx` 안에서 `set`이 던지면 `CallNotStoredError('offline')`로 알리고 일지는 남겨요(`settleOrKeep`, `:280-286`).
+- **검사:** runtime `invariant(... 'I5')`(`src/guard.ts:164`, `:339`): 저장 뒤 다시 읽어 해시를 봐요; reg `I5 runtime`(아무것도 안 하는 `set` → `InvariantError`, 일지 남음); unit `settle.unit.ts` "I5 resolve"(아무것도 안 하는 `set`과 다른 값을 쓰는 `set` → `InvariantError('I5')`, 일지 남음; 제대로 저장하면 지움); unit `calltx.unit.ts` 13번(`callTx` 정리 중 `set` 실패 → `offline`, 일지 남음, `settled` 사건, 다음 `reconcile`이 저장); model(저장 전·후·삭제 전·후 끊김, `set` 실패, 조용한 `set`).
 
 ### I6. 키마다 열린 항목은 많아야 하나예요
 
@@ -178,7 +180,7 @@
 - **형식:** 파일·IndexedDB 저장소에 쓰는 바이트 = `seal(AES-256-GCM, PBKDF2 키, encode(e))`. 파일 이름은 `keyOf` 해시, IndexedDB의 `#id` 칸은 무작위 UUID뿐이에요.
 - **지키는 곳:** `src/journal/file.ts:23`, `src/journal/indexeddb.ts:46, 54`, `src/core/seal.ts`.
 - **검사:** unit `journal.unit.ts:17`(파일에 평문 없음). IndexedDB는 같은 `seal`을 쓴다는 코드 읽기뿐이에요. `MemoryJournalStore`는 시험용이라 평문이에요.
-- **참고:** `onEvent`로 넘기는 항목에는 평문 `nextPrivateState`가 들어 있어요. 저장이 아니라 메모리 안 전달이지만, 앱이 사건을 로그로 남기면 평문이 디스크에 가요.
+- **참고:** 0.1.0-rc1까지는 `onEvent`·오류로 넘기는 항목에 평문 `nextPrivateState`가 들어 있었어요(앱이 로그로 남기면 평문이 디스크에 감). 12/20부터 I25가 막아요.
 
 ### I17. `retryAfterMs`는 `pending`일 때만 있고 0 이상이에요
 
@@ -191,8 +193,8 @@
 
 - **형식:** 같은 키 `k`에서 `settle`(reconcile·callTx 대기 뒤·resolve·discard 포함) 두 개의 [읽기 … 실행] 구간은 겹치지 않아요. 브라우저는 Web Locks, Node는 프로세스 안 잠금 + 프로세스 사이 `O_EXCL`.
 - **찾은 구멍:** Node `withLock`이 아무것도 잠그지 않았어요. 같은 프로세스에서 `reconcile` 두 번이 겹치면(시작 시 + 망 복구 시), 늦은 쪽이 옛 저장 상태를 읽은 채로 기다리는 동안 빠른 쪽이 저장·삭제하고, 새 호출이 착지해서 저장한 뒤, 늦은 쪽이 옛 후보를 그 위에 저장했어요. **착지한 SucceedEntirely 상태를 잃었어요**(합계 2여야 하는데 1). reg `I18`이 고치기 전 코드에서 실패해요.
-- **고친 것:** `src/lock/owner.ts:7, 21-25` 프로세스 전체가 같이 쓰는 키 집합으로, 잡혀 있으면 `BUSY`. 그래서 Node에서도 대기 중인 `callTx`와 겹친 `reconcile`은 그 키를 `busy`로 돌려줘요(브라우저와 같은 동작).
-- **검사:** reg `I18`; model(같은 프로세스 동시 `reconcile` 둘, `callTx`+`reconcile` 동시).
+- **고친 것:** `src/lock/owner.ts:9, 23-27` 프로세스 전체가 같이 쓰는 키 집합으로, 잡혀 있으면 `BUSY`. 그래서 Node에서도 대기 중인 `callTx`와 겹친 `reconcile`은 그 키를 `busy`로 돌려줘요(브라우저와 같은 동작). 12/20부터 집합은 `globalThis[Symbol.for('call-guard.held')]`에 있어서, 한 프로세스에 패키지 사본이 둘이어도(중복 `node_modules`, 묶음 + 원본) 같은 집합을 써요.
+- **검사:** reg `I18`; unit `settle.unit.ts` "HELD shared across two copies"(`owner.ts`를 다른 URL로 두 번 불러온 두 사본: 한쪽이 잡은 키를 다른 쪽이 `BUSY`로 봄); model(같은 프로세스 동시 `reconcile` 둘, `callTx`+`reconcile` 동시).
 - **남은 틈:** 다른 프로세스 둘이 같은 파일 일지를 동시에 정리하는 경우는 여전히 못 막아요(I2 남은 틈).
 
 ### I19. 메모리 속 항목은 일지보다 앞서지 않아요 (새로)
@@ -210,18 +212,19 @@
 - **검사:** model(매 `callTx` 뒤).
 - **남은 틈(고치지 않음):** 제출 전 실패 뒤 `journal.remove` 자체가 실패하면 `.catch(() => {})`로 삼키고 예약이 남아요. model이 처음 찾았고, 지금은 이 경우만 model에서 알려진 틈으로 빼 두었어요. 고치려면 "이 프로세스에서 끝난 호출 id"를 liveness가 알아야 해서 작은 수정이 아니에요.
 
-### I21. 모든 항목에는 빠져나갈 길이 있어요 (새로, 지켜지지 않음)
+### I21. 모든 항목에는 빠져나갈 길이 있어요 (새로, 16진수 길은 막음, 손상된 항목은 아직)
 
-- **형식:** 모든 `e ∈ J`에 대해, 체인이 답하는 한 `reconcile`·`resolve`·`discard` 중 하나가 언젠가 `e`를 지울 수 있어요.
-- **어긋나는 곳:** 같은 망의 제출된 항목인데 번호나 TTL이 없거나, TTL 문자열이 깨진 경우. `decide`는 `undecidable`/영원한 `pending`, `resolve`는 착지가 안 보여 거부, `discard`는 같은 망이라 거부해요(`src/guard.ts:284-289, 310`). guard는 이런 항목을 쓰지 않으니(I4 runtime) 파일 손상이나 다른 작성자가 있을 때만 생겨요.
-- **검사:** 기계로 안 봄. 제안: `discard(key, { force: true })` 같은 사람용 탈출구.
+- **형식:** 모든 `e ∈ J`에 대해, 체인이 답하는 한 `reconcile`·`resolve`·`discard` 중 하나가 언젠가 `e`를 지울 수 있어요. 그 전제로 guard가 적는 거래 번호는 모두 16진수예요: `phase(e) ∈ {submitting, submitted} ⇒ e.txIds ≠ ∅ ∧ ∀t ∈ e.txIds: t ∈ [0-9a-fA-F]+`.
+- **막은 길(12/20):** 인덱서는 16진수 번호만 묻고, 16진수가 하나도 없으면 답 없음(던짐)이에요. 그래서 `inspect()`가 16진수 아닌 번호를 주면 그 항목은 영원히 `offline`이었어요(빠져나갈 길 없음). 이제 제출 래퍼가 `submitting`을 적기 **전에** 번호를 걸러요(`src/guard.ts:229-232`): 앞의 `0x`를 떼서 16진수면 뗀 값을 적고(`normTxId`, `src/core/invariants.ts:37`), 아니거나 번호가 없으면 **보내지 않고** 던져요(항목은 `built`라 지워짐). 노드가 돌려준 번호가 16진수가 아니면 그 번호만 적지 않아요(`:244-246`, 이미 적은 `inspect` 번호로 정함). `checkSubmittable`이 제출 직전에 한 번 더 봐요(I21 runtime, `src/core/invariants.ts:48`).
+- **남은 어긋남:** 같은 망의 제출된 항목인데 번호나 TTL이 없거나, TTL 문자열이 깨진 경우. `decide`는 `undecidable`/영원한 `pending`, `resolve`는 착지가 안 보여 거부, `discard`는 같은 망이라 거부해요. guard는 이런 항목을 쓰지 않으니(I4·I21 runtime) 파일 손상이나 다른 작성자가 있을 때만 생겨요.
+- **검사:** unit `calltx.unit.ts` 12번(16진수 아님·`0xzz`·빈 문자열 → 노드에 아무것도 안 감, 슬롯 빔; `0xABCD12` → `ABCD12`로 적고 저장; 노드가 16진수 아닌 번호를 돌려줌 → 적지 않고 저장); model의 가짜 SDK는 16진수 번호만 내요. 남은 어긋남은 기계로 안 봄. 제안: `discard(key, { force: true })` 같은 사람용 탈출구.
 
 ### I22. 사건은 이미 저장된 사실만 알려요 (새로)
 
 - **형식:** `emit(journal, e) ⇒ J(k).phase ≥ built`, `emit(submitted, e) ⇒ J(k).phase = submitted`, `emit(settled, stored|dropped)`는 저장·삭제가 끝난 뒤에만.
 - **지키는 곳:** `src/guard.ts:205, 225`와 `settle` 뒤의 `emit`.
 - **검사:** model(`journal`·`submitted` 사건마다 일지 확인).
-- **빈 곳:** 제출 전 실패·노드 거절로 지운 항목, 죽은 주인의 예약을 넘겨받으며 지운 항목에는 `settled` 사건이 없어요(`src/guard.ts:191, 233`). 안전 문제는 아니고 화면·측정(`windowMs`)이 그 경우를 못 봐요.
+- **빈 곳:** 제출 전 실패·노드 거절로 지운 항목, 죽은 주인의 예약을 넘겨받으며 지운 항목에는 `settled` 사건이 없어요(`src/guard.ts:205-207, 257`). 안전 문제는 아니고 화면·측정(`windowMs`)이 그 경우를 못 봐요. (`callTx` 정리 중 저장소가 던진 경우는 12/20부터 `settled`/`offline` 사건이 나가요.)
 
 ### I23. 한 항목의 실패가 다른 항목의 정리를 막지 않아요 (새로, 12/20 고침)
 
@@ -234,18 +237,27 @@
 - **형식:** 인덱서가 답하고, 모든 주인이 죽었고, 체인 시간이 모든 `e.ttl + m`을 넘은 뒤 `reconcile`을 하면, 남는 항목의 결과는 `{foreign, undecidable, conflict}`뿐이에요.
 - **검사:** model 각 시나리오 끝의 마무리 단계.
 
+### I25. 평문 비공개 상태는 오류·사건으로 나가지 않고, 호출자가 쥔 객체는 일지와 이어져 있지 않아요 (새로, 2차 필수 2)
+
+- **형식:** guard가 밖으로 주는 모든 항목 `x`(`PendingCallError.entry`, `CallNotStoredError.entry`, `GuardEvent`의 `entry`, `reconcile()` 결과의 `entry`, `pending()`의 `entries`)에 대해 `x = entryInfo(e)`: `'nextPrivateState' ∉ x`, `Object.isFrozen(x) ∧ Object.isFrozen(x.txIds) ∧ Object.isFrozen(x.owner)`, 그리고 `x`는 guard가 들고 있는 `entry`나 저장소 값과 같은 객체가 아니에요. 남는 칸: `key, id, contractAddress, privateStateId, circuitId, phase, prevHash, nextHash, txIds, ttl, network, createdAt, updatedAt, owner`. 따라서 호출자가 `x`를 무엇으로 바꾸려 해도 다음 일지 쓰기 `J(k)`는 그대로예요.
+- **왜:** 앱은 오류와 사건을 흔히 로그·오류 보고 서비스로 보내요. 거기 평문 후보 상태(비밀 키 등)가 들어 있으면 I16(일지는 암호화)이 무의미해져요. 그리고 0.1.0-rc1의 사건은 guard가 다음 `update()`에서 펼쳐 쓰는 **바로 그 객체**를 줬어요: `onEvent`에서 `entry.phase`나 `nextHash`를 고치면 다음 일지 쓰기에 그대로 들어갔어요(I12·I13을 밖에서 깰 수 있었음).
+- **지키는 곳:** `entryInfo`(`src/core/types.ts:35-43`), 오류 생성자(`src/guard.ts:23-38`), 사건(`:221, 247, 260, 268, 308-309`), `pending()`(`:365`). 형은 `EntryInfo`(읽기 전용, `nextPrivateState` 없음).
+- **검사:** unit `calltx.unit.ts` 14번: 후보 상태에 표지(`CANDIDATE-SECRET`, 바이트 `deadbeef`)를 넣고, 파일 전체 시나리오(1–13번)의 모든 사건·오류 + `reconcile` 결과 + `pending()`을 `JSON.stringify`(bigint·바이트도 펼침)해서 표지와 `nextPrivateState`가 없는지 봐요. `journal` 사건 처리기가 `phase`·`nextHash`·`circuitId`·`txIds`·`owner`를 바꾸려 해도 실패하고, 그 뒤 일지 쓰기(`built → submitting → submitted`)가 원래 값인지 봐요. `CallNotStoredError.entry`를 고치려 해도 일지 항목이 그대로인지 봐요. model: 모든 사건·`callTx` 오류·`reconcile` 결과마다 "동결 사본이고 `nextPrivateState`와 후보 상태 칸(`from`)이 없음"을 봐요.
+- **변이 확인(2026-12-20):** `journal` 사건에 실제 `entry`를 주게 되돌리면 model 첫 시나리오에서 I25 위반, unit 14번도 실패.
+- **범위 밖:** `JournalStore`는 호출자가 직접 만든 객체라 그걸 읽으면(예: `bin/call-guard.ts`가 `FileJournalStore.list()`) 평문이 나와요. guard를 거치지 않는 길이라 이 조건 밖이에요. `InvariantError`·그 밖의 오류 메시지에는 항목이 들어가지 않아요. `owner`(pid, 호스트, 실행 난수)는 남겨요: 비공개 상태가 아니고 `busy` 진단에 써요.
+
 ---
 
 ## 실행 중 검사 (`src/core/invariants.ts`)
 
 | 검사 | 부르는 곳 | 조건 |
 |---|---|---|
-| `checkTransition` | `update()` 안, 일지 쓰기 전 (`src/guard.ts:121`) | I12, I13 |
-| `checkSubmittable` | 노드에 넘기기 직전, 일지를 다시 읽고 (`src/guard.ts:219`) | I3, I4 |
-| `checkDecision` | `decide` 직후, 저장·삭제 전 (`src/guard.ts:159`) | I1, I2, I7, I8, I14 |
-| `invariant(…'I5')` | 저장 뒤 다시 읽어 해시 비교, 삭제 전 (`src/guard.ts:148`) | I5 |
+| `checkTransition` | `update()` 안, 일지 쓰기 전 (`src/guard.ts:132`) | I12, I13 |
+| `checkSubmittable` | 노드에 넘기기 직전, 일지를 다시 읽고 (`src/guard.ts:239`) | I3, I4, I21(번호가 16진수) |
+| `checkDecision` | `decide` 직후, 저장·삭제 전, `fastDrop`을 받음 (`src/guard.ts:161`) | I1, I2, I7, I8, I14 |
+| `invariant(…'I5')` | 저장 뒤 다시 읽어 해시 비교, 삭제 전 (settle `src/guard.ts:164`, resolve `:339`) | I5 |
 
-어기면 `InvariantError`(`id` 칸에 조건 ID)를 던져요. `callTx`의 예외 처리는 `InvariantError`를 받으면 일지를 지우지 않고 그대로 다시 던져요(`src/guard.ts:232`). 남은 항목은 다음 `reconcile`이 체인을 보고 정해요. 비용은 호출마다 일지 읽기 1번(제출 직전)과 저장 상태 읽기 1번(저장 뒤)이에요.
+어기면 `InvariantError`(`id` 칸에 조건 ID)를 던져요. `callTx`의 예외 처리는 `InvariantError`를 받으면 일지를 지우지 않고 그대로 다시 던져요(`src/guard.ts:232`). 남은 항목은 다음 `reconcile`이 체인을 보고 정해요. 비용은 호출마다 일지 읽기 1번(제출 직전)과 저장 상태 읽기 1번(저장 뒤, `resolve`도)이에요.
 
 ## 무작위 시나리오가 만드는 것 (model)
 
@@ -256,7 +268,7 @@ model이 실제로 잡는지 코드를 일부러 망가뜨려 확인했어요(�
 ## 아직 기계로 보지 않는 것
 
 - 다른 **프로세스** 둘의 동시 정리(I2, I9, I18 남은 틈). 실제 2프로세스 시험이 없어요.
-- 파일 일지의 `fsync` 없음(I3): OS 충돌·전원 차단.
+- 파일 일지의 실제 전원 차단(I3): fsync 순서는 unit이 보지만, 디스크에 닿는지는 OS 전제. 디렉터리 fsync를 못 하는 플랫폼에선 rename이 사라질 수 있음.
 - 노드 거절 문구 판정(I1). 기본(`fastDrop: false`)에서는 거절과 전송 오류가 같은 길이라 영향 없음.
 - 인덱서가 부하 분산기 뒤 높이가 다른 복제본일 때의 읽기 순서(I1 남은 틈), 인덱서의 두 전제(블록과 거래를 함께 넣음, 높이 단조). 실제 인덱서로 시험하지 않았어요.
-- I16의 IndexedDB 쪽, I21.
+- I16의 IndexedDB 쪽, I21의 손상된 항목(번호·TTL 없음, 깨진 TTL).

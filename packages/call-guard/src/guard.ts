@@ -4,34 +4,36 @@
 //
 // The decisions themselves live in core/decide.ts (pure); this file gathers observations and carries out actions.
 // No node: or browser APIs here: the Node (index.ts) and browser (browser.ts) entry points inject journal and liveness.
-import { type JournalEntry, type JournalStore, type Liveness, JournalUnreadableError, BUSY } from './core/types.ts';
+import { type JournalEntry, type JournalStore, type Liveness, type EntryInfo, entryInfo, JournalUnreadableError, BUSY } from './core/types.ts';
 import { keyOf, stateHash } from './core/hash.ts';
 import { nullifiersOf } from './core/nullifiers.ts';
 import { decide, isPreSubmit, type Outcome, type Observation, type ChainAnswer } from './core/decide.ts';
 import { indexerChain, type ChainReader } from './chain/indexer.ts';
-import { InvariantError, invariant, checkTransition, checkSubmittable, checkDecision } from './core/invariants.ts';
+import { InvariantError, invariant, checkTransition, checkSubmittable, checkDecision, normTxId } from './core/invariants.ts';
 export { InvariantError } from './core/invariants.ts';
 export type { Outcome } from './core/decide.ts';
 
+// I25: every entry handed out (events, errors, reconcile results) is a frozen copy without nextPrivateState (entryInfo).
 export type GuardEvent =
-  | { kind: 'journal'; entry: JournalEntry }
-  | { kind: 'submitted'; entry: JournalEntry }
-  | { kind: 'settled'; entry: JournalEntry | { key: string }; outcome: Outcome; detail: string; ms: number; windowMs?: number }
+  | { kind: 'journal'; entry: EntryInfo }
+  | { kind: 'submitted'; entry: EntryInfo }
+  | { kind: 'settled'; entry: EntryInfo | { key: string }; outcome: Outcome; detail: string; ms: number; windowMs?: number }
   | { kind: 'resolved'; key: string; action: string };
 
 export class PendingCallError extends Error {
-  entry: JournalEntry;
-  constructor(entry: JournalEntry, why: string) {
-    super(`call-guard: ${why} ("${entry.circuitId}", journal ${entry.id.slice(0, 8)}, phase ${entry.phase}).`);
-    this.entry = entry;
+  entry: EntryInfo;
+  constructor(entry: Partial<JournalEntry> | EntryInfo, why: string) {
+    const info = entryInfo(entry as Partial<JournalEntry>);
+    super(`call-guard: ${why} ("${info.circuitId}", journal ${String(info.id).slice(0, 8)}, phase ${info.phase}).`);
+    this.entry = info;
   }
 }
 /** The call was submitted but its private state is not stored (yet). outcome says why; the entry is kept unless dropped. */
 export class CallNotStoredError extends Error {
-  entry!: JournalEntry; outcome!: Outcome; detail!: string; retryAfterMs?: number;
-  constructor(entry: JournalEntry, outcome: Outcome, detail: string, retryAfterMs?: number) {
+  entry!: EntryInfo; outcome!: Outcome; detail!: string; retryAfterMs?: number;
+  constructor(entry: Partial<JournalEntry> | EntryInfo, outcome: Outcome, detail: string, retryAfterMs?: number) {
     super(`call-guard: ${outcome}: ${detail}`);
-    Object.assign(this, { entry, outcome, detail, retryAfterMs });
+    Object.assign(this, { entry: entryInfo(entry as Partial<JournalEntry>), outcome, detail, retryAfterMs });
   }
 }
 export interface Conflict { other: { label: string; pid: number }; zswap: string[]; dust: string[] }
@@ -156,7 +158,7 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
       o = { pre: false, chain: c, storedHash: c.ok && c.answer.found?.status === 'SucceedEntirely' ? stateHash(await ps(e.contractAddress).get(e.privateStateId)) : undefined };
     }
     const d = decide(e, o, margin, fastDrop);
-    checkDecision(e, o, d, margin);
+    checkDecision(e, o, d, margin, fastDrop);
     if (d.action === 'save') {
       await ps(e.contractAddress).set(e.privateStateId, e.nextPrivateState);
       invariant(stateHash(await ps(e.contractAddress).get(e.privateStateId)) === e.nextHash, 'I5', 'private state not saved, journal entry kept');
@@ -216,7 +218,7 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
       const unproven = await sdk.createUnprovenCallTx(providers, options);
       const next = unproven.private.nextPrivateState;
       await update(entry, { phase: 'built', prevHash: stateHash(prev), nextHash: stateHash(next), nextPrivateState: next });
-      emit({ kind: 'journal', entry });
+      emit({ kind: 'journal', entry: entryInfo(entry) });
 
       // 3. Wrap only this call's submit: learn tx ids and TTL before the bytes leave.
       const inner = providers.midnightProvider;
@@ -224,6 +226,10 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
       midnightProvider.submitTx = async (finalized: any) => {
         const info = sdk!.inspect(finalized);
         if (!info.ttl) throw new Error('call-guard: transaction has no TTL, so a missing tx could never be dropped safely; not submitted');
+        // I21: only hex ids are journaled (the chain can only answer for those). 0x is stripped; anything else: not sent.
+        const txIds = (info.txIds ?? []).map(normTxId);
+        if (!txIds.length || txIds.some((t) => t === null)) throw new Error(`call-guard: transaction id ${txIds.length ? `"${String(info.txIds[txIds.indexOf(null)]).slice(0, 20)}" is not hex` : 'missing'}, so the chain could never be asked about it; not submitted`);
+        info.txIds = txIds as string[];
         if (registry) {
           const conflicts = await registry.claim({ label: entry.id, pid: entry.owner.pid, at: Date.now(), ttl: info.ttl, zswap: info.zswap, dust: info.dust });
           if (conflicts.length) throw new CoinConflictError(conflicts);
@@ -235,8 +241,10 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
         try { id = await inner.submitTx.call(inner, finalized); }
         catch (err) { if (isNodeRejection(err)) rejected = true; throw err; }
         tSubmit = performance.now();
-        await update(entry, { phase: 'submitted', txIds: entry.txIds!.includes(String(id)) ? entry.txIds : [String(id), ...entry.txIds!] });
-        emit({ kind: 'submitted', entry });
+        // The node's own id is added only if it is hex (after stripping 0x); the inspected ids are already journaled (I21).
+        const nid = normTxId(typeof id === 'string' ? id : String(id));
+        await update(entry, { phase: 'submitted', txIds: nid === null || entry.txIds!.includes(nid) ? entry.txIds : [nid, ...entry.txIds!] });
+        emit({ kind: 'submitted', entry: entryInfo(entry) });
         return id;
       };
       await sdk.submitTxAsync({ ...providers, midnightProvider }, { unprovenTx: unproven.private.unprovenTx, circuitId });
@@ -248,16 +256,16 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
       if (err instanceof InvariantError) throw err; // change nothing more; reconcile() decides from the chain
       if (isPreSubmit(entry) || (rejected && fastDrop)) { await journal.remove(key, entry.id).catch(() => {}); throw err; }
       // Handed over but the submit call failed (transport error or node refusal): it may still land. Ask the chain once.
-      const r = await settle(entry);
-      emit({ kind: 'settled', entry, outcome: r.outcome, detail: `${r.detail} (submit reported: ${String((err as Error)?.message ?? err).slice(0, 80)})`, ms: performance.now() - t0 });
+      const r = await settleOrKeep(entry, () => settle(entry));
+      emit({ kind: 'settled', entry: entryInfo(entry), outcome: r.outcome, detail: `${r.detail} (submit reported: ${String((err as Error)?.message ?? err).slice(0, 80)})`, ms: performance.now() - t0 });
       if (r.outcome === 'stored') return r.found;
       throw new CallNotStoredError(entry, r.outcome, rejected ? `${r.detail} (the node refused it: ${why(err)})` : r.detail, r.retryAfterMs);
     }
 
     // 4. Wait for the block, bounded (the SDK waits forever). Then settle exactly as reconcile would.
     try {
-      const r = await waitLanding(entry);
-      emit({ kind: 'settled', entry, outcome: r.outcome, detail: r.detail, ms: performance.now() - t0, windowMs: tSubmit ? performance.now() - tSubmit : undefined });
+      const r = await settleOrKeep(entry, () => waitLanding(entry));
+      emit({ kind: 'settled', entry: entryInfo(entry), outcome: r.outcome, detail: r.detail, ms: performance.now() - t0, windowMs: tSubmit ? performance.now() - tSubmit : undefined });
       if (r.outcome === 'stored') return r.found;
       throw new CallNotStoredError(entry, r.outcome, r.detail, r.retryAfterMs);
     } finally {
@@ -265,10 +273,22 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
     }
   }
 
+  /**
+   * callTx's settle: a failing private-state store (set/get) or journal remove is reported as 'offline' with the entry
+   * kept (reconcile() settles it later), never as a bare error. InvariantError passes through unchanged.
+   */
+  async function settleOrKeep(e: JournalEntry, run: () => ReturnType<typeof settle>): ReturnType<typeof settle> {
+    try { return await run(); }
+    catch (err) {
+      if (err instanceof InvariantError) throw err;
+      return { outcome: 'offline', detail: `not settled: ${why(err)}; the journal entry is kept, run reconcile()` };
+    }
+  }
+
   /** Settle every journaled call. Call it on startup and when the network comes back. */
   async function reconcile() {
     const { entries, unreadable } = await journal.list();
-    const out: { key: string; entry?: JournalEntry; outcome: Outcome; detail: string; ms: number; retryAfterMs?: number }[] = [];
+    const out: { key: string; entry?: EntryInfo; outcome: Outcome; detail: string; ms: number; retryAfterMs?: number }[] = [];
     for (const u of unreadable) {
       out.push({ key: u.key, outcome: 'unreadable', detail: u.error, ms: 0 });
       emit({ kind: 'settled', entry: { key: u.key }, outcome: 'unreadable', detail: u.error, ms: 0 });
@@ -285,8 +305,9 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
       if (got === null) continue; // settled or replaced meanwhile
       const r = got === BUSY ? { outcome: 'busy' as Outcome, detail: 'another call or reconcile is working on this private state (this process or another tab)', retryAfterMs: undefined } : got;
       const ms = performance.now() - t;
-      emit({ kind: 'settled', entry: e, outcome: r.outcome, detail: r.detail, ms });
-      out.push({ key: e.key, entry: e, outcome: r.outcome, detail: r.detail, ms, retryAfterMs: r.retryAfterMs });
+      const info = entryInfo(e);
+      emit({ kind: 'settled', entry: info, outcome: r.outcome, detail: r.detail, ms });
+      out.push({ key: e.key, entry: info, outcome: r.outcome, detail: r.detail, ms, retryAfterMs: r.retryAfterMs });
     }
     if (broken) throw broken;
     return out;
@@ -310,8 +331,13 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
     if (c.network && e.network && c.network !== e.network) throw new Error('call-guard: entry is from another network; use discard()');
     const s = c.answer.found?.status;
     if (s !== 'SucceedEntirely' && s !== 'FailFallible') throw new Error(`call-guard: the chain shows ${s ?? 'no such tx yet'}; resolve() is only for landed calls (conflict or undecidable). Run reconcile().`);
-    if (action === 'store') await ps(e.contractAddress).set(e.privateStateId, e.nextPrivateState);
-    else if (typeof action === 'object') await ps(e.contractAddress).set(e.privateStateId, action.set);
+    if (action !== 'drop') {
+      const value = action === 'store' ? e.nextPrivateState : action.set;
+      const want = action === 'store' ? e.nextHash ?? stateHash(value) : stateHash(value);
+      await ps(e.contractAddress).set(e.privateStateId, value);
+      // I5 for resolve: the store must hold what was written before the entry goes.
+      invariant(stateHash(await ps(e.contractAddress).get(e.privateStateId)) === want, 'I5', 'resolve: private state not saved, journal entry kept');
+    }
     await journal.remove(key, e.id);
     emit({ kind: 'resolved', key, action: typeof action === 'string' ? action : 'set' });
   }
@@ -335,8 +361,8 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
     emit({ kind: 'resolved', key, action: 'discard' });
   }
 
-  /** Read-only: what is journaled right now. */
-  const pending = () => journal.list();
+  /** Read-only: what is journaled right now (sanitized copies, I25; the raw store is the caller's own JournalStore). */
+  const pending = async () => { const l = await journal.list(); return { entries: l.entries.map(entryInfo), unreadable: l.unreadable }; };
 
-  return { callTx, reconcile, resolve, discard, pending, settle };
+  return { callTx, reconcile, resolve, discard, pending };
 }

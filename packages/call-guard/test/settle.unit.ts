@@ -1,6 +1,7 @@
 // reconcile()/resolve() decisions with fake providers (no chain). node test/settle.unit.ts
 import assert from 'node:assert/strict';
-import { createCallGuard, MemoryJournalStore, keyOf, stateHash } from '../src/index.ts';
+import { createCallGuard, MemoryJournalStore, keyOf, stateHash, InvariantError } from '../src/index.ts';
+import { BUSY } from '../src/core/types.ts';
 import { hostname } from 'node:os';
 
 const store = new Map<string, unknown>();
@@ -132,4 +133,31 @@ assert.throws(() => createCallGuard(providers, { journal: j }), /indexerUri/); c
   const out = Object.fromEntries((await g3.reconcile()).map((x) => [x.entry?.id, x.outcome]));
   assert.equal(out.ok, 'stored'); assert.equal(out.bad, 'offline'); assert.deepEqual(st.get('ok'), v2); assert.ok(await j3.get(keyOf('c3', 'bad')));
   console.log('ok I23 one failing entry: others still settled, failing one kept (offline)');
+}
+
+// I5 for resolve: the stored state is read back and must hash to what was written before the entry is removed.
+{
+  const j5 = new MemoryJournalStore(); const st = new Map<string, unknown>([['r', { v: 9n }]]); let mode: 'noop' | 'other' | 'ok' = 'noop';
+  const p5 = { privateStateProvider: { forContract: () => ({ get: async (k: string) => st.get(k) ?? null,
+    set: async (k: string, v: unknown) => { if (mode === 'ok') st.set(k, v); else if (mode === 'other') st.set(k, { v: 123n }); } }) } };
+  await j5.put({ key: keyOf('c5', 'r'), id: 'r', contractAddress: 'c5', privateStateId: 'r', circuitId: 'x', phase: 'submitted', owner: DEAD,
+    prevHash: stateHash(v1), nextHash: stateHash(v2), nextPrivateState: v2, txIds: ['tx-partial'], ttl: t('13:00'), network: 'g-preview', createdAt: t('10:00'), updatedAt: t('10:00') });
+  const g5 = createCallGuard(p5, { journal: j5, chain: fakeChain(() => new Date(t('12:00'))) as any, sdk: {} as any });
+  const k5 = keyOf('c5', 'r');
+  await assert.rejects(g5.resolve(k5, 'store'), (e: any) => e instanceof InvariantError && e.id === 'I5'); assert.ok(await j5.get(k5));
+  mode = 'other';
+  await assert.rejects(g5.resolve(k5, { set: { v: 5n } }), (e: any) => e instanceof InvariantError && e.id === 'I5'); assert.ok(await j5.get(k5));
+  mode = 'ok'; await g5.resolve(k5, 'store'); assert.deepEqual(st.get('r'), v2); assert.equal(await j5.get(k5), null);
+  console.log('ok I5 resolve: a store that did not keep the written state -> InvariantError, entry kept; a real save removes it');
+}
+
+// HELD (I18) is process-global: two copies of the package in one process share the in-process lock.
+{
+  const a = await import('../src/lock/owner.ts?copy=a'); const b = await import('../src/lock/owner.ts?copy=b');
+  assert.notEqual(a.nodeLiveness, b.nodeLiveness, 'test needs two module instances');
+  const la = a.nodeLiveness(); const lb = b.nodeLiveness();
+  let inner: unknown;
+  await la.withLock('k-held', async () => { inner = await lb.withLock('k-held', async () => 'ran'); });
+  assert.equal(inner, BUSY); assert.equal(await lb.withLock('k-held', async () => 'ran'), 'ran');
+  console.log('ok HELD shared across two copies of the package (Symbol.for registry): second copy sees BUSY');
 }

@@ -4,7 +4,9 @@ import { type Liveness, type Owner, BUSY } from '../core/types.ts';
 
 const HOST = hostname();
 const RUN = globalThis.crypto.randomUUID(); // tells a restarted process (same pid, e.g. pid 1 in a container) from the old one
-const HELD = new Set<string>(); // keys this process is calling or settling right now (shared by every guard in the process)
+// Keys this process is calling or settling right now (I18). Process-global through Symbol.for, so two copies of the package
+// in one process (duplicated node_modules, ESM + bundled copy) share one registry instead of each locking only itself.
+const HELD: Set<string> = ((globalThis as any)[Symbol.for('call-guard.held')] ??= new Set<string>());
 
 /** Is the call that owns a pre-submit entry still running? */
 export function ownerAlive(o: Owner, updatedAt: string, maxBuildMs: number, now = Date.now()): boolean {
