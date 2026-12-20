@@ -85,7 +85,7 @@ reserve ─▶ built ─▶ submitting ─▶ submitted ─▶ (착지 확인) �
 - 순서: 체인 시간을 **먼저**, 따로 읽고(요청 R1: `block { height timestamp hash }`), 그 요청이 끝난 뒤 거래를 찾아요(요청 R2: 거래 조회 + `block { height }` + R1 높이의 해시 + 제네시스 해시). R2의 높이가 R1보다 낮거나 그 높이의 해시가 다르면 답 없음(`offline`)이에요. 인덱서가 뒤처져 있으면 "인덱서가 본 마지막 블록 시간"이라 안전한 쪽으로 틀려요(늦게 버림). 논증은 `src/chain/indexer.ts` 머리말과 `docs/INVARIANTS.md` I1.
 - 망(제네시스)은 거래 조회와 **같은 요청**에서 읽고 캐시하지 않아요. 따로 읽거나 캐시하면 오래 사는 프로세스에서 망이 바뀐 뒤 `foreign` 대신 버릴 수 있어요. `callTx`는 일지를 만들기 전에 망을 먼저 물어서, 인덱서가 꺼져 있으면 증명도 하지 않고 인덱서 오류를 그대로 던져요.
 - 한 번호에 결과가 여럿이면(같은 바이트가 `FailEntirely` 뒤 다시 들어감) `SUCCESS`를 먼저 골라요. 16진수가 아닌 번호는 조회에서 빼요(모두 아니면 답 없음).
-- 실제 인덱서 확인: Preview 인덱서에서 착지한 거래는 결과와 함께 찾고, 없는 번호는 명시적 `[]`, 연속 100회 R2 높이 ≥ R1 높이·같은 해시, 제네시스 해시 읽힘(7/7, `test/logs/indexer-live.txt`). 두 망의 제네시스가 다른지는 로컬 devnet 쪽 기록이 아직 없어요.
+- 실제 인덱서 확인: Preview 인덱서에서 착지한 거래는 결과와 함께 찾고, 없는 번호는 명시적 `[]`, 연속 100회 R2 높이 ≥ R1 높이·같은 해시, 제네시스 해시 읽힘(7/7, `test/logs/indexer-live.txt`). 로컬 devnet 인덱서에서도 7/7이고, 두 망의 제네시스 해시가 달라요(`test/logs/indexer-live-devnet.txt`).
 - 남은 틈: 인덱서가 부하 분산기 뒤에서 높이가 다른 복제본 여럿이면 R2가 그 도중에 R1 높이를 지나는 복제본에 닿을 수 있어요. 인덱서 하나(또는 고정 세션)를 가리키세요.
 
 ### 기다림 (E2)
@@ -113,7 +113,7 @@ reserve ─▶ built ─▶ submitting ─▶ submitted ─▶ (착지 확인) �
 | Q4 | 같은 상태 동시 호출은 하나만 | 단위(같은 프로세스), 두 OS 프로세스 3경우 × 50회, Chromium 두 탭 | 통과(`test/logs/twoproc-F.txt`, `test/logs/browser-B3-F.txt`) |
 | Q5 | 일부만 들어간 거래는 사람이 정함 | 단위: `FailFallible` → `undecidable`, `resolve` drop·set | 통과 |
 | Q6 | 브라우저 일지에 평문이 남지 않음 | 실제 Chromium 프로필 파일 전체에서 표식 찾기(대조군은 찾혀야 함) | 0건, 대조군 찾힘(`test/logs/browser-plaintext-F.txt`) |
-| Q7 | 남의 DApp에서 실제로 됨 | 남이 만든 투표 DApp + 로컬 devnet, Node 5경우·브라우저 11경우 | Node 5/5(388111d), 브라우저 11/11(cb57545+작업트리). 현재 판으로 다시 돌리기는 CRITERIA-EVIDENCE의 C-R1·C-B2 |
+| Q7 | 남의 DApp에서 실제로 됨 | 남이 만든 투표 DApp + 로컬 devnet, Node 5경우·브라우저 11경우 | Node 5/5, 브라우저 11/11, 둘 다 61ff2ce(`src/` = f878a55)에서 다시 돌림(`test/logs/devnet-F.txt`, `test/logs/browser-devnet-F.txt`). 앞선 기록: 388111d, cb57545+작업트리 |
 
 ## 하지 않는 것
 

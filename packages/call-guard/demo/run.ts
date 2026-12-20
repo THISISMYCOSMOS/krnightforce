@@ -138,20 +138,27 @@ async function crashRenderer(x: Dev, page: any) {
 }
 
 // ---------- pre-roll (not recorded): deploy, open the vote, register the three voter devices ----------
-log('PRE-ROLL (not recorded): deploy + initialize + addVoter x3, about 2 minutes');
+log('PRE-ROLL (not recorded): deploy x2 + initialize x2 + addVoter x3, about 2.5 minutes (docs/DEMO.md)');
 const org = await startBrowser('org', 'org', true);
 const op = await openPage(org, '');
 const addr: string = await cg(op, 'deploy');
 const now = Math.floor(Date.now() / 1000), COMMIT_S = 3600;
 log('initialize:', await cg(op, 'plain', 'initialize', ['Should we test?', { $b: String(now + COMMIT_S) }, { $b: String(now + 2 * COMMIT_S) }]));
+// The left (plain) device votes in its own instance of the same contract. Two voteCommit calls proved at the same time against
+// one instance conflict (each inserts into the same Merkle tree), so the one that lands second fails as FailFallible
+// (first recording attempt, 2026-12-20: the guard side landed as FailFallible and reconcile correctly said "undecidable").
+const addrL: string = await cg(op, 'deploy');
+log('initialize (left instance):', await cg(op, 'plain', 'initialize', ['Should we test?', { $b: String(now + COMMIT_S) }, { $b: String(now + 2 * COMMIT_S) }]));
 const L = await startBrowser('L', 'plain'), R = await startBrowser('R', 'guard'), C = await startBrowser('C', 'guard');
 const pages: Record<string, any> = {};
+const addrOf = (x: Dev) => (x === L ? addrL : addr);
 for (const [x, where] of [[L, 'L'], [R, 'R'], [C, 'off']] as const) {
-  pages[x.name] = await openPage(x, addr, where);
+  await cg(op, 'setAddr', addrOf(x));
+  pages[x.name] = await openPage(x, addrOf(x), where);
   const pk = await cg(pages[x.name], 'pk');
   log(`voter ${x.name} (${x.side}) pk ${pk.slice(0, 16)}… addVoter:`, await cg(op, 'plain', 'addVoter', [{ $u: pk }]));
 }
-for (const x of [L, R]) { await cg(pages[x.name], 'refresh'); await caption(pages[x.name], '준비됨 — 같은 투표, 같은 지갑, 같은 devnet'); }
+for (const x of [L, R]) { await cg(pages[x.name], 'refresh'); await caption(pages[x.name], '준비됨 — 같은 투표 DApp, 같은 지갑, 같은 devnet'); }
 
 // ---------- recording ----------
 let rec: ChildProcess | null = null;
@@ -185,7 +192,7 @@ async function voteAndCut(x: Dev, guarded: boolean) {
 const [okL, okR] = await Promise.all([voteAndCut(L, false), voteAndCut(R, true)]);
 log(`  both tabs gone; waiting ${CUT_WAIT / 1000} s while the chain moves on`);
 await sleep(CUT_WAIT);
-for (const x of [L, R]) { const crashed = pages[x.name]; pages[x.name] = await openPage(x, addr, x.name === 'L' ? 'L' : 'R'); await crashed.close().catch(() => {}); }
+for (const x of [L, R]) { const crashed = pages[x.name]; pages[x.name] = await openPage(x, addrOf(x), x.name === 'L' ? 'L' : 'R'); await crashed.close().catch(() => {}); }
 log('  reopened both');
 if (okL) {
   const p = pages.L;
@@ -241,11 +248,12 @@ const recS = (Date.now() - REC0) / 1000;
 log(`REC END ${recS.toFixed(1)} s ${recS <= 130 ? '(<= 130 s)' : '(OVER 130 s — shorten INTRO_S/HOLD_S/NUM_S)'}`);
 if (rec) { rec.stdin!.write('q'); await new Promise((r) => rec!.once('exit', r)); }
 
+await cg(op, 'setAddr', addr);
 const tally = await cg(op, 'ledger');
 log(`chain after the demo: ${tally} (yes/no are counted at reveal, which the demo does not run)`);
 for (const x of [org, L, R, C]) { try { x.proc.kill('SIGKILL'); } catch { /* gone */ } try { rmSync(x.profile, { recursive: true, force: true }); } catch { /* temp */ } }
 server.close();
-log(`contract ${addr}; seed ${process.env.DEMO_SEED ? '(DEMO_SEED)' : '0…03'}; wallet :${PORT}`);
+log(`contracts: right/C ${addr}, left ${addrL}; seed ${process.env.DEMO_SEED ? '(DEMO_SEED)' : '0…03'}; wallet :${PORT}`);
 if (nb.placeholders) log(`WARN number scene still has ${nb.placeholders} placeholder rows: not a final recording`);
 console.log('\n' + verdicts.join('\n'));
 const fails = verdicts.filter((v) => v.startsWith('FAIL')).length + (verdicts.length < 3 ? 1 : 0);

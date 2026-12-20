@@ -1,11 +1,11 @@
 # call-guard 2분 데모 대본
 
 작성: T9 갈래, 2026-12-20. 끝 기준은 [COMPLETION-CRITERIA.md](COMPLETION-CRITERIA.md)의 **C-D3**이에요.
-상태: **대본과 스크립트는 있음, 녹화는 아직 안 함.** 숫자 장면의 값은 T13이 로그에서 채웠어요(2026-12-20, C-H1 대조표: `docs/CRITERIA-EVIDENCE.md`).
+상태: **녹화함**(2026-12-20, T13 2부, 61ff2ce + `demo/run.ts` 고침): 녹화 구간 115.4초, 장면 1–3 PASS, 종료 코드 0(`test/logs/demo-run.txt`). 녹화 파일은 저장소에 넣지 않고 프로젝트 파일 `call-guard-round2-2026-12-20/demo.mp4`에 있어요. 숫자 장면의 값은 T13이 로그에서 채웠어요(2026-12-20, C-H1 대조표: `docs/CRITERIA-EVIDENCE.md`).
 
 ## 1. 한 줄 요약
 
-같은 투표 DApp, 같은 지갑, 같은 로컬 devnet에서 **제출 직후 탭이 죽으면**, 기본 SDK(왼쪽)는 표를 잃고 call-guard(오른쪽)는 다시 열었을 때 되살려요. 증명 전에 끊기면 call-guard는 `dropped`로 정리하고 다시 투표하게 해요.
+같은 투표 DApp, 같은 지갑, 같은 로컬 devnet에서(계약 인스턴스는 좌우가 따로, 아래 2절) **제출 직후 탭이 죽으면**, 기본 SDK(왼쪽)는 표를 잃고 call-guard(오른쪽)는 다시 열었을 때 되살려요. 증명 전에 끊기면 call-guard는 `dropped`로 정리하고 다시 투표하게 해요.
 
 ## 2. 화면 구성 (좌우 나눔)
 
@@ -13,6 +13,7 @@
 |---|---|
 | **기본 SDK** (빨간 머리띠). `submitCallTx`를 그대로 부름. 기기 `L` | **call-guard** (초록 머리띠). `guard.callTx`. 장면 1–2는 기기 `R`, 장면 3은 기기 `C` |
 
+- 왼쪽(기기 `L`)은 같은 투표 계약의 **다른 인스턴스**에 투표해요. 한 인스턴스에서 두 `voteCommit`을 동시에 증명하면 같은 Merkle 트리에 넣기 때문에 나중에 착지한 쪽이 FailFallible로 실패해요. 첫 녹화 시도에서 오른쪽이 그렇게 실패했고 call-guard는 설계대로 `undecidable`이라고 답했어요(`test/logs/demo-run.txt` 시도 1). 오른쪽 `R`과 장면 3의 `C`는 첫 인스턴스를 차례로 써요.
 - 창마다 따로 띄운 Chromium이고, 기기마다 프로필(IndexedDB)이 따로예요. 페이지 안에서 실제 midnight-js 6 제공자, 원장 WASM, 증명 서버(:6300), 인덱서(:8088)를 써요.
 - 각 페이지의 패널은 실제 값을 읽어 보여 줘요: **내 표**(이 기기의 비공개 상태), **call-guard 일지**(`pending()`), **체인**(공개 상태), 그리고 call-guard 사건 기록. 운전 스크립트가 직접 쓰는 것은 맨 위 노란 자막 한 줄뿐이에요.
 - 탭이 죽으면 Chromium의 실제 "앗, 이런!" 화면이 그대로 보여요. 꾸민 화면이 아니에요.
@@ -90,7 +91,7 @@ RECORD=demo/out/demo.mp4 xvfb-run -a -s "-screen 0 1920x1080x24" node demo/run.t
 node demo/run.ts
 ```
 
-- 사전 준비(배포, 투표 열기, 투표자 3명 등록)는 리허설 기록이 아직 없어요. B4 기록으로 어림하면 약 2분 반이에요(배포·초기화 75초 + 투표자 한 명당 약 24초, `test/logs/browser-devnet-B4.txt:94–106`). 이 부분은 녹화하지 않아요. 로그에 `REC START`가 찍힌 순간부터 녹화 구간이에요.
+- 사전 준비(배포·투표 열기 두 번, 투표자 3명 등록)는 녹화 실행에서 154초, 약 2분 반이었어요(`test/logs/demo-run.txt`, 32.7초 → `REC START` 186.3초). 이 부분은 녹화하지 않아요. 로그에 `REC START`가 찍힌 순간부터 녹화 구간이에요.
 - 시간 조절: `INTRO_S`, `CUT_WAIT_S`, `HOLD_S`, `NUM_S`(초). 화면 크기: `DEMO_W`, `DEMO_H`.
 - 끝나면 PASS/FAIL 3줄(장면 1, 2, 3)과 `REC END …s`가 나오고, 로그가 `demo/out/demo-run-<시각>.txt`에 남아요. 하나라도 FAIL이면 종료 코드 1이고 "do not use this recording"이 찍혀요.
 

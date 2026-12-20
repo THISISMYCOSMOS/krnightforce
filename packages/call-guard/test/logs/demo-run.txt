@@ -1,0 +1,103 @@
+call-guard 0.1.0-rc1 — C-D3 demo recording, T13 part 2, 2026-12-20 UTC. HEAD 61ff2ce (src/ unchanged) + demo/run.ts change below.
+Command: RECORD=demo/out/demo.mp4 xvfb-run -a -s "-screen 0 1920x1080x24" node demo/run.ts
+Machine: Linux container, xvfb-run (/usr/bin/xvfb-run), ffmpeg version 6.1.1-3ubuntu5, Chromium chromium-1243 (Chrome for Testing 158.0.8127.88), Playwright 1.63.0.
+Devnet as in devnet-F.txt (same containers). Demo wallet seed …03 on :7787; nothing else was using the devnet during either attempt.
+
+Final recording (attempt 2): demo.mp4 h264 1920x1080, ffprobe duration 116.500000 s; REC END 115.4 s (<= 130 s);
+  scenes 1, 2, 3 PASS, exit 0. sha256 ad9596e9f1b80312f110cb6d0c5813d692a7b7b8ff636ebbd9bea3dd109fda18
+  Not committed. Copy: /mnt/project-files/call-guard-round2-2026-12-20/demo.mp4
+  Pre-roll (not recorded) 32.7 s -> 186.3 s = 154 s (DEMO.md: about 2.5 minutes).
+
+Attempt 1 (11:26–11:30 UTC, demo/run.ts as at 61ff2ce except the pre-roll text): exit 1, "do not use this recording".
+  SCENE 1 PASS, SCENE 3 PASS, SCENE 2 FAIL: the guard side's voteCommit landed in block 673 as FailFallible and reconcile said
+  "undecidable — landed in block 673 as FailFallible: part of the call may be on chain; decide with resolve()".
+  Most likely cause (harness, not call-guard; not proven separately, but attempt 2 with separate instances passed): left and right voted at the same time in ONE contract instance. voteCommit inserts into the
+  same Merkle tree (committedVotes), so the call proved against the older state and landed second fails its fallible part.
+  Here the plain side landed first (submitted at rec 33.9 s, guard at 51.3 s). call-guard's answer is the designed one for
+  FailFallible (FailFallible is not auto-dropped; resolve() decides). Not a src bug; no src change.
+  Attempt-1 lines:
+      153.8s rec    8.4s   [R] 56.95s event journal 193fa972 (voteCommit)
+      196.7s rec   51.3s   [R] 99.88s event submitted 009adce566d11d4f
+      208.2s rec   62.7s   [R] 0.33s voteCommit busy:call-guard: an earlier call on this private state was submitted and is not settled yet; run reconcile() ("voteCommit", journal 193fa972, phase submitted).
+      208.2s rec   62.8s   [R] 0.36s event settled undecidable — landed in block 673 as FailFallible: part of the call may be on chain; decide with resolve() (0.01 s)
+      208.2s rec   62.8s FAIL  SCENE 2 call-guard recovers: journal after reopen [voteCommit:submitted], new call busy, reconcile "undecidable — landed in block 673 as FailFallible: part of the call may be on chain; decide with resolve()"
+      260.9s rec  115.4s REC END 115.4 s (<= 130 s)
+
+Fix in demo/run.ts (harness only): the left (plain) device votes in its own instance of the same contract (second deploy +
+initialize in the pre-roll); right (R) and scene-3 device (C) share the first instance and vote one after another.
+Intro caption "같은 투표" -> "같은 투표 DApp". Pre-roll text "about 2 minutes" -> "about 2.5 minutes (docs/DEMO.md)" (attempt 2 ran with an interim text "about 3.5 minutes";
+the measured 154 s matched DEMO.md, so the text was set back to 2.5 after the run — log text only, no behaviour change).
+
+Attempt 2 full log (demo/out/demo-run-2026-12-20T11-31-45-427Z.txt)
+------------------------------------------------------------------
+    0.6s             bundled demo page.js 4.2 MB, wasm 0-midnight_ledger_wasm_v9_bg.wasm, 1-midnight_onchain_runtime_wasm_bg.wasm, 2-midnight_ledger_wasm_bg.wasm, 3-midnight_onchain_runtime_wasm_bg.wasm
+    0.6s             number scene: 5 rows, 0 with placeholders
+   32.5s               [wallet] 2026-12-20T11:32:17.952Z synced
+   32.5s               [wallet] 2026-12-20T11:32:17.953Z wallet daemon on :7787
+   32.7s             PRE-ROLL (not recorded): deploy + initialize x2 + addVoter x3, about 3.5 minutes (docs/DEMO.md)
+   33.4s               [org] 0.04s ready org
+   52.2s               [wallet] 2026-12-20T11:32:37.588Z submitted 00d4a3d439c5a4441adaa8640c8f797fbf778ccee9373619b682bebedb8d1eb320
+   53.2s               [org] 19.85s deployed acd1983192b726c0c263486d11cc4ab536f355d88bc423808712a83dda493a31
+   76.2s               [wallet] 2026-12-20T11:33:01.598Z submitted 001ccc58530a3bc1a99dcbf618db23ced208d054096fd6c3ed04c0fe6df7c3320e
+   77.2s               [org] 43.84s initialize OK SucceedEntirely 23.98 s (plain)
+   77.2s             initialize: ok:SucceedEntirely
+   93.5s               [wallet] 2026-12-20T11:33:18.938Z submitted 0007eee0b0d886460720871c8e4a50a3353b594cb37e5d5c1b8514da80f9a56c34
+   94.5s               [org] 61.19s deployed b8913535173ae666bb95b3d95aaa96fa4c234b6aa07a94e100863e0dcdf54f64
+  112.2s               [wallet] 2026-12-20T11:33:37.609Z submitted 00103270d97627df0480c406597a96c99800d88dc7997269bb39b923b31b85342b
+  113.2s               [org] 79.86s initialize OK SucceedEntirely 18.67 s (plain)
+  113.2s             initialize (left instance): ok:SucceedEntirely
+  114.8s               [L] 0.04s ready L
+  136.2s               [wallet] 2026-12-20T11:34:01.616Z submitted 00aef6c3884deca19cdb2bf069c1e3b709b5abd7ce5c8650a9e0abc97d0d738ca9
+  137.2s               [org] 103.86s addVoter OK SucceedEntirely 22.33 s (plain)
+  137.2s             voter L (plain) pk e0ba09e4f8c498ac… addVoter: ok:SucceedEntirely
+  137.7s               [R] 0.04s ready R
+  160.2s               [wallet] 2026-12-20T11:34:25.624Z submitted 00340c47d67fed4b0f5cad8fe85ca80d2523fae597b8833f54fc45cd66d0e89b3f
+  161.2s               [org] 127.87s addVoter OK SucceedEntirely 23.39 s (plain)
+  161.2s             voter R (guard) pk b8430b15c6e15ab6… addVoter: ok:SucceedEntirely
+  161.7s               [C] 0.03s ready C
+  184.2s               [wallet] 2026-12-20T11:34:49.640Z submitted 007fd1f2d4a7fa40d7ed770d3e1e82e8820ea1a9f0a9c7d04895cee80a46688c6e
+  185.2s               [org] 151.89s addVoter OK SucceedEntirely 23.41 s (plain)
+  185.2s             voter C (guard) pk 7ccc385621a24122… addVoter: ok:SucceedEntirely
+  186.3s rec    0.0s REC START -> demo/out/demo.mp4
+  186.3s rec    0.0s SCENE 0 intro
+  194.3s rec    8.0s SCENE 1+2 vote, cut right after submit (plain: wallet submitTx returned; guard: submitted event)
+  194.8s rec    8.5s   [R] 57.05s event journal a72c2fd7 (voteCommit)
+  220.2s rec   34.0s   [wallet] 2026-12-20T11:35:25.675Z submitted 0011dc326e57367095e00fc12d8960925d072d9a412746eb5a4648fcd1443c832a
+  220.3s rec   34.0s   [L] 105.53s plain submitted 0011dc326e573670
+  220.4s rec   34.1s   L: renderer crashed right after submit (CUT)
+  237.6s rec   51.3s   [wallet] 2026-12-20T11:35:43.003Z submitted 00b076b40ef38143d951904f293b8534dd35f2515ae58c84eb497890110a67e083
+  237.6s rec   51.3s   [R] 99.88s event submitted 0060097a0753f29d
+  237.6s rec   51.3s   R: renderer crashed right after submit (CUT)
+  237.6s rec   51.3s   both tabs gone; waiting 10 s while the chain moves on
+  248.3s rec   62.0s   [L] 0.04s ready L
+  249.3s rec   63.0s   [R] 0.05s ready R
+  249.5s rec   63.2s   reopened both
+  249.7s rec   63.4s   [L] 1.44s voteCommit ERR failed assert: Already committed this round
+  249.7s rec   63.4s   L: reopen -> local initial vote=null; state=commit yes=0 no=0; commit again -> error:failed assert: Already committed this round
+  249.7s rec   63.4s PASS  SCENE 1 plain SDK loses the vote: local initial vote=null, commit again "error:failed assert: Already committed this round"
+  249.7s rec   63.4s   [R] 0.51s voteCommit busy:call-guard: an earlier call on this private state was submitted and is not settled yet; run reconcile() ("voteCommit", journal a72c2fd7, phase submitted).
+  249.8s rec   63.5s   [R] 0.57s event settled stored — landed in block 733; saved (0.04 s)
+  249.8s rec   63.5s   R: reopen -> journal [voteCommit:submitted], local initial vote=null; new call -> busy; reconcile -> stored — landed in block 733; saved; local committed vote=true; journal []
+  249.8s rec   63.5s PASS  SCENE 2 call-guard recovers: journal after reopen [voteCommit:submitted], new call busy, reconcile "stored — landed in block 733; saved", local committed vote=true
+  259.8s rec   73.5s SCENE 3 cut right after the journal entry (before proving)
+  260.2s rec   73.9s   [C] 98.50s event journal 17f7d0f1 (voteCommit)
+  260.2s rec   73.9s   C: renderer crashed right after journal (CUT, before proving/submit)
+  263.0s rec   76.7s   [C] 0.04s ready C
+  263.2s rec   76.9s   [C] 0.24s event settled dropped — never handed to the node (0.01 s)
+  263.2s rec   76.9s   C: reopen -> journal [voteCommit:built]; reconcile -> dropped — never handed to the node; local initial vote=null
+  263.6s rec   77.4s   [C] 0.73s event journal 417279af (voteCommit)
+  285.6s rec   99.3s   [wallet] 2026-12-20T11:36:31.022Z submitted 00f114b86cada4432fe8af6d57dc259cb0a883cbe05ac3c2e623622c3355269692
+  285.6s rec   99.3s   [C] 22.68s event submitted 0043674deff78ca0
+  286.6s rec  100.3s   [C] 23.71s event settled stored — landed in block 741; saved (23.41 s)
+  286.6s rec  100.3s   [C] 23.71s voteCommit OK SucceedEntirely 23.43 s (guarded)
+  286.6s rec  100.3s   C: vote again -> stored:SucceedEntirely; local committed vote=true
+  286.6s rec  100.4s PASS  SCENE 3 cut before proof is dropped, vote again works: journal after reopen [voteCommit:built], reconcile "dropped — never handed to the node", vote again stored:SucceedEntirely, local committed vote=true
+  286.6s rec  100.4s SCENE 4 numbers (from docs/DEMO.md)
+  301.7s rec  115.4s REC END 115.4 s (<= 130 s)
+  301.9s rec  115.6s chain after the demo: state=commit yes=0 no=0 (yes/no are counted at reveal, which the demo does not run)
+  302.1s rec  115.8s contracts: right/C acd1983192b726c0c263486d11cc4ab536f355d88bc423808712a83dda493a31, left b8913535173ae666bb95b3d95aaa96fa4c234b6aa07a94e100863e0dcdf54f64; seed 0…03; wallet :7787
+
+PASS  SCENE 1 plain SDK loses the vote: local initial vote=null, commit again "error:failed assert: Already committed this round"
+PASS  SCENE 2 call-guard recovers: journal after reopen [voteCommit:submitted], new call busy, reconcile "stored — landed in block 733; saved", local committed vote=true
+PASS  SCENE 3 cut before proof is dropped, vote again works: journal after reopen [voteCommit:built], reconcile "dropped — never handed to the node", vote again stored:SucceedEntirely, local committed vote=true
+exit=0

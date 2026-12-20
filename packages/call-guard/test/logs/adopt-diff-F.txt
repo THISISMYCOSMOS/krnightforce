@@ -1,0 +1,142 @@
+call-guard 0.1.0-rc1 (HEAD 61ff2ce, src/ unchanged) — C-U1 devnet half / C-U2: minimal adoption into the voting DApp, real git diff
+2026-12-20 10:54 UTC, T13 part 2. Local devnet (test/devnet, node :9944, indexer :8088, proof :6300). Nothing sent to Preview.
+==================================================================================================================
+
+Setup (all outside the repo, /tmp/t13b/adopt)
+  package: copy of packages/call-guard at 61ff2ce -> npm pack -> proof-kit-call-guard-0.1.0-rc1.tgz (51 files)
+    sha256 68e8e62fa417388df4bbe1e71791a29aaca670ad19de672b2dea87412a7d0db3
+  app: Tosin-webdev/midnight-voting-DApp @8e85260 contract + witnesses (compiled, test/voting) + a plain midnight-js 6 CLI
+       (vote.ts: submitCallTx only, no call-guard; the same plain baseline virtual-user-3 made from test/vote.ts).
+       Baseline change before the git baseline commit: SEED read from env (devnet funded seed …02, so this run does not
+       share seed …01 with the Node trial running at the same time).
+  git init; baseline commit 741256d "baseline: voting DApp, plain midnight-js SDK (no call-guard)".
+  .gitignore (not counted): node_modules/, package-lock.json, voting/managed/, vote-addr.txt, midnight-level-db/, call-guard-journal/
+  then: npm install ../proof-kit-call-guard-0.1.0-rc1.tgz; edit vote.ts following README "쓰는 법 / Node".
+
+$ git diff --stat
+ package.json |  1 +
+ vote.ts      | 18 +++++++++++++++---
+ 2 files changed, 16 insertions(+), 3 deletions(-)
+
+$ git diff --numstat
+1	0	package.json
+15	3	vote.ts
+
+Line count (vote.ts, +15 / -3):
+  import 1 | createCallGuard 4 | reconcile() at startup 1 | ttlSeconds 3600 -> 600 (README recommendation) +1/-1
+  the one submitCallTx call site (inside plain(), used by every circuit call) replaced with guard.callTx inside
+  try/catch with PendingCallError + CallNotStoredError branches, else rethrow: +8 / -2
+  (the -2 are the submitCallTx line and its result log line: callTx returns { txId, status, blockHeight },
+   not submitCallTx's { public: { status } }, so the log line had to change too).
+  Without the optional ttlSeconds change: +14 / -2. package.json: +1 (dependency).
+  README said +12 / -1 (hand-counted in test/pack/ADOPT.md); the real DApp diff is larger by the result-log line
+  (+1/-1), the try/catch braces as written here (+2), and the optional ttl line (+1/-1).
+
+$ git diff
+diff --git a/package.json b/package.json
+index bd98d1c..e81b5df 100644
+--- a/package.json
++++ b/package.json
+@@ -12,6 +12,7 @@
+     "@midnightntwrk/midnight-js-types": "^6.0.0",
+     "@midnightntwrk/midnight-js-utils": "^6.0.0",
+     "@midnightntwrk/testkit-js": "^6.0.0",
++    "@proof-kit/call-guard": "file:../proof-kit-call-guard-0.1.0-rc1.tgz",
+     "pino": "^10.4.0",
+     "ws": "*"
+   }
+diff --git a/vote.ts b/vote.ts
+index c394c2c..0acb73d 100644
+--- a/vote.ts
++++ b/vote.ts
+@@ -23,6 +23,7 @@ import { ContractState } from '@midnightntwrk/midnight-js-protocol/v9/compact-ru
+ import * as RT from '@midnight-ntwrk/compact-runtime';
+ import * as V from './voting/managed/voting/contract/index.js';
+ import { witnesses, createVotingPrivateState, votingPrivateStateKey as PSID } from './voting/witnesses.ts';
++import { createCallGuard, FileJournalStore, PendingCallError, CallNotStoredError } from '@proof-kit/call-guard';
+ 
+ (globalThis as any).WebSocket ??= WebSocket;
+ const HERE = path.dirname(new URL(import.meta.url).pathname);
+@@ -80,9 +81,14 @@ const providers: any = createMidnightProviders({
+     privateStoragePasswordProvider: () => 'Device-Local-Pass#2026!', accountId: wallet.getCoinPublicKey() } as any),
+   publicDataProvider: PREVIEW ? cuttable(indexerPublicDataProvider(env.indexer, env.indexerWS)) : indexerPublicDataProvider(`http://localhost:${IDX}/api/v4/graphql`, `ws://localhost:${IDX}/api/v4/graphql/ws`),
+   zkConfigProvider: zk, proofProvider: httpClientProofProvider(env.proofServer, zk),
+-  walletProvider: wallet, midnightProvider: wallet, config: { networkId: env.networkId, ttlSeconds: Number(process.env.TTL ?? 3600) },
++  walletProvider: wallet, midnightProvider: wallet, config: { networkId: env.networkId, ttlSeconds: Number(process.env.TTL ?? 600) },
+ } as any);
+ log('wallet synced');
++const guard = createCallGuard(providers, {
++  journal: new FileJournalStore('./call-guard-journal', 'Device-Journal-Pass#2026!'),
++  indexerUri: `http://localhost:${IDX}/api/v4/graphql`,
++});
++for (const r of await guard.reconcile()) log(`reconcile: ${r.outcome} (${r.detail})`);
+ 
+ const addr = () => fs.readFileSync(ADDR, 'utf8').trim();
+ const local = () => providers.privateStateProvider.forContract(addr()).get(PSID);
+@@ -90,8 +96,14 @@ const ledger = async () => V.ledger((await providers.publicDataProvider.queryCon
+ 
+ async function plain(circuitId: string, args: unknown[] = []) {
+   const t = performance.now();
+-  const r = await submitCallTx(providers, { compiledContract: compiled, contractAddress: addr(), circuitId, privateStateId: PSID, args } as any);
+-  log(`${circuitId} OK ${r.public.status} ${((performance.now() - t) / 1000).toFixed(2)} s`);
++  try {
++    const r = await guard.callTx({ compiledContract: compiled, contractAddress: addr(), circuitId, privateStateId: PSID, args });
++    log(`${circuitId} OK ${r.status} block ${r.blockHeight} ${((performance.now() - t) / 1000).toFixed(2)} s (guarded)`);
++  } catch (e) {
++    if (e instanceof PendingCallError) log('busy:', e.message);
++    else if (e instanceof CallNotStoredError) log('not stored yet:', e.outcome, e.retryAfterMs);
++    else throw e;
++  }
+ }
+ const [cmd, ...args] = process.argv.slice(2);
+ try {
+
+Run on the local devnet (wallet seed …02, own contract; wallet-SDK INFO lines filtered out)
+=== deploy 10:49:15
+  30.21s wallet synced
+  51.23s deployed ed34ff566fb182f013828561bd1ac0e39148ee989266023de2ac55a19217f67f
+=== init 600 3000 10:50:08
+  30.26s wallet synced
+  50.25s initialize OK SucceedEntirely block 286 19.99 s (guarded)
+=== pk 10:51:01
+  30.39s wallet synced
+  30.52s PK f2eb3428272cdeafa8caa9a4ab2e41a42703a71015a57c67c32b7064523d4564
+=== add f2eb3428272cdeafa8caa9a4ab2e41a42703a71015a57c67c32b7064523d4564 10:51:45
+  30.22s wallet synced
+  50.28s addVoter OK SucceedEntirely block 302 20.06 s (guarded)
+=== commit yes 10:52:37
+  15.09s wallet synced
+  40.09s voteCommit OK SucceedEntirely block 309 24.99 s (guarded)
+=== state 10:53:20
+  14.51s wallet synced
+  14.65s ledger state=commit yes=0 no=0 | local voterState=committed vote=true
+=== journal dir: salt 
+
+Result: 3 guarded calls (initialize, addVoter, voteCommit; plain() is the one call site) all returned SucceedEntirely.
+        The guarded voteCommit returned SucceedEntirely in block 309 (callTx returns only after the new private
+state is saved = stored); local voterState=committed vote=true; journal folder holds only the salt file (0 entries).
+Installed package code has no import pointing into the repo (grep of node_modules/@proof-kit/call-guard for
+'/home/user' or 'krnightforce': only README.md, which links the repo on GitHub).
+
+==================================================================================================================
+Browser entry from the same tarball, in the same voting-DApp folder (C-U1 browser half), 2026-12-20 11:38–11:50 UTC
+  test/browser-devnet/ copied to /tmp/t13b/adopt/app/browser-devnet/ with ONE change (page.ts line 5):
+    - from '../../src/browser.ts'   + from '@proof-kit/call-guard/browser'   (resolved to node_modules/@proof-kit/call-guard/dist)
+  esbuild 0.28.2 installed with --no-save (DApp's bundler; not part of the adoption diff above). browser-devnet/ is untracked.
+  esbuild metafile check: every call-guard input is node_modules/@proof-kit/call-guard/dist/src/*.js (guard.js, journal/indexeddb.js,
+  lock/weblocks.js, …); no input under the repo.
+  Command: (cd /tmp/t13b/adopt/app && COMMIT_S=480 node browser-devnet/run.ts)   wallet seed …01 (:7777), Chromium chromium-1243
+   32.7s bundled page.js 4.2 MB, wasm 0-midnight_onchain_runtime_wasm_bg.wasm, 1-midnight_ledger_wasm_v9_bg.wasm, 2-midnight_ledger_wasm_bg.wasm, 3-midnight_onchain_runtime_wasm_bg.wasm
+  Results (11/11 PASS, exit 0):
+    PASS  A guard, cut after submit (crash): journal after reopen [voteCommit:submitted], new call busy, reconcile "stored — landed in block 798; saved", local committed vote=true
+    PASS  B guard, cut after submit (sigkill): journal after reopen [voteCommit:submitted], new call busy, reconcile "stored — landed in block 804; saved", local committed vote=true
+    PASS  C guard, cut before submit: reconcile "dropped — never handed to the node", vote again stored:SucceedEntirely, local committed vote=true
+    PASS  D guard, no cut: stored:SucceedEntirely, local committed vote=false
+    PASS  E plain SDK, cut after submit (control): local initial vote=null, commit again "error:failed assert: Already committed this round" -> vote lost
+    PASS  A reveal: stored:SucceedEntirely, local revealed vote=true
+    PASS  B reveal: stored:SucceedEntirely, local revealed vote=true
+    PASS  C reveal: stored:SucceedEntirely, local revealed vote=true
+    PASS  D reveal: stored:SucceedEntirely, local revealed vote=false
+    PASS  E reveal (control): "error:failed assert: Not in reveal phase or not committed"
+    PASS  tally: state=reveal yes=3 no=1 (expected yes=3 no=1: A, B, C yes; D no; E's yes lost)
+    exit=0

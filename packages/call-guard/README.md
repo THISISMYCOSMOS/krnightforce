@@ -182,10 +182,11 @@ try {
 }
 ```
 
+- `reconcile()`은 끊긴 호출이 착지했으면 그 자리에서 새 비공개 상태를 저장해요. 그래서 명령마다 시작할 때 부르면 `state` 같은 읽기 전용 명령에서도 저장이 일어날 수 있어요.
 - 인덱서 주소: 시험에 쓴 값은 Preview `https://indexer.preview.midnight.network/api/v4/graphql`, 로컬 devnet(이 저장소의 `test/devnet/devnet.yml`, 인덱서 포트 8088) `http://localhost:8088/api/v4/graphql`이에요. DApp이 midnight-js `indexerPublicDataProvider`에 넘기는 http 주소(웹소켓 `…/ws`가 아닌 쪽)와 같은 값이에요. 다른 망의 주소는 그 망의 Midnight 안내에서 찾아요.
 - `compiledContract`: call-guard가 만드는 게 아니라 DApp이 이미 `submitCallTx`에 넘기던 값을 그대로 넘겨요. 시험에서는 compactc가 만든 계약 꾸러미로 `CompiledContract.make('Voting', Contract).pipe(CompiledContract.withWitnesses(witnesses), CompiledContract.withCompiledFileAssets(zk폴더))`(`@midnightntwrk/midnight-js-protocol/v9/compact-js`)를 썼어요. 만드는 법은 midnight-js·Compact 문서 몫이에요.
 
-기존 DApp에 끼우는 변경은 `submitCallTx`를 부르는 곳 하나 기준 추가 12줄, 삭제 1줄이에요(import 1, guard 만들기 4, `reconcile()` 1, `submitCallTx` 줄 바꿈 +1/−1, try/catch 5; 마지막 분기를 `throw e`로 둔 경우). 위 예처럼 `InvariantError`와 "보내지 않음"을 따로 다루면 추가 13줄이에요. 화면 처리 코드, 일지 비밀번호를 고르고 보관하는 코드, `package.json` 1줄은 빼고 센 숫자예요. 줄별 diff는 꾸러미에는 없고 저장소의 [`packages/call-guard/test/pack/ADOPT.md`](https://github.com/THISISMYCOSMOS/krnightforce/blob/claude/project-thread-m2hx9r/packages/call-guard/test/pack/ADOPT.md)에 있어요.
+투표 DApp(일반 midnight-js CLI, `submitCallTx`를 부르는 곳 하나)에 실제로 끼운 변경의 `git diff --stat`은 소스 파일 추가 15줄, 삭제 3줄이에요(import 1, guard 만들기 4, `reconcile()` 1, `submitCallTx` 줄과 그 결과를 찍던 줄 −2를 try/catch 8줄로: `PendingCallError`·`CallNotStoredError` 분기, 나머지는 `throw e`. 결과 모양이 `{ public: { status } }`에서 `{ txId, status, blockHeight }`로 바뀌어 결과 줄도 고쳐야 했어요. 권장값 `ttlSeconds` 3600→600 +1/−1). `ttlSeconds`를 그대로 두면 추가 14줄, 삭제 2줄이고, `package.json`은 의존성 1줄 추가예요. 화면 처리 코드와 일지 비밀번호를 고르고 보관하는 코드는 빼고 센 숫자예요. 줄별 diff는 꾸러미에는 없고 저장소의 [`packages/call-guard/test/logs/adopt-diff-F.txt`](https://github.com/THISISMYCOSMOS/krnightforce/blob/claude/project-thread-m2hx9r/packages/call-guard/test/logs/adopt-diff-F.txt)에 있어요. 어느 DApp에나 쓰는 짧은 꼴(손으로 센 추가 12줄, 삭제 1줄)은 [`test/pack/ADOPT.md`](https://github.com/THISISMYCOSMOS/krnightforce/blob/claude/project-thread-m2hx9r/packages/call-guard/test/pack/ADOPT.md)에 있어요.
 
 ### 브라우저
 
@@ -290,9 +291,9 @@ CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer <url>]
 3. **midnight-js 6.0.x에서만 시험했어요.**
 4. **약 21초라는 틈은 testkit 지갑, 계약 1개, 끊김 없는 5회 기준이에요.** Lace가 더 빨리 돌려주면 줄 수 있어요. 로컬 devnet에서는 제출 뒤 저장까지 약 1초였어요.
 5. **다른 기기에서 바꾼 비공개 상태는 감지하지 못해요.** 한 기기의 일지와 저장소만 봐요.
-6. **부하 분산기 뒤에 높이가 다른 인덱서 복제본이 여럿이면** 착지한 거래를 "없음"으로 볼 수 있는 틈이 남아요. `indexerUri`를 인덱서 하나(또는 고정 세션)로 두면 없어져요. 이런 인덱서로는 시험하지 않았어요. 인덱서의 전제(착지한 거래는 결과와 함께 찾음, 없는 번호는 명시적 빈 답, 연속 100회 높이가 줄지 않고 같은 높이의 해시가 같음, 제네시스 해시가 읽힘)는 Preview 인덱서 하나로만 확인했어요(`test/logs/indexer-live.txt`, 7/7).
+6. **부하 분산기 뒤에 높이가 다른 인덱서 복제본이 여럿이면** 착지한 거래를 "없음"으로 볼 수 있는 틈이 남아요. `indexerUri`를 인덱서 하나(또는 고정 세션)로 두면 없어져요. 이런 인덱서로는 시험하지 않았어요. 인덱서의 전제(착지한 거래는 결과와 함께 찾음, 없는 번호는 명시적 빈 답, 연속 100회 높이가 줄지 않고 같은 높이의 해시가 같음, 제네시스 해시가 읽힘)는 실제 인덱서 하나씩으로 확인했어요: Preview 7/7(`test/logs/indexer-live.txt`), 로컬 devnet 7/7과 두 망의 제네시스가 다름(`test/logs/indexer-live-devnet.txt`).
 7. **전원 차단·OS 충돌은 시험하지 않았어요.** 파일 일지는 fsync 순서까지만 시험으로 봤고, 디스크에 닿는지는 OS·파일 시스템 전제예요. 디렉터리 fsync를 못 하는 플랫폼에서는 전원 차단 때 이름 바꾸기가 사라질 수 있어요. 잠금 파일(`.lock`·`.hold`)은 fsync하지 않아요(충돌 뒤엔 주인 없는 잠금으로 깨져요).
-8. **가상 사용자 시험은 대용 검증이에요.** README와 꾸러미만 받은 에이전트가 끼워 본 시험이고 사람 시험이 아니에요({{C-U3 결과}}).
+8. **가상 사용자 시험은 대용 검증이에요.** README와 꾸러미만 받은 에이전트가 끼워 본 시험이고 사람 시험이 아니에요. 가상 사용자 3(새 맥락의 Sonnet)은 README와 꾸러미만 보고 도움 0회, 막힘 0으로 투표 DApp(실제 SDK, 로컬 devnet)에 끼웠고, 제출 직후 끊김 → 다시 실행 → `stored`, 공개 단계에서 그 표가 집계됐어요(`test/logs/virtual-user-3.md`).
 9. **조사한 제3자 DApp 26개 중 일지가 꼭 필요한 건 6개예요.** 나머지는 상태가 체인에 다 있거나, 비밀을 주 비밀에서 파생하면 일지 없이 풀려요(DESIGN.md).
 
 불변 조건 문서(docs/INVARIANTS.md)에 적힌 남은 틈, 전부:
@@ -337,11 +338,11 @@ CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer <url>]
 | 두 OS 프로세스, 같은 파일 일지 | 실제 프로세스 2개, 같은 일지 폴더·저장소, 가짜 체인. (1) 동시 `callTx` (2) 동시 `reconcile` (3) 한쪽 `callTx` 중 다른 쪽 `reconcile` | 3경우 × 씨앗 3개 모두 50/50: 착지한 상태 덮어쓰기 0, 남의 새 일지 지움 0, 착지한 거래 버림 0 | `test/logs/twoproc-fixed.txt`, `test/logs/twoproc-fixed2.txt`, `test/logs/twoproc-F.txt` |
 | 실제 Chromium 종료 4종 + 두 탭 (`npm run test:browser`) | Chromium 1243, 가짜 체인 | 6/6: 정상 닫기·새로고침·렌더러 크래시·브라우저 강제 종료 모두 `stored`, 두 탭 동시 호출은 하나만 통과, 다른 탭 호출 중 `reconcile`은 `busy` | `test/logs/browser-B3-F.txt` |
 | 브라우저 일지 평문 (`npm run test:browser-plaintext`) | Chromium 1243, 표식 문자열을 담은 비공개 상태로 제출 단계까지 | IndexedDB·프로필 파일 전체에서 표식 0건(살아 있을 때, 강제 종료 뒤, 다시 연 뒤). 암호화를 끈 대조 실행은 찾힘 | `test/logs/browser-plaintext-F.txt` |
-| 실제 인덱서 전제 (읽기만) | Preview 인덱서, `indexerChain` | 7/7: 착지한 거래 찾음, 없는 번호는 명시적 `[]`, 연속 100회 높이·해시 어긋남 0, 제네시스 해시 읽힘. 두 망 비교는 안 함 | `test/logs/indexer-live.txt` |
-| 브라우저 + 실제 로컬 devnet | 페이지 안에서 midnight-js·ledger WASM·IndexedDB 일지, 남이 만든 투표 DApp | 11/11: 제출 직후 탭 크래시·브라우저 강제 종료 → 다시 열면 `stored`, 증명 전 끊김 → `dropped`, 끊김 없음 정상. 일반 SDK 대조는 표 분실. 최종 집계 찬3 반1 | `test/logs/browser-devnet-B4.txt` |
-| Node + 실제 로컬 devnet | 남이 만든 투표 DApp | 5/5: 일반 SDK 끊김은 표 분실, call-guard 제출 뒤 끊김·인덱서 연결 끊김은 `stored`, 보내기 전 끊김은 `dropped`, 끊김 없음 정상. 찬3 반1, 남은 일지 0 | `test/logs/devnet-0.1.0.txt` |
-| Preview 공개망 끊김 | 자체 계약, testkit 지갑, 무작위 시점 끊김 | 일반 SDK 끊김 12/12 분실, call-guard 13/13 복구, 잘못 저장 0 (0.1.0 이전 판, 변경 기록 참고). 0.1.0 판 재시험: {{C-V3 결과}} | `test/logs/preview-RESULT.md` |
-| 기존 DApp에 끼우는 변경 | 꾸러미 빌드 | 추가 12줄, 삭제 1줄 | `test/pack/ADOPT.md` |
+| 실제 인덱서 전제 (읽기만) | Preview 인덱서와 로컬 devnet 인덱서, `indexerChain` | 망마다 7/7: 착지한 거래 찾음, 없는 번호는 명시적 `[]`, 연속 100회 높이·해시 어긋남 0, 제네시스 해시 읽힘. 두 망의 제네시스가 다름 | `test/logs/indexer-live.txt`, `test/logs/indexer-live-devnet.txt` |
+| 브라우저 + 실제 로컬 devnet | 페이지 안에서 midnight-js·ledger WASM·IndexedDB 일지, 남이 만든 투표 DApp | 11/11: 제출 직후 탭 크래시·브라우저 강제 종료 → 다시 열면 `stored`, 증명 전 끊김 → `dropped`, 끊김 없음 정상. 일반 SDK 대조는 표 분실. 최종 집계 찬3 반1 | `test/logs/browser-devnet-F.txt`(F, 61ff2ce). 앞선 기록 `test/logs/browser-devnet-B4.txt` |
+| Node + 실제 로컬 devnet | 남이 만든 투표 DApp | 5/5: 일반 SDK 끊김은 표 분실, call-guard 제출 뒤 끊김·인덱서 연결 끊김은 `stored`, 보내기 전 끊김은 `dropped`, 끊김 없음 정상. 찬3 반1, 남은 일지 0 | `test/logs/devnet-F.txt`(F, 61ff2ce). 앞선 기록 `test/logs/devnet-0.1.0.txt` |
+| Preview 공개망 끊김 | 자체 계약, testkit 지갑, 무작위 시점 끊김 | 일반 SDK 끊김 12/12 분실, call-guard 13/13 복구, 잘못 저장 0 (0.1.0 이전 판, 변경 기록 참고). 0.1.0 판(cd83ca5) 재시험: 15회 중 끊김 13회, stored 11·dropped 2(노드에 안 간 거래, TTL 120초 뒤 약 4~5분), 잘못 저장 0·착지한 거래 버림 0·덮어쓰기 0, 체인 사용 횟수와 기기 상태 15/15 일치. 인덱서 없이 먼저 복구 시도 13회는 모두 offline(일지·상태 그대로) | `test/logs/preview-RESULT.md`, `test/logs/v010/RESULT.md` |
+| 기존 DApp에 끼우는 변경 | `npm pack` 꾸러미를 투표 DApp(일반 SDK)에 설치, 실제 `git diff --stat`, 로컬 devnet 호출 | 소스 추가 15줄, 삭제 3줄(`package.json` +1). 끼운 뒤 호출 3회 모두 `SucceedEntirely`, 저장됨 | `test/logs/adopt-diff-F.txt` |
 
 ### 직접 짠 일지와의 비교 (Preview, 2026-12-20)
 
