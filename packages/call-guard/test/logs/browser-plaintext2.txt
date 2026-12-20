@@ -1,0 +1,26 @@
+C-B3 plaintext scan, Chromium chromium-1243, 2026-12-20T09:38:28.154Z
+markers: string CGMARK-STR-6fffaf681a1c8c47 | arg CGMARK-ARG-3afa31b43ec4e798 (call argument, not journaled) | bytes(24) hex e2c2e4410c9dd566a2fd7b0c8fdc7ba216de9ccbd9819554 | bigint 8123456789012446978620
+patterns searched: 17 (utf8, utf16le, utf16be for string/arg/decimal/hex/base64; raw bytes; raw bytes widened to utf16)
+[guarded] call reached submit; journal phases while alive: [submitted]
+[guarded] A1 in-page dump: 3 IndexedDB records (cg-test/entries:2 cg-test/meta:1), localStorage 0 keys, sessionStorage 0 keys, 1563 chars -> marker hits 0
+[guarded] A2 profile files (alive): 147 files / 3328803 bytes (IndexedDB: 2 files / 127728 bytes) -> marker hits 0
+[guarded] B  profile files after SIGKILL: 148 files / 3369874 bytes (IndexedDB: 2 files / 127728 bytes) -> marker hits 0
+[guarded] C1 after restart: journal [submitted] -> reconcile stored; in-page dump 1 records -> hits 0
+[guarded] C2 profile files after restart+reconcile: 165 files -> marker hits 0
+[control] call reached submit; journal phases while alive: [submitted]
+[control] A1 in-page dump: 1 IndexedDB records (cg-plain/entries:1), localStorage 0 keys, sessionStorage 0 keys, 1049 chars -> marker hits 3 [str/utf8 x1; bigint-dec/utf8 x1; bytes-hex/utf8 x1]
+[control] A2 profile files (alive): 147 files / 3320564 bytes (IndexedDB: 2 files / 119488 bytes) -> marker hits 9 [Default/IndexedDB/http_localhost_37257/DEBBANVL2RB5UIETYJAZOUN4WVEHKUDGAJTECNJXPW6BCNG6LK6Q-wal str/utf8 x3; Default/IndexedDB/http_localhost_37257/DEBBANVL2RB5UIETYJAZOUN4WVEHKUDGAJTECNJXPW6BCNG6LK6Q-wal bigint-dec/utf8 x3; Default/IndexedDB/http_localhost_37257/DEBBANVL2RB5UIETYJAZOUN4WVEHKUDGAJTECNJXPW6BCNG6LK6Q-wal bytes-hex/utf8 x3]
+[control] B  profile files after SIGKILL: 147 files / 3320564 bytes (IndexedDB: 2 files / 119488 bytes) -> marker hits 9 [Default/IndexedDB/http_localhost_37257/DEBBANVL2RB5UIETYJAZOUN4WVEHKUDGAJTECNJXPW6BCNG6LK6Q-wal str/utf8 x3; Default/IndexedDB/http_localhost_37257/DEBBANVL2RB5UIETYJAZOUN4WVEHKUDGAJTECNJXPW6BCNG6LK6Q-wal bigint-dec/utf8 x3; Default/IndexedDB/http_localhost_37257/DEBBANVL2RB5UIETYJAZOUN4WVEHKUDGAJTECNJXPW6BCNG6LK6Q-wal bytes-hex/utf8 x3]
+[control] C1 after restart: journal [submitted] -> reconcile stored; in-page dump 0 records -> hits 0
+[control] C2 profile files after restart+reconcile: 165 files -> marker hits 9 [Default/IndexedDB/http_localhost_37257/DEBBANVL2RB5UIETYJAZOUN4WVEHKUDGAJTECNJXPW6BCNG6LK6Q-wal str/utf8 x3; Default/IndexedDB/http_localhost_37257/DEBBANVL2RB5UIETYJAZOUN4WVEHKUDGAJTECNJXPW6BCNG6LK6Q-wal bigint-dec/utf8 x3; Default/IndexedDB/http_localhost_37257/DEBBANVL2RB5UIETYJAZOUN4WVEHKUDGAJTECNJXPW6BCNG6LK6Q-wal bytes-hex/utf8 x3]
+--- verdict ---
+PASS guarded: journal entry existed at submit stage (phase [submitted])
+PASS guarded: IndexedDB had records to inspect (3), so 0 is not an empty-store artefact
+PASS guarded: in-page dump marker hits = 0 (expect 0)
+PASS guarded: profile files marker hits while alive = 0 (expect 0)
+PASS guarded: profile files marker hits after SIGKILL = 0 (expect 0)
+PASS guarded: marker hits after restart+reconcile (dump + files) = 0 (expect 0)
+PASS guarded: IndexedDB files on disk are non-empty (127728 bytes)
+PASS control (plaintext store): in-page dump marker hits = 3 (expect >= 1)
+PASS control (plaintext store): profile-file marker hits alive/after SIGKILL = 9/9 (expect >= 1: the file scan can find them)
+ok browser plaintext: guarded 0 hits in IndexedDB dump, storages and profile files; control found markers

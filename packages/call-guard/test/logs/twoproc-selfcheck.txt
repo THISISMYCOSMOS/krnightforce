@@ -1,0 +1,109 @@
+# twoproc C-A5  2026-12-20T09:37:47.742Z
+# commit 56c49a9; src/ working tree: M ../../src/browser.ts  M ../../src/core/invariants.ts  M ../../src/guard.ts  M ../../src/index.ts
+# node v22.23.5, linux; seed 11; rounds 10; dir /tmp/twoproc-7YQUOm
+# SABOTAGE=create: self-check run with a deliberately broken journal wrapper; expected to FAIL
+# TTL 400 ms, margin 300 ms, waitMs 120, pollMs 10; behaviours now 60% late 20% never 10% fail 10% (unless forced)
+# children pid 21289 and 21291 (separate OS processes)
+
+## case 1: concurrent callTx
+round 2: FAIL
+  detector: {"kind":"peer-removed-live-entry","role":1,"pid":21291,"case":1,"round":2,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"dd8f4d9b-2c98-4b44-8a8a-5505b409ad00","phase":"reserved","now":"other id dbdade25 (reserved)","why":"pre-submit (reserved) entry of a live owner"}}
+  detector: {"kind":"callTx-unexpected-error","role":1,"pid":21291,"case":1,"round":2,"info":{"msg":"call-guard: journal entry 0f4e20882170… now belongs to another call; not written"}}
+round 3: FAIL
+  detector: {"kind":"peer-removed-live-entry","role":0,"pid":21289,"case":1,"round":3,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"01da1599-8490-4614-b617-d143aee7c950","phase":"reserved","now":"other id a9fc62aa (reserved)","why":"pre-submit (reserved) entry of a live owner"}}
+  detector: {"kind":"callTx-unexpected-error","role":0,"pid":21289,"case":1,"round":3,"info":{"msg":"call-guard: journal entry 0f4e20882170… now belongs to another call; not written"}}
+round 4: FAIL
+  psB: landed but not in stored history: 96620646
+  psB: 2 landed txs built on the same base (history length 6): two calls were open at once
+  detector: {"kind":"peer-removed-live-entry","role":1,"pid":21291,"case":1,"round":4,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"2ee5ed85-3bde-4161-8a41-bc1f976f1180","phase":"reserved","now":"other id 1453b95a (reserved)","why":"pre-submit (reserved) entry of a live owner"}}
+  detector: {"kind":"callTx-unexpected-error","role":1,"pid":21291,"case":1,"round":4,"info":{"msg":"call-guard: journal entry 0f4e20882170… now belongs to another call; not written"}}
+  detector: {"kind":"peer-removed-live-entry","role":1,"pid":21291,"case":1,"round":4,"info":{"where":"after callTx","key":"d414e813723f","myId":"4a843d4f-4141-4502-8ca8-01ef0b9f148c","phase":"submitted","now":"other id 978acb62 (reserved)","why":"landed but NOT saved"}}
+round 5: FAIL
+  journal not drained: submitted/dd219793 unreadable 0
+  psB: landed but not in stored history: 96620646,99035939
+  psB: 2 landed txs built on the same base (history length 6): two calls were open at once
+  psB: 2 landed txs built on the same base (history length 7): two calls were open at once
+  detector: {"kind":"peer-removed-live-entry","role":0,"pid":21289,"case":1,"round":5,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"7d859bc2-219d-4602-95b7-e8fd0eefc104","phase":"reserved","now":"other id 7dc1d63c (reserved)","why":"pre-submit (reserved) entry of a live owner"}}
+  detector: {"kind":"callTx-unexpected-error","role":0,"pid":21289,"case":1,"round":5,"info":{"msg":"call-guard: journal entry 0f4e20882170… now belongs to another call; not written"}}
+round 6: FAIL
+  psB: landed but not in stored history: 96620646,99035939,f2c4147a
+  psB: 2 landed txs built on the same base (history length 6): two calls were open at once
+  psB: 2 landed txs built on the same base (history length 8): two calls were open at once
+  psB: 2 landed txs built on the same base (history length 7): two calls were open at once
+  detector: {"kind":"peer-removed-live-entry","role":0,"pid":21289,"case":1,"round":6,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"1b94c000-2092-4a50-bca8-cf088b8ad148","phase":"reserved","now":"other id 882a9716 (reserved)","why":"pre-submit (reserved) entry of a live owner"}}
+  detector: {"kind":"callTx-unexpected-error","role":0,"pid":21289,"case":1,"round":6,"info":{"msg":"call-guard: journal entry 0f4e20882170… now belongs to another call; not written"}}
+  detector: {"kind":"peer-removed-live-entry","role":0,"pid":21289,"case":1,"round":6,"info":{"where":"after callTx","key":"d414e813723f","myId":"1250c772-9db3-4ae3-aef1-8758522ddafa","phase":"submitted","now":"other id 21af8acb (submitted)","why":"landed but NOT saved"}}
+round 7: FAIL
+  psA: landed but not in stored history: e8033b7d
+  detector: {"kind":"peer-removed-live-entry","role":1,"pid":21291,"case":1,"round":7,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"c067354f-2bf8-49d4-b838-69190769a823","phase":"reserved","now":"other id b88f7168 (reserved)","why":"pre-submit (reserved) entry of a live owner"}}
+  detector: {"kind":"callTx-unexpected-error","role":1,"pid":21291,"case":1,"round":7,"info":{"msg":"call-guard: journal entry 0f4e20882170… now belongs to another call; not written"}}
+  detector: {"kind":"peer-removed-live-entry","role":0,"pid":21289,"case":1,"round":7,"info":{"where":"before put(submitting)","key":"0f4e20882170","myId":"b88f7168-a7a6-4092-a4dc-1537a3db4289","phase":"built","now":"gone","why":"pre-submit (built) entry of a live owner"}}
+  detector: {"kind":"peer-removed-live-entry","role":1,"pid":21291,"case":1,"round":7,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"240b2f53-e70b-4184-8c4b-2eb957f7b525","phase":"reserved","now":"other id b88f7168 (submitted)","why":"pre-submit (reserved) entry of a live owner"}}
+  detector: {"kind":"callTx-unexpected-error","role":1,"pid":21291,"case":1,"round":7,"info":{"msg":"call-guard: journal entry 0f4e20882170… now belongs to another call; not written"}}
+round 8: FAIL
+  psA: landed but not in stored history: e8033b7d
+  psA: 2 landed txs built on the same base (history length 3): two calls were open at once
+  psB: landed but not in stored history: 96620646,99035939,f2c4147a
+  psB: 2 landed txs built on the same base (history length 6): two calls were open at once
+  psB: 2 landed txs built on the same base (history length 8): two calls were open at once
+  psB: 2 landed txs built on the same base (history length 7): two calls were open at once
+  detector: {"kind":"peer-removed-live-entry","role":1,"pid":21291,"case":1,"round":8,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"771b8b5b-7227-4ca7-9f02-291bbb81ef9a","phase":"reserved","now":"other id bb65d805 (reserved)","why":"pre-submit (reserved) entry of a live owner"}}
+  detector: {"kind":"callTx-unexpected-error","role":1,"pid":21291,"case":1,"round":8,"info":{"msg":"call-guard: journal entry 0f4e20882170… now belongs to another call; not written"}}
+  detector: {"kind":"peer-removed-live-entry","role":1,"pid":21291,"case":1,"round":8,"info":{"where":"after callTx","key":"d414e813723f","myId":"71bb7621-4e3e-4042-88b8-876c656381e8","phase":"submitted","now":"gone","why":"not landed (none) and before TTL+margin"}}
+round 9: FAIL
+  psA: landed but not in stored history: e8033b7d
+  psA: 2 landed txs built on the same base (history length 3): two calls were open at once
+  psB: landed but not in stored history: 96620646,99035939,f2c4147a
+  psB: 2 landed txs built on the same base (history length 6): two calls were open at once
+  psB: 2 landed txs built on the same base (history length 8): two calls were open at once
+  psB: 2 landed txs built on the same base (history length 7): two calls were open at once
+  detector: {"kind":"peer-removed-live-entry","role":0,"pid":21289,"case":1,"round":9,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"7af8f53a-1754-4050-9586-e33f7e50c5af","phase":"reserved","now":"other id c7b5b990 (reserved)","why":"pre-submit (reserved) entry of a live owner"}}
+  detector: {"kind":"callTx-unexpected-error","role":0,"pid":21289,"case":1,"round":9,"info":{"msg":"call-guard: journal entry 0f4e20882170… now belongs to another call; not written"}}
+round 10: FAIL
+  psA: landed but not in stored history: e8033b7d
+  psA: 2 landed txs built on the same base (history length 3): two calls were open at once
+  detector: {"kind":"peer-removed-live-entry","role":0,"pid":21289,"case":1,"round":10,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"69df6eb5-ed57-4c06-bc02-5e6586d58d2b","phase":"reserved","now":"other id f1e7c5c6 (reserved)","why":"pre-submit (reserved) entry of a live owner"}}
+  detector: {"kind":"callTx-unexpected-error","role":0,"pid":21289,"case":1,"round":10,"info":{"msg":"call-guard: journal entry 0f4e20882170… now belongs to another call; not written"}}
+  detector: {"kind":"peer-removed-live-entry","role":1,"pid":21291,"case":1,"round":10,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"f1e7c5c6-6467-434f-ada6-f20ddf9f6dab","phase":"reserved","now":"other id b0066388 (reserved)","why":"pre-submit (reserved) entry of a live owner"}}
+  detector: {"kind":"callTx-unexpected-error","role":1,"pid":21291,"case":1,"round":10,"info":{"msg":"call-guard: journal entry 0f4e20882170… now belongs to another call; not written"}}
+  detector: {"kind":"peer-removed-live-entry","role":0,"pid":21289,"case":1,"round":10,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"b0066388-4f8b-4028-ad1d-1e3a180c4325","phase":"reserved","now":"other id 3ff5b1dc (submitted)","why":"pre-submit (reserved) entry of a live owner"}}
+  detector: {"kind":"callTx-unexpected-error","role":0,"pid":21289,"case":1,"round":10,"info":{"msg":"call-guard: journal entry 0f4e20882170… now belongs to another call; not written"}}
+outcomes: call:error=12 call:pending=13 call:refused-busy=1 call:stored=14 housekeep rec:conflict=101 housekeep rec:dropped=4 housekeep rec:pending=57 housekeep rec:stored=3
+case 1 (concurrent callTx): 1/10 rounds clean
+
+## summary (seed 11)
+case 1 (concurrent callTx): 1/10 rounds clean
+txs on chain 24 (SucceedEntirely 21); detector hits: peer-removed-live-entry=16 callTx-unexpected-error=12
+RESULT: FAIL
+# twoproc C-A5  2026-12-20T09:37:47.723Z
+# commit 56c49a9; src/ working tree: M ../../src/browser.ts  M ../../src/core/invariants.ts  M ../../src/guard.ts  M ../../src/index.ts
+# node v22.23.5, linux; seed 12; rounds 15; dir /tmp/twoproc-UwOx68
+# SABOTAGE=remove: self-check run with a deliberately broken journal wrapper; expected to FAIL
+# TTL 400 ms, margin 300 ms, waitMs 120, pollMs 10; behaviours now 60% late 20% never 10% fail 10% (unless forced)
+# children pid 21290 and 21302 (separate OS processes)
+
+## case 3: callTx in one process while the other reconciles
+round 6: FAIL
+  detector: {"kind":"peer-removed-live-entry","role":0,"pid":21290,"case":3,"round":6,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"73b674fb-ce81-4dd9-a3df-3cbae242f9c0","phase":"reserved","now":"gone","why":"pre-submit (reserved) entry of a live owner"}}
+round 7: FAIL
+  detector: {"kind":"peer-removed-live-entry","role":1,"pid":21302,"case":3,"round":7,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"a4d6d1b3-bf12-4f39-87eb-1ce1a64bfe1b","phase":"reserved","now":"gone","why":"pre-submit (reserved) entry of a live owner"}}
+round 8: FAIL
+  detector: {"kind":"peer-removed-live-entry","role":0,"pid":21290,"case":3,"round":8,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"20a58eb2-2674-4814-b5c8-7f8b1cc83677","phase":"reserved","now":"gone","why":"pre-submit (reserved) entry of a live owner"}}
+round 9: FAIL
+  detector: {"kind":"peer-removed-live-entry","role":1,"pid":21302,"case":3,"round":9,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"2f75690f-10dc-419b-b73a-67d37eb59410","phase":"reserved","now":"gone","why":"pre-submit (reserved) entry of a live owner"}}
+round 11: FAIL
+  detector: {"kind":"peer-removed-live-entry","role":1,"pid":21302,"case":3,"round":11,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"44ff632f-b7e9-430c-8cd7-90bf9b4da7aa","phase":"reserved","now":"gone","why":"pre-submit (reserved) entry of a live owner"}}
+  detector: {"kind":"peer-removed-live-entry","role":1,"pid":21302,"case":3,"round":11,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"2cb2fe00-fe3c-44e5-9b7d-be13364ca4d7","phase":"reserved","now":"gone","why":"pre-submit (reserved) entry of a live owner"}}
+round 13: FAIL
+  detector: {"kind":"peer-removed-live-entry","role":1,"pid":21302,"case":3,"round":13,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"ec1e1d74-47bc-4225-bbb2-11d7da6e4242","phase":"reserved","now":"gone","why":"pre-submit (reserved) entry of a live owner"}}
+round 14: FAIL
+  detector: {"kind":"peer-removed-live-entry","role":0,"pid":21290,"case":3,"round":14,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"747a549b-431d-4aa7-b648-3fe253561b12","phase":"reserved","now":"gone","why":"pre-submit (reserved) entry of a live owner"}}
+round 15: FAIL
+  detector: {"kind":"peer-removed-live-entry","role":1,"pid":21302,"case":3,"round":15,"info":{"where":"before put(built)","key":"0f4e20882170","myId":"64372623-598e-4c75-bcbb-6ddebd8cbb9d","phase":"reserved","now":"gone","why":"pre-submit (reserved) entry of a live owner"}}
+outcomes: call:pending=10 call:refused-busy=16 call:stored=19 housekeep rec:dropped=8 housekeep rec:pending=127 housekeep rec:stored=2 rec:busy=74 rec:pending=157 rec:stored=19
+case 3 (callTx in one process while the other reconciles): 7/15 rounds clean
+
+## summary (seed 12)
+case 3 (callTx in one process while the other reconciles): 7/15 rounds clean
+txs on chain 27 (SucceedEntirely 21); detector hits: peer-removed-live-entry=9
+RESULT: FAIL

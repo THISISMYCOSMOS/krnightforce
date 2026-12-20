@@ -1,0 +1,20 @@
+indexer https://indexer.preview.midnight.network/api/v4/graphql
+start 2026-12-20T09:42:47.540Z
+head 622409 d1b04698dc02ca806843a1de19fde1090ce756a2b1db20a33917f85542b37d93
+known tx 007f9fb30075d014d7bc016dca6fc1b4a809c8931bfa1b87836f7be5f596b5c13f @ block 622403: {"__typename":"RegularTransaction","identifiers":["007f9fb30075d014d7bc016dca6fc1b4a809c8931bfa1b87836f7be5f596b5c13f","0078ec524f890b69de1f36db0910e5aacbe89becf396fbc618aa5dd187edf4d08d"],"transactionResult":{"status":"SUCCESS"}}
+PASS P2 unknown id: raw answer is explicit []: {"data":{"transactions":[]}}
+PASS P2 unknown id: observe() found===null: found=null time=2026-12-20T09:42:42.001Z
+PASS P1 known tx found with status: found={"txId":"007f9fb30075d014d7bc016dca6fc1b4a809c8931bfa1b87836f7be5f596b5c13f","status":"SucceedEntirely","blockHeight":622403} expected status=SucceedEntirely height=622403
+PASS P1 known tx found next to an unknown id: found={"txId":"007f9fb30075d014d7bc016dca6fc1b4a809c8931bfa1b87836f7be5f596b5c13f","status":"SucceedEntirely","blockHeight":622403}
+PASS P4 genesis hash readable (height 0): hash=3c096de209e06a1a8c52be7bda109ee8c891a42288c0a9db5495f9616dd13796 genesis()=3c096de209e06a1a8c52be7bda109ee8c891a42288c0a9db5495f9616dd13796 observe.network=3c096de209e06a1a8c52be7bda109ee8c891a42288c0a9db5495f9616dd13796
+P4 "two networks differ" needs a second network (devnet): not checked here (Preview only).
+  ..20/100 h=622425
+  ..40/100 h=622440
+  ..60/100 h=622453
+  transport retry 1 (TimeoutError: The operation was aborted due to timeout) -- not a premise result
+  ..80/100 h=622470
+  ..100/100 h=622483
+PASS P3 100 raw R1/R2 rounds: R2.head>=R1.height, same hash at H1, R1 monotonic: 0 violations, final height 622483
+PASS P3 100 observe() calls: no premise-check throw (head back / hash change / bad data): 0 premise throws ; transport failures (timeout, fail-closed as designed, not premise): 0 
+end 2026-12-20T09:50:54.597Z
+7/7 PASS
