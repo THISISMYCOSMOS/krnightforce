@@ -1,0 +1,31 @@
+# README.en.md 'Other outcomes' variants, run from installed tarball (/tmp/proof-kit-call-guard-0.1.0.tgz built in /tmp/call-guard-build), v22.23.5, 2026-12-20
+# try-call-guard.mjs = README.en.md example + the 4 one-line edits (precut / lost / LATER / DOWN)
+$ node try-call-guard.mjs precut
+reconcile: []
+(exit 1)
+$ node try-call-guard.mjs
+reconcile: [ 'dropped (never handed to the node)' ]
+private state: null / journal: 0 entries
+$ node try-call-guard.mjs lost
+reconcile: []
+(exit 1)
+$ node try-call-guard.mjs
+reconcile: [
+  'pending (not on chain yet; it can still land until 2026-12-20T15:49:38.602Z (chain time 2026-12-20T15:39:38.730Z))'
+]
+private state: null / journal: 1 entries
+$ LATER=1 node try-call-guard.mjs
+reconcile: [
+  'dropped (the indexer has none of its ids and chain time 2026-12-20T16:39:38.856Z is past its TTL 2026-12-20T15:49:38.602Z (+120 s): it can no longer land)'
+]
+private state: null / journal: 0 entries
+$ node try-call-guard.mjs cut
+reconcile: []
+node accepted the tx → cutting the process here
+(exit 1)
+$ DOWN=1 node try-call-guard.mjs
+reconcile: [ 'offline (no answer from the chain: fetch failed)' ]
+private state: null / journal: 1 entries
+$ node try-call-guard.mjs
+reconcile: [ 'stored (landed in block 1; saved)' ]
+private state: { votes: 1 } / journal: 0 entries

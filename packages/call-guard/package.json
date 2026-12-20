@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Keeps a Midnight contract call whole: journal before proving, settle after a cut-off submit.",
+  "license": "Apache-2.0",
   "main": "dist/src/index.js",
   "bin": {
     "call-guard": "dist/bin/call-guard.js"

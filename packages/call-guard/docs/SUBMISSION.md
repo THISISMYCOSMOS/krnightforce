@@ -42,7 +42,7 @@ midnight-js 6의 호출 한 번을 감싸요. 증명 **전에** 바뀔 비공개
 3. **Lace 지갑으로는 시험하지 않았어요.** 브라우저 시험도 시험 지갑을 연결했어요. midnight-js는 6.0.x에서만 시험했어요.
 4. **요령을 아는 33줄 일지와 갈린 칸은 하나뿐이고 칸당 1~4회예요.** 큰 차이(12/12 대 7/7)만 믿을 만해요. 직접 일지는 모델이 개발자 역할로 쓴 것이고, 3군 시험의 call-guard는 0.1.0이 아니라 0.0.2에 조회 시간 제한을 더한 판이에요. 저장 직후 죽음·부분 성공(FailFallible) 칸은 Preview에서 재현하지 못했어요. 가치는 코드 양보다 "어디서 적고 언제 버리나"라는 지식과 그것을 실제 망에서 시험한 기록이에요.
 5. **CI는 call-guard를 돌리지 않아요**(`.github/workflows/`에 `ci-proof-kit.yml`만 있음). 시험은 손으로 돌렸고 로그는 `test/logs/`에 있어요.
-6. 가상 사용자 시험은 대용 검증이고 사람 시험이 아니에요. 나머지 한계 15개는 README "한계" 절에 있어요.
+6. 가상 사용자 시험은 대용 검증이고 사람 시험이 아니에요. 한계 15개 전부는 README "한계" 절에 있어요(위 1–3·6과 겹침).
 
 ### 완료 기준
 **27개 중 27개 통과**(0.1.0, 열린 것 0개): [docs/CRITERIA-EVIDENCE.md](CRITERIA-EVIDENCE.md), 기준 정의 [docs/COMPLETION-CRITERIA.md](COMPLETION-CRITERIA.md).
@@ -63,7 +63,7 @@ midnight-js 6의 호출 한 번을 감싸요. 증명 **전에** 바뀔 비공개
 - **Without that mechanism the value disappears.** On Ethereum and Solana all contract/account state is on chain; the app just re-reads it. On Cardano the datum is public and known to the builder before submission, so there is no "save after finality" step. Chains with the same design, such as Miden, keep the gap; under the 12/20 R01 reading that is not a disqualifier. We describe it as "a gap that opens on every Midnight call", not as a problem unique to Midnight.
 
 ### What call-guard does
-It wraps one midnight-js 6 call. Before proving it writes the next private state, encrypted, to a journal; right before handing the transaction to the node it records the transaction id and TTL; after finality it saves and clears the entry. After a cut, `reconcile()` on the next run asks the indexer and saves or drops. Three rules: drop only when the chain proves it, never decide when the chain cannot be asked (`offline`), never overwrite a stored state that differs from the starting one (`conflict`). Entry points for Node (file journal) and the browser (IndexedDB + tab lock), plus a read-only `doctor` CLI. It is one implementation of the problem midnight-js #807 describes; the README says to use the official feature if it lands.
+It wraps one midnight-js 6 call. Before proving it writes the next private state, encrypted, to a journal; right before handing the transaction to the node it records the transaction id and TTL; after finality it saves and clears the entry. After an interruption (tab closed, crash, network loss), `reconcile()` on the next run asks the indexer and saves or drops. Three rules: drop only when the chain proves it, never decide when the chain cannot be asked (`offline`), never overwrite a stored state that differs from the starting one (`conflict`). Entry points for Node (file journal) and the browser (IndexedDB + tab lock), plus a read-only `doctor` CLI. It is one implementation of the problem midnight-js #807 describes; the README says to use the official feature if it lands.
 
 ### Numbers and sources
 | Number | Source |
@@ -92,7 +92,7 @@ It wraps one midnight-js 6 call. Before proving it writes the next private state
 3. **Not tested with the Lace wallet.** The browser tests also used a test wallet. Only midnight-js 6.0.x was tested.
 4. **Only one cell differs from an informed 33-line journal, with 1–4 runs per cell.** Only the large gap (12/12 vs 7/7) is solid. The hand-written journals were written by a model in a developer role, and the 3-arm call-guard was 0.0.2 plus an indexer timeout, not 0.1.0. The "die right after save" and partial-success (FailFallible) cells were not reproduced on Preview. The value is the knowledge of where to write and when to drop, tested on a real network, more than the amount of code.
 5. **CI does not run call-guard** (`.github/workflows/` has only `ci-proof-kit.yml`). Tests were run by hand; logs are in `test/logs/`.
-6. Virtual-user trials are agent stand-ins, not human tests. The other 15 limits are in the README "한계" section.
+6. Virtual-user trials are agent stand-ins, not human tests. All 15 limits (overlapping 1–3 and 6 above) are in the Korean README "한계" section; README.en.md has a 10-item summary.
 
 ### Completion criteria
 **27 of 27 pass** (0.1.0, 0 open): [docs/CRITERIA-EVIDENCE.md](CRITERIA-EVIDENCE.md); definitions in [docs/COMPLETION-CRITERIA.md](COMPLETION-CRITERIA.md).
