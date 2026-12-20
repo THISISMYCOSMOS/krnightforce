@@ -124,7 +124,7 @@
 
 2절 표의 "지금" 칸은 cb57545 때 모습 그대로 두고, 지금 상태는 여기에 적어요. 증거는 [CRITERIA-EVIDENCE.md](CRITERIA-EVIDENCE.md)에 있어요. F는 `f227fd1`이고, Fable F 검토를 반영한 F2(0.1.0-rc2)가 `a292298`(깨끗함)이에요. `src/`가 바뀌어 "F에서 다시" 기준(A1·A3·A5·R1·B1·B3·U1)은 F2 로그(`*-F2.txt`)로 다시 돌렸어요. 이어 Fable F2 권장(docs/FABLE-REVIEW-F2.md)을 반영한 F3(0.1.0-rc3)에서 `src/`가 다시 바뀌어 같은 7개(A1·A3·A5·R1·B1·B3·U1)를 F3 로그(`*-F3.txt`)로 다시 돌렸어요. 이어 Codex Astra 검토 분류(docs/CODEX-ASTRA-TRIAGE.md)를 반영한 F4(0.1.0-rc4, `97965a6`: 계정 범위 I27, 인덱서 구간·호출 정보, 브라우저 경우 7·8, 21초 구간 이름 정정, `FailFallible` 안내)에서 `src/`가 다시 바뀌어 같은 7개를 F4 로그(`*-F4.txt`)로 다시 돌렸어요. 이어 Fable의 rc4 검토(docs/FABLE-REVIEW-F4.md: 보류, 필수 1·권장 8)를 반영한 F5(0.1.0-rc5: 올림 검사 닫힌 실패, `callInfo`가 던지지 않음, 다른 계정 `force`에 `allowOtherScope`, `scope` 양방향 전제 문서, 모델 올림 시나리오)에서 `src/`가 다시 바뀌어 같은 7개와 R2(Preview·devnet, rc5 조회)를 F5 로그(`*-F5.txt`)로 다시 돌렸어요. 나머지 devnet·Preview 줄은 2부(61ff2ce)·앞선 기록이에요(줄마다 본 커밋은 CRITERIA-EVIDENCE.md).
 
-**27개 중 26개 통과. 열린 것 1개: C-A6**(Fable의 rc4 검토는 보류·필수 1개였고 rc5에서 고침; Fable의 확인 대기). 본 커밋: 0.1.0-rc5(35958af 위의 커밋. 앞선 판 97965a6, 0.1.0-rc4). 미통과 0개.
+**27개 중 27개 통과. 열린 것 0개.** C-A6은 `docs/FABLE-REVIEW-F5.md`(0dc8493, 코드 695617b)가 "채택, 코드 필수 0개"로 닫았어요. 본 커밋: 0.1.0-rc5(35958af 위의 커밋. 앞선 판 97965a6, 0.1.0-rc4). 미통과 0개.
 
 | ID | 지금 | 닫으려면 |
 |---|---|---|
@@ -133,7 +133,7 @@
 | C-A3 | 통과(12/12, 덤 21/21(X19–X21 새로), `mutants-F5.txt`) | — |
 | C-A4 | 통과(필수 1–5 시험이 `npm test` 안) | — |
 | C-A5 | 통과(3경우 50/50, 씨앗 7개, `twoproc-F5.txt` 포함) | — |
-| C-A6 | **열림**(Fable의 rc4 검토 FABLE-REVIEW-F4.md: 보류, 필수 1개 = 올림 검사가 읽기 실패를 삼킴. rc5에서 고침(시험 2줄·변이 X19·README 한계 14), 권장 1–8 반영. 앞선 통과: FABLE-REVIEW-F2.md 채택, e843dad·rc2) | Fable이 rc5에서 필수 1이 닫혔음을 확인해 "채택·필수 0"을 문서로 남김 |
+| C-A6 | 통과(Fable F5 검토 `docs/FABLE-REVIEW-F5.md`: "채택, 코드 필수 0개", 0dc8493/코드 695617b. F4 검토 FABLE-REVIEW-F4.md의 필수 1(올림 검사가 읽기 실패를 삼킴)은 rc5에서 고쳐 닫힘 확인. 앞선 통과: FABLE-REVIEW-F2.md 채택, e843dad·rc2) | — |
 | C-R1 | 통과(0.1.0-rc5 작업 트리, 5/5, 찬3 반1, 남은 일지 0, `devnet-F5.txt`. 앞선 기록 `devnet-F4.txt`(rc4), `devnet-F3.txt`(rc3), `devnet-F2.txt`(rc2), `devnet-F.txt`(61ff2ce)) | — |
 | C-R2 | 통과(Preview 8/8 `indexer-live-F5.txt`(rc5 조회 100회, 읽기만, F4 권장 7), 로컬 devnet 8/8 `indexer-live-devnet-F5.txt`(rc5 조회), 둘 다 `SUCCESS` 거래에 `segments: null`, 두 망 제네시스 다름(`indexer-live-devnet.txt`)) | — |
 | C-B1 | 통과(8/8, `browser-B3-F5.txt`; 경우 7 한 프로필 두 계정, 8 `reconcile` 도중 새로고침) | — |
