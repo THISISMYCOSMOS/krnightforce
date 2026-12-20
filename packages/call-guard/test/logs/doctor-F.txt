@@ -1,0 +1,15 @@
+# T13 F 재실행 — 작업트리(f878a55+): src/ 는 f878a55와 같음(git diff --quiet HEAD -- src), 바뀐 것은 README/DESIGN/DEMO/package.json(scripts·files)뿐. node v22.23.5, linux. 2026-12-20
+### 2026-12-20T10:23:44Z node test/doctor.unit.ts
+ok doctor --indexer: one line each for pending, other network, never sent, unreadable
+ok doctor without --indexer: one line each, network of each entry shown, marked not checked
+ok doctor with an unreachable indexer: "no answer" per sent entry, exit 0
+ok doctor on an empty folder: one "nothing journaled" line, no salt written
+ok doctor on entries without a salt file: unreadable, no salt written
+ok short/missing password, bad usage, missing folder: friendly message, exit 2, no stack; wrong password: all unreadable
+ok doctor on stuck entries (broken TTL, no tx ids): one line each with the reason and the discard(key, { force: true, reason }) hint
+ok read-only: 14 paths in 4 journal folders unchanged (sha256, size, mode, mtime) after 13 doctor runs
+
+real	0m1.978s
+user	0m2.196s
+sys	0m0.374s
+exit=0

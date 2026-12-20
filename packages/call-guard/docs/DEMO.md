@@ -1,7 +1,7 @@
 # call-guard 2분 데모 대본
 
 작성: T9 갈래, 2026-12-20. 끝 기준은 [COMPLETION-CRITERIA.md](COMPLETION-CRITERIA.md)의 **C-D3**이에요.
-상태: **대본과 스크립트는 있음, 녹화는 아직 안 함.** 숫자 장면의 값은 자리 표시(`〔T13〕`)이고 T13이 로그에서 채워요.
+상태: **대본과 스크립트는 있음, 녹화는 아직 안 함.** 숫자 장면의 값은 T13이 로그에서 채웠어요(2026-12-20, C-H1 대조표: `docs/CRITERIA-EVIDENCE.md`).
 
 ## 1. 한 줄 요약
 
@@ -45,11 +45,11 @@
 <!-- numbers:start -->
 | 항목 | 값 | 근거 (파일:줄) |
 |---|---|---|
-| 실제 devnet 브라우저 시험 (탭 충돌·브라우저 강제 종료·증명 전 끊김·대조군) | 〔T13〕 | 〔T13: test/logs/browser-devnet-B4.txt〕 |
-| 다시 연 뒤 정리(reconcile) 판정 시간 | 〔T13〕 | 〔T13: test/logs/browser-devnet-B4.txt〕 |
-| 증명 포함 호출 한 번 (일지 → 정리) | 〔T13〕 | 〔T13: test/logs/browser-devnet-B4.txt〕 |
-| 단위·속성 시험 | 〔T13〕 | 〔T13: F에서 다시 돌린 npm test 로그〕 |
-| 비교 시험 (기본 SDK 대 call-guard) | 〔T13〕 | 〔T13: T12 결과, COMPLETION-CRITERIA.md V절〕 |
+| 실제 devnet 브라우저 시험 (탭 충돌·브라우저 강제 종료·증명 전 끊김·대조군) | 11/11 통과, 최종 집계 찬3 반1 (대조군 표 1개 분실) | test/logs/browser-devnet-B4.txt:37, :51 |
+| 다시 연 뒤 정리(reconcile) 판정 시간 | 0.01–0.02초 | test/logs/browser-devnet-B4.txt:53 |
+| 증명 포함 호출 한 번 (일지 → 정리) | 23.1–24.9초 (제출 → 저장 약 1초) | test/logs/browser-devnet-B4.txt:53 |
+| 단위·속성 시험 | ok 111줄, not ok 0줄 | test/logs/npm-test-F.txt |
+| 비교 시험 (기본 SDK 대 call-guard, Preview, 0.1.0 이전 판) | 기본 SDK 12/12 분실, call-guard 13/13 복구 | test/logs/preview-RESULT.md:4 |
 <!-- numbers:end -->
 
 ## 5. 끊는 시점 (고정)
@@ -90,7 +90,7 @@ RECORD=demo/out/demo.mp4 xvfb-run -a -s "-screen 0 1920x1080x24" node demo/run.t
 node demo/run.ts
 ```
 
-- 사전 준비(배포, 투표 열기, 투표자 3명 등록)에 약 2분이 걸리고 이 부분은 녹화하지 않아요. 로그에 `REC START`가 찍힌 순간부터 녹화 구간이에요.
+- 사전 준비(배포, 투표 열기, 투표자 3명 등록)는 리허설 기록이 아직 없어요. B4 기록으로 어림하면 약 2분 반이에요(배포·초기화 75초 + 투표자 한 명당 약 24초, `test/logs/browser-devnet-B4.txt:94–106`). 이 부분은 녹화하지 않아요. 로그에 `REC START`가 찍힌 순간부터 녹화 구간이에요.
 - 시간 조절: `INTRO_S`, `CUT_WAIT_S`, `HOLD_S`, `NUM_S`(초). 화면 크기: `DEMO_W`, `DEMO_H`.
 - 끝나면 PASS/FAIL 3줄(장면 1, 2, 3)과 `REC END …s`가 나오고, 로그가 `demo/out/demo-run-<시각>.txt`에 남아요. 하나라도 FAIL이면 종료 코드 1이고 "do not use this recording"이 찍혀요.
 

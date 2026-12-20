@@ -1,0 +1,15 @@
+# T13 F 재실행 — 작업트리(f878a55+): src/ 는 f878a55와 같음(git diff --quiet HEAD -- src), 바뀐 것은 README/DESIGN/DEMO/package.json(scripts·files)뿐. node v22.23.5, linux. 2026-12-20
+# PLAYWRIGHT_PATH=/opt/node-tools/node_modules/playwright/index.js (Playwright 1.63.0, chromium-1243)
+### 2026-12-20T10:23:46Z node test/browser/run.ts
+1 normal tab close: journal after restart [submitted] -> reconcile stored -> votes 1
+2 reload: journal after restart [submitted] -> reconcile stored -> votes 1
+3 renderer crash: journal after restart [submitted] -> reconcile stored -> votes 1
+4 whole browser SIGKILL, same profile: journal after restart [submitted] -> reconcile stored -> votes 1
+5 two tabs at once: [stored:SucceedEntirely] [busy] -> votes 1
+6 reconcile in tab 2 during tab 1's call: busy -> tab 1 still stores, votes 2
+ok browser: 6 trials passed (Chromium chromium-1243)
+
+real	0m17.402s
+user	0m3.530s
+sys	0m1.448s
+exit=0

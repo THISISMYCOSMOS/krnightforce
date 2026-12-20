@@ -11,6 +11,9 @@
   "scripts": {
     "test": "node test/hash.unit.ts && node test/settle.unit.ts && node test/journal.unit.ts && node test/journal-xproc.unit.ts && node test/twoproc/repro-empty-create.ts && node test/twoproc/repro-stale-remove.ts && node test/idb.unit.ts && node test/calltx.unit.ts && node test/invariants.prop.ts && node test/doctor.unit.ts && node test/browser-bundle.check.ts && tsc -p tsconfig.core.json",
     "test:browser": "node test/browser/run.ts",
+    "test:browser-plaintext": "node test/browser/plaintext.ts",
+    "test:twoproc": "node test/twoproc/twoproc.ts",
+    "test:mutants": "node test/mutants.ts",
     "build": "node test/pack/build.mjs",
     "prepack": "node test/pack/build.mjs"
   },
@@ -54,6 +57,6 @@
     "dist",
     "README.md",
     "DESIGN.md",
-    "docs"
+    "docs/*.md"
   ]
 }

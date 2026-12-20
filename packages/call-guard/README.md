@@ -15,16 +15,17 @@ midnight-js #807(Durable Transactions)이 이 문제를 다루고 있고, call-g
 
 ## 설치
 
-아직 npm에 공개하지 않았어요. 저장소에서 꾸러미 파일(tgz)을 만들어 설치해요.
+아직 npm에 공개하지 않았어요. 저장소에서 꾸러미 파일(tgz)을 만들어 설치해요. 저장소 폴더 안에서 빌드하면 `node_modules/`·`dist/`가 저장소에 생기니(둘 다 `.gitignore`에 있어 커밋되지는 않아요), 저장소를 깨끗하게 두려면 꾸러미 폴더를 임시 폴더에 복사해서 빌드해요.
 
 ```sh
-cd krnightforce/packages/call-guard           # 저장소 안의 이 꾸러미 폴더
+cp -r krnightforce/packages/call-guard /tmp/call-guard-build   # 저장소 안의 이 꾸러미 폴더를 복사(그 자리에서 해도 돼요)
+cd /tmp/call-guard-build
 npm install                                   # 빌드 도구(tsc 등) 설치
 npm pack --pack-destination /tmp              # prepack이 dist/를 빌드하고 /tmp/proof-kit-call-guard-0.1.0-rc1.tgz를 만듦
 cd <내 DApp 폴더> && npm install /tmp/proof-kit-call-guard-0.1.0-rc1.tgz
 ```
 
-- `--pack-destination`을 빼면 tgz가 꾸러미 폴더에 생겨요. 파일 이름의 `proof-kit-call-guard`는 npm이 `@proof-kit/call-guard`를 파일 이름으로 바꾼 것이고, import는 `@proof-kit/call-guard`예요.
+- `--pack-destination`은 아무 폴더나 돼요. 빼면 tgz가 꾸러미 폴더에 생겨요. 파일 이름의 `proof-kit-call-guard`는 npm이 `@proof-kit/call-guard`를 파일 이름으로 바꾼 것이고, import는 `@proof-kit/call-guard`예요.
 - 필요 조건: Node 22.18 이상. peer 의존성 `@midnightntwrk/midnight-js-contracts` ^6.0.0, `@midnightntwrk/ledger-v9`. npm 7 이상은 peer 의존성을 자동으로 깔아요(DApp에 이미 있으면 그걸 써요). `node_modules`에 `@midnight-ntwrk/…`(하이픈 있는 철자, 예: `compact-runtime`)도 보이는데, midnight-js가 스스로 끌어오는 꾸러미라 정상이에요.
 - 시험한 midnight-js는 6.0.x뿐이에요. `^6.0.0` 범위로 6.1 이상이 깔릴 수 있지만 그 판은 시험하지 않았어요.
 - 설치 확인: `CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <일지 폴더>` (읽기만 함)
@@ -82,7 +83,7 @@ const sdk = {
   async createUnprovenCallTx(_providers, o) {                       // 증명 전 거래 + 새 비공개 상태
     const cur = (await providers.privateStateProvider.get(o.privateStateId)) ?? { votes: 0 };
     return { private: { nextPrivateState: { votes: cur.votes + 1 },
-      unprovenTx: { id: randomBytes(32).toString('hex'), ttl: Date.now() + 600_000 } } };
+      unprovenTx: { id: randomBytes(32).toString('hex'), ttl: Date.now() + 600_000 } } }; // ttl: 밀리초 시각(지금+10분)
   },
   async submitTxAsync(p, o) { return p.midnightProvider.submitTx(o.unprovenTx); }, // 증명·서명은 생략
   inspect: (tx) => ({ txIds: [tx.id], ttl: tx.ttl, zswap: [], dust: [] }),         // 거래 번호(16진수)와 TTL(ms)
@@ -114,7 +115,14 @@ callTx: { txId: '936a0d99…53b7ef', status: 'SucceedEntirely', blockHeight: 2 }
 비공개 상태: { votes: 2 } / 일지: 0 건
 ```
 
+- 이 예시에는 `providers.config.ttlSeconds`가 없어요. 진짜 midnight-js는 `ttlSeconds`(초)로 거래의 TTL을 정하고, call-guard는 그 거래에서 TTL을 밀리초 시각으로 읽어요. 이 예시에서는 가짜 SDK가 거래를 직접 만들면서 TTL을 밀리초 시각(`Date.now() + 600_000`, 지금부터 10분)으로 넣고 `inspect`가 그 값을 돌려줘서 `ttlSeconds`가 필요 없어요. `ttlSeconds: 600`과 `ttl: Date.now() + 600_000`은 같은 10분이에요.
+
 첫 실행은 거래가 "체인"에 들어간 뒤 저장 전에 죽어요. 일반 SDK라면 여기서 `votes: 1`을 잃어요. 다시 실행하면 일지와 체인을 맞춰 `stored`가 돼요. 다시 하려면 `journal/`, `fake-chain.json`, `fake-state.json`을 지워요. `MemoryJournalStore`(메모리 일지)는 프로세스가 끝나면 사라지니, 재시작을 흉내 내려면 위처럼 `FileJournalStore`를 써요.
+
+다른 결과도 이 예시를 한두 줄 고쳐서 볼 수 있어요(새로 하기 전에 위 파일 셋을 지워요).
+
+- `dropped`: 가짜 SDK의 `submitTxAsync` 첫 줄에 `if (mode === 'precut') process.exit(1);`을 넣고 `node try-call-guard.mjs precut`(노드에 넘기기 전 끊김) → `node try-call-guard.mjs`. `reconcile: [ 'dropped (never handed to the node)' ]`, 비공개 상태 `null`, 일지 0건이에요.
+- `offline`: `chain.observe` 첫 줄에 `if (process.env.DOWN) throw new Error('fetch failed');`를 넣고 `node try-call-guard.mjs cut` → `DOWN=1 node try-call-guard.mjs`. `reconcile: [ 'offline (no answer from the chain: fetch failed)' ]`이고 일지 1건이 남아요. `DOWN` 없이 다시 실행하면 `stored`예요.
 
 가짜를 진짜로 바꿀 때:
 
@@ -125,6 +133,7 @@ callTx: { txId: '936a0d99…53b7ef', status: 'SucceedEntirely', blockHeight: 2 }
 | `providers.midnightProvider.submitTx` | 지갑(midnight-js `midnightProvider`). call-guard는 이 호출 하나만 감싸서 보내기 **직전에** 거래 번호와 TTL을 일지에 적어요 |
 | 나머지 providers | 가짜에는 없지만 진짜에선 midnight-js가 써요(`zkConfigProvider`, `proofProvider`, `walletProvider`, `publicDataProvider`, `config`). call-guard는 그대로 넘겨요 |
 | `sdk` | 빼요. call-guard가 `createUnprovenCallTx`·`submitTxAsync`(midnight-js-contracts)와 `Transaction`(ledger-v9)을 불러와요 |
+| `callTx`의 `contractAddress: 'c1'`, `args: []` | 진짜 계약 주소와 회로 인자, 그리고 `compiledContract`(아래 "Node" 참고) |
 
 ## 쓰는 법
 
@@ -156,7 +165,7 @@ import { createCallGuard, FileJournalStore, PendingCallError, CallNotStoredError
 const providers = { /* 기존 midnight-js providers */ config: { networkId: 'preview', ttlSeconds: 600 } }; // 로컬 devnet은 'undeployed'
 const guard = createCallGuard(providers, {
   journal: new FileJournalStore('./call-guard-journal', password), // 비밀번호 12자 이상. 짧으면 여기서 Error
-  indexerUri: 'https://indexer.example/api/v4/graphql',
+  indexerUri: 'https://indexer.preview.midnight.network/api/v4/graphql', // 로컬 devnet: 'http://localhost:8088/api/v4/graphql'
 });
 
 const results = await guard.reconcile(); // 앱 시작 때 한 번: 지난번에 끊긴 호출 정리
@@ -173,6 +182,9 @@ try {
 }
 ```
 
+- 인덱서 주소: 시험에 쓴 값은 Preview `https://indexer.preview.midnight.network/api/v4/graphql`, 로컬 devnet(이 저장소의 `test/devnet/devnet.yml`, 인덱서 포트 8088) `http://localhost:8088/api/v4/graphql`이에요. DApp이 midnight-js `indexerPublicDataProvider`에 넘기는 http 주소(웹소켓 `…/ws`가 아닌 쪽)와 같은 값이에요. 다른 망의 주소는 그 망의 Midnight 안내에서 찾아요.
+- `compiledContract`: call-guard가 만드는 게 아니라 DApp이 이미 `submitCallTx`에 넘기던 값을 그대로 넘겨요. 시험에서는 compactc가 만든 계약 꾸러미로 `CompiledContract.make('Voting', Contract).pipe(CompiledContract.withWitnesses(witnesses), CompiledContract.withCompiledFileAssets(zk폴더))`(`@midnightntwrk/midnight-js-protocol/v9/compact-js`)를 썼어요. 만드는 법은 midnight-js·Compact 문서 몫이에요.
+
 기존 DApp에 끼우는 변경은 `submitCallTx`를 부르는 곳 하나 기준 추가 12줄, 삭제 1줄이에요(import 1, guard 만들기 4, `reconcile()` 1, `submitCallTx` 줄 바꿈 +1/−1, try/catch 5; 마지막 분기를 `throw e`로 둔 경우). 위 예처럼 `InvariantError`와 "보내지 않음"을 따로 다루면 추가 13줄이에요. 화면 처리 코드, 일지 비밀번호를 고르고 보관하는 코드, `package.json` 1줄은 빼고 센 숫자예요. 줄별 diff는 꾸러미에는 없고 저장소의 [`packages/call-guard/test/pack/ADOPT.md`](https://github.com/THISISMYCOSMOS/krnightforce/blob/claude/project-thread-m2hx9r/packages/call-guard/test/pack/ADOPT.md)에 있어요.
 
 ### 브라우저
@@ -182,7 +194,7 @@ import { createCallGuard, IndexedDbJournalStore } from '@proof-kit/call-guard/br
 
 const guard = createCallGuard(providers, {
   journal: new IndexedDbJournalStore('my-dapp', password),
-  indexerUri: INDEXER_GRAPHQL_URL,
+  indexerUri: INDEXER_GRAPHQL_URL, // 위 "Node"의 인덱서 주소와 같음
 });
 await guard.reconcile();
 // 이후는 Node와 같음
@@ -242,7 +254,7 @@ CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer <url>]
 
 ## 결과 9종
 
-`reconcile()` 결과의 `outcome`과 `CallNotStoredError.outcome`이 내는 값이에요(`busy`·`unreadable`은 `reconcile()`에서만 나와요). "최종 사용자 문구"는 예시이고, "꼭 필요한 화면"은 빠지면 사용자가 상태를 잃거나 헷갈리는 것이에요.
+`reconcile()` 결과의 `outcome`과 `CallNotStoredError.outcome`이 내는 값이에요(`busy`·`unreadable`은 `reconcile()`에서만 나와요). "최종 사용자 문구"는 예시이고, "꼭 필요한 화면"은 빠지면 사용자가 상태를 잃거나 헷갈리는 것이에요. 결과의 `detail`(예: `landed in block 1; saved`, `never handed to the node`)과 오류 메시지는 개발자용 영어 문장이고 바뀔 수 있어요. 최종 사용자 화면에는 그대로 보이지 말고 `outcome` 값으로 고른 문구를 보여요(`detail`은 기록·지원용).
 
 | 결과 | 뜻 | 일지 | DApp이 할 일 | 최종 사용자 문구(예) | 꼭 필요한 화면 |
 |---|---|---|---|---|---|
@@ -278,7 +290,7 @@ CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer <url>]
 3. **midnight-js 6.0.x에서만 시험했어요.**
 4. **약 21초라는 틈은 testkit 지갑, 계약 1개, 끊김 없는 5회 기준이에요.** Lace가 더 빨리 돌려주면 줄 수 있어요. 로컬 devnet에서는 제출 뒤 저장까지 약 1초였어요.
 5. **다른 기기에서 바꾼 비공개 상태는 감지하지 못해요.** 한 기기의 일지와 저장소만 봐요.
-6. **부하 분산기 뒤에 높이가 다른 인덱서 복제본이 여럿이면** 착지한 거래를 "없음"으로 볼 수 있는 틈이 남아요. `indexerUri`를 인덱서 하나(또는 고정 세션)로 두면 없어져요. 이런 인덱서로는 시험하지 않았어요. 인덱서의 두 전제(블록과 그 거래를 함께 넣음, 높이가 줄지 않음)도 실제 인덱서로 시험하지 않았어요.
+6. **부하 분산기 뒤에 높이가 다른 인덱서 복제본이 여럿이면** 착지한 거래를 "없음"으로 볼 수 있는 틈이 남아요. `indexerUri`를 인덱서 하나(또는 고정 세션)로 두면 없어져요. 이런 인덱서로는 시험하지 않았어요. 인덱서의 전제(착지한 거래는 결과와 함께 찾음, 없는 번호는 명시적 빈 답, 연속 100회 높이가 줄지 않고 같은 높이의 해시가 같음, 제네시스 해시가 읽힘)는 Preview 인덱서 하나로만 확인했어요(`test/logs/indexer-live.txt`, 7/7).
 7. **전원 차단·OS 충돌은 시험하지 않았어요.** 파일 일지는 fsync 순서까지만 시험으로 봤고, 디스크에 닿는지는 OS·파일 시스템 전제예요. 디렉터리 fsync를 못 하는 플랫폼에서는 전원 차단 때 이름 바꾸기가 사라질 수 있어요. 잠금 파일(`.lock`·`.hold`)은 fsync하지 않아요(충돌 뒤엔 주인 없는 잠금으로 깨져요).
 8. **가상 사용자 시험은 대용 검증이에요.** README와 꾸러미만 받은 에이전트가 끼워 본 시험이고 사람 시험이 아니에요({{C-U3 결과}}).
 9. **조사한 제3자 DApp 26개 중 일지가 꼭 필요한 건 6개예요.** 나머지는 상태가 체인에 다 있거나, 비밀을 주 비밀에서 파생하면 일지 없이 풀려요(DESIGN.md).
@@ -286,7 +298,7 @@ CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer <url>]
 불변 조건 문서(docs/INVARIANTS.md)에 적힌 남은 틈, 전부:
 
 여러 프로세스가 같은 일지를 쓸 때
-- **같은 파일 일지 폴더**를 쓰는 OS 프로세스 둘은 막아요(키별 `hold`·작업 잠금, 두 프로세스 시험 3경우 × 50회 × 씨앗 2개 모두 50/50). 아래는 막지 않거나 시험하지 않았어요.
+- **같은 파일 일지 폴더**를 쓰는 OS 프로세스 둘은 막아요(키별 `hold`·작업 잠금, 두 프로세스 시험 3경우 × 50회 × 씨앗 3개 모두 50/50). 아래는 막지 않거나 시험하지 않았어요.
 - 프로세스마다 **다른 일지 폴더**로, 또는 `hold`가 없는 직접 만든 `JournalStore`로 같은 비공개 상태 저장소를 쓰면 프로세스 사이 겹침을 못 막아요.
 - 앱이 guard 밖에서 비공개 상태 저장소에 직접 쓰면 `conflict`로 잡히지만, 읽고 쓰는 사이의 짧은 창은 남아요.
 - **다른 호스트(NFS 같은 네트워크 파일 시스템)** 의 잠금은 주인이 살았는지 못 봐서 한도 뒤에 깨요: `hold`는 `holdStaleMs`(기본 30분), 작업 잠금은 30초. 그보다 오래 멈춘 호출이 있으면 겹칠 수 있어요.
@@ -303,7 +315,7 @@ CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer <url>]
 - 제출 전 손상된 항목을 `force`로 지우는 순간 다른 프로세스가 같은 호출을 만들고 있었다면, 그 호출이 항목을 다시 만들어요. 잃는 것은 없지만 겹침 검사(`create`)를 거치지 않아요.
 - 직접 만든 `ChainReader`가 답에 `network`를 주지 않으면 망이 적힌 항목은 영원히 `offline`이에요(안전한 쪽).
 - 제출 전 실패나 죽은 주인의 예약을 넘겨받으며 지운 항목에는 `settled` 사건이 없어요(화면·측정이 그 경우를 못 봐요. 안전 문제는 아님).
-- IndexedDB 일지에 평문이 남지 않는다는 건 코드 읽기로만 확인했어요. DApp이 자기 `JournalStore`를 직접 읽으면 평문 후보 상태를 볼 수 있어요(guard 밖).
+- IndexedDB 일지에 평문이 남지 않는다는 건 실제 Chromium 프로필 파일 전체에서 표식 문자열을 찾아 0건으로 확인했어요(암호화를 끈 대조 실행에서는 찾힘, `test/logs/browser-plaintext-F.txt`). Chromium 한 판(1243)에서만 봤어요. DApp이 자기 `JournalStore`를 직접 읽으면 평문 후보 상태를 볼 수 있어요(guard 밖).
 
 안 하는 일: 백업·기기 이동(Passport SDK 몫), 서명 키, 배포(deploy) 감싸기, 검증키 검사(midnight-js 6.0.0이 증명 전에 막음), 일지 없이 이미 잃은 상태 되살리기.
 
@@ -320,9 +332,12 @@ CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer <url>]
 
 | 시험 | 환경 | 결과 | 기록 |
 |---|---|---|---|
-| `npm test` | 가짜 SDK·체인, 판정·예외 경로·일지·불변 조건(속성·모델) | ok 111줄, not ok 0줄 (cd83ca5) | 명령 출력 |
-| 두 OS 프로세스, 같은 파일 일지 | 실제 프로세스 2개, 같은 일지 폴더·저장소, 가짜 체인. (1) 동시 `callTx` (2) 동시 `reconcile` (3) 한쪽 `callTx` 중 다른 쪽 `reconcile` | 3경우 × 씨앗 2개 모두 50/50: 착지한 상태 덮어쓰기 0, 남의 새 일지 지움 0, 착지한 거래 버림 0 | `test/logs/twoproc-fixed.txt`, `test/logs/twoproc-fixed2.txt` |
-| 실제 Chromium 종료 4종 + 두 탭 (`npm run test:browser`) | Chromium 1243, 가짜 체인 | 6/6: 정상 닫기·새로고침·렌더러 크래시·브라우저 강제 종료 모두 `stored`, 두 탭 동시 호출은 하나만 통과, 다른 탭 호출 중 `reconcile`은 `busy` | `test/logs/browser-B3.txt` |
+| `npm test` | 가짜 SDK·체인, 판정·예외 경로·일지·불변 조건(속성·모델) | ok 111줄, not ok 0줄. 모델 단독 30000개(`FC_RUNS=30000 FC_ONLY=model`) 통과 | `test/logs/npm-test-F.txt` |
+| 망가뜨리기 (`npm run test:mutants`) | 불변 조건 문서가 적은 망가뜨리기 12가지를 코드 사본에 하나씩 넣고 시험을 돌림 | 12/12를 시험이 잡음 (덤 13/13) | `test/logs/mutants-F.txt` |
+| 두 OS 프로세스, 같은 파일 일지 | 실제 프로세스 2개, 같은 일지 폴더·저장소, 가짜 체인. (1) 동시 `callTx` (2) 동시 `reconcile` (3) 한쪽 `callTx` 중 다른 쪽 `reconcile` | 3경우 × 씨앗 3개 모두 50/50: 착지한 상태 덮어쓰기 0, 남의 새 일지 지움 0, 착지한 거래 버림 0 | `test/logs/twoproc-fixed.txt`, `test/logs/twoproc-fixed2.txt`, `test/logs/twoproc-F.txt` |
+| 실제 Chromium 종료 4종 + 두 탭 (`npm run test:browser`) | Chromium 1243, 가짜 체인 | 6/6: 정상 닫기·새로고침·렌더러 크래시·브라우저 강제 종료 모두 `stored`, 두 탭 동시 호출은 하나만 통과, 다른 탭 호출 중 `reconcile`은 `busy` | `test/logs/browser-B3-F.txt` |
+| 브라우저 일지 평문 (`npm run test:browser-plaintext`) | Chromium 1243, 표식 문자열을 담은 비공개 상태로 제출 단계까지 | IndexedDB·프로필 파일 전체에서 표식 0건(살아 있을 때, 강제 종료 뒤, 다시 연 뒤). 암호화를 끈 대조 실행은 찾힘 | `test/logs/browser-plaintext-F.txt` |
+| 실제 인덱서 전제 (읽기만) | Preview 인덱서, `indexerChain` | 7/7: 착지한 거래 찾음, 없는 번호는 명시적 `[]`, 연속 100회 높이·해시 어긋남 0, 제네시스 해시 읽힘. 두 망 비교는 안 함 | `test/logs/indexer-live.txt` |
 | 브라우저 + 실제 로컬 devnet | 페이지 안에서 midnight-js·ledger WASM·IndexedDB 일지, 남이 만든 투표 DApp | 11/11: 제출 직후 탭 크래시·브라우저 강제 종료 → 다시 열면 `stored`, 증명 전 끊김 → `dropped`, 끊김 없음 정상. 일반 SDK 대조는 표 분실. 최종 집계 찬3 반1 | `test/logs/browser-devnet-B4.txt` |
 | Node + 실제 로컬 devnet | 남이 만든 투표 DApp | 5/5: 일반 SDK 끊김은 표 분실, call-guard 제출 뒤 끊김·인덱서 연결 끊김은 `stored`, 보내기 전 끊김은 `dropped`, 끊김 없음 정상. 찬3 반1, 남은 일지 0 | `test/logs/devnet-0.1.0.txt` |
 | Preview 공개망 끊김 | 자체 계약, testkit 지갑, 무작위 시점 끊김 | 일반 SDK 끊김 12/12 분실, call-guard 13/13 복구, 잘못 저장 0 (0.1.0 이전 판, 변경 기록 참고). 0.1.0 판 재시험: {{C-V3 결과}} | `test/logs/preview-RESULT.md` |
@@ -346,13 +361,27 @@ call-guard를 보지 않은 개발자 역할 둘(Sonnet, 서로 독립)이 짠 �
 - A·B를 합치면 지갑에 넘긴 뒤 끊긴 12번 중 12번 분실, call-guard는 같은 칸 7번 중 7번 복구예요. 둘 다 거래 번호를 제출이 **돌아온 뒤에** 적었는데, 지갑 제출은 확정까지 기다렸다 돌아와서(19.5~26.5초, n=4) 그 사이에 끊기면 일지에 번호가 없었어요.
 - C는 끊김 칸을 모두 되살렸지만, 거래가 노드에 끝내 안 간 칸에서 일지가 영원히 남아 다음 호출을 계속 막았어요. call-guard는 체인 시간이 TTL + 여유를 넘을 때만 버려서 몇 분 뒤 풀려요. 요령을 아는 개발자라면 40줄 안팎으로 따라올 수 있는 차이예요.
 - 한계: 칸당 1~4회라 큰 차이(12/12 대 7/7)만 믿을 만해요. 부분 성공(FailFallible)과 동시 호출 칸은 Preview에서 제대로 재현하지 못했어요(동시 호출 4회는 Node LevelDB 잠금 때문에 무효). 직접 일지는 모델이 개발자 역할로 쓴 것이고, 실제 브라우저·Lace가 아니라 프로세스 강제 종료와 provider 차단으로 끊었어요.
-- 기록: 3군 비교 결과 문서 `call-guard-3arm-2026-12-20/RESULT.md`(아직 저장소 밖).
+- 완료 기준(V절)의 예외 칸으로 다시 적으면 아래와 같아요. 칸은 "틀린 판정 수 / 끊긴 시도 수"이고, 틀린 판정은 상태 분실·잘못 저장·풀리지 않는 막힘이에요. 위 표와 같은 회차예요.
+
+| 예외 칸 | 직접 일지 A·B | 직접 일지 C (요령 앎) | call-guard (0.1.0 이전 판) | 근거 칸 (위 표) |
+|---|---|---|---|---|
+| 지갑에 넘긴 뒤 끊김(넘긴 뒤 + 무작위) | **12 / 12** | 0 / 4 | 0 / 7 | 둘째·셋째 줄 |
+| 대기 거래를 성급히 실패로 봄 | 0 / 4 | 0 / 2 | 0 / 2 | 인덱서 끊김 뒤 포기 |
+| 두 탭(두 프로세스) | A 무효, B 0 / 1(한쪽 증명 낭비) | 안 돌림 | 0 / 2 | 두 프로세스 동시 호출 |
+| TTL을 모름(거래가 노드에 안 감) | A 0 / 1(일지 없음), B 안 돌림 | **2 / 2**(7분 넘게 막힘) | 0 / 2 | 넘기다 끊김 |
+| 저장 직후 죽음 | 재현 못 함 | 재현 못 함 | 재현 못 함 | 이 칸을 노린 끊김을 Preview에서 돌리지 않음(단위·모델 시험만) |
+| 부분 성공(FailFallible) | 재현 못 함 | 재현 못 함 | 재현 못 함 | Preview에서 일부만 들어가는 거래를 만들지 못함 |
+| 인덱서 멈춤 | 틀림 없음(일지 지킴), 회차 수 기록 없음 | 같음 | 같음(`offline`) | 인덱서가 안 닿을 때 복구 시도 |
+
+- 기록: `test/logs/3arm-RESULT.md`(3군 비교 결과 문서의 사본. 회차 기록 `preview-3arm-run1~4.jsonl`과 직접 일지 코드는 저장소 밖).
 
 다시 돌리는 법:
 - 로컬 devnet: `docker compose -f test/devnet/devnet.yml up -d`. 프록시 뒤라면 `-f test/devnet/devnet.override.yml`도 붙이고 CA 묶음을 `test/devnet/certs/`에 복사해요(안 하면 증명 서버가 srs.midnight.network에서 UnknownIssuer로 멈춤). 투표 DApp은 `COMPACTC=... test/fetch-voting.sh`로 받아 컴파일해요(라이선스가 없어 저장소에 넣지 않음).
 - Node devnet: 장치 폴더마다 `node test/vote.ts ...`
 - 브라우저 devnet: `COMMIT_S=480 node test/browser-devnet/run.ts`
-- 두 프로세스: `node test/twoproc/twoproc.ts`
+- 두 프로세스: `npm run test:twoproc`
+- 망가뜨리기: `npm run test:mutants` (`--ref HEAD`로 커밋된 판을 돌릴 수 있음)
+- 브라우저(가짜 체인): `npm run test:browser`, `npm run test:browser-plaintext` (Playwright가 전역에 없으면 `PLAYWRIGHT_PATH=<playwright/index.js>`)
 - Preview: `test/wallet-daemon.ts` + `test/trials.ts`
 
 ## 변경 기록

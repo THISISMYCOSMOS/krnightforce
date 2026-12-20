@@ -1,0 +1,40 @@
+# T13 F 재실행 — 작업트리(f878a55+): src/ 는 f878a55와 같음(git diff --quiet HEAD -- src), 바뀐 것은 README/DESIGN/DEMO/package.json(scripts·files)뿐. node v22.23.5, linux. 2026-12-20
+# node test/twoproc/twoproc.ts (twoproc.ts가 test/logs/twoproc.txt에 쓴 내용을 여기로 옮기고 옛 twoproc.txt는 되돌림)
+# twoproc C-A5  2026-12-20T10:24:10.881Z
+# commit f878a55; src/ working tree: clean
+# node v22.23.5, linux; seed 250881; rounds 50; dir /tmp/twoproc-7fA9dM
+# TTL 400 ms, margin 300 ms, waitMs 120, pollMs 10; behaviours now 60% late 20% never 10% fail 10% (unless forced)
+# children pid 10183 and 10184 (separate OS processes)
+
+## case 1: concurrent callTx
+outcomes: call:pending=34 call:refused-busy=100 call:stored=66 housekeep rec:dropped=13 housekeep rec:pending=237 housekeep rec:stored=21
+case 1 (concurrent callTx): 50/50 rounds clean
+
+## case 2: concurrent reconcile
+outcomes: call:pending=117 call:stored=33 rec:dropped=66 rec:pending=5154 rec:stored=130
+case 2 (concurrent reconcile): 50/50 rounds clean
+
+## case 3: callTx in one process while the other reconciles
+outcomes: call:pending=41 call:refused-busy=56 call:stored=53 housekeep rec:dropped=20 housekeep rec:pending=346 housekeep rec:stored=21 rec:busy=282 rec:pending=682 rec:stored=52
+case 3 (callTx in one process while the other reconciles): 50/50 rounds clean
+
+## summary (seed 250881)
+case 1 (concurrent callTx): 50/50 rounds clean
+case 2 (concurrent reconcile): 50/50 rounds clean
+case 3 (callTx in one process while the other reconciles): 50/50 rounds clean
+txs on chain 308 (SucceedEntirely 259); detector hits: none
+RESULT: PASS (landed-state overwrite 0, live peer entry removed 0, landed tx dropped 0)
+
+# ---- 콘솔 출력 끝부분
+
+## summary (seed 250881)
+case 1 (concurrent callTx): 50/50 rounds clean
+case 2 (concurrent reconcile): 50/50 rounds clean
+case 3 (callTx in one process while the other reconciles): 50/50 rounds clean
+txs on chain 308 (SucceedEntirely 259); detector hits: none
+RESULT: PASS (landed-state overwrite 0, live peer entry removed 0, landed tx dropped 0)
+
+real	1m30.902s
+user	0m7.722s
+sys	0m2.835s
+exit=0
