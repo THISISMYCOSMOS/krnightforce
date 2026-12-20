@@ -8,13 +8,7 @@ import { readFileSync, writeFileSync, openSync, closeSync, unlinkSync, statSync 
 export interface InflightRecord { label: string; pid: number; at: number; ttl: number; zswap: string[]; dust: string[] }
 export interface Conflict { other: InflightRecord; zswap: string[]; dust: string[] }
 
-// biome-ignore lint: ledger Transaction is untyped here on purpose (any ledger copy works)
-export function nullifiersOf(tx: any): { zswap: string[]; dust: string[] } {
-  const offers = [tx.guaranteedOffer, ...[...(tx.fallibleOffer?.values?.() ?? [])]].filter(Boolean);
-  const zswap = offers.flatMap((o: any) => o.inputs ?? []).map((i: any) => String(i.nullifier));
-  const dust = [...(tx.intents?.values?.() ?? [])].flatMap((i: any) => i.dustActions?.spends?.map((s: any) => s.oldNullifier.toString(16)) ?? []);
-  return { zswap, dust };
-}
+export { nullifiersOf } from './core/nullifiers.ts';
 
 export class InflightRegistry {
   private file: string;

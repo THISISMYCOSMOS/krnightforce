@@ -5,14 +5,18 @@
   "type": "module",
   "description": "Keeps a Midnight contract call whole: journal before proving, settle after a cut-off submit.",
   "main": "src/index.ts",
-  "bin": { "call-guard": "bin/call-guard.ts" },
-  "scripts": {
-    "test": "node test/settle.unit.ts && node test/journal.unit.ts && node test/calltx.unit.ts"
+  "bin": {
+    "call-guard": "bin/call-guard.ts"
   },
-  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "test": "node test/hash.unit.ts && node test/settle.unit.ts && node test/journal.unit.ts && node test/idb.unit.ts && node test/calltx.unit.ts && node test/browser-bundle.check.ts && tsc -p tsconfig.core.json"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
   "peerDependencies": {
-    "@midnightntwrk/midnight-js-contracts": "^6.0.0",
-    "@midnightntwrk/ledger-v9": "*"
+    "@midnightntwrk/ledger-v9": "*",
+    "@midnightntwrk/midnight-js-contracts": "^6.0.0"
   },
   "devDependencies": {
     "@midnight-ntwrk/compact-runtime": "^0.22.0",
@@ -24,7 +28,14 @@
     "@midnightntwrk/midnight-js-types": "^6.0.0",
     "@midnightntwrk/midnight-js-utils": "^6.0.0",
     "@midnightntwrk/testkit-js": "^6.0.0",
+    "esbuild": "^0.28.2",
+    "fake-indexeddb": "^6.2.9",
     "pino": "^10.4.0",
+    "typescript": "^5.9.3",
     "ws": "*"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./browser": "./src/browser.ts"
   }
 }

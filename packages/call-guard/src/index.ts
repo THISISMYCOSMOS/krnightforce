@@ -1,5 +1,20 @@
-export { createCallGuard, ownerAlive, isNodeRejection, PendingCallError, CallNotStoredError, CoinConflictError, type GuardOptions, type GuardEvent, type Sdk } from './guard.ts';
+// Node entry point: file journal, process liveness, optional coin registry.
+import { createGuardCore, type GuardOptions } from './guard.ts';
+import { nodeLiveness } from './lock/owner.ts';
+import { InflightRegistry } from './inflight.ts';
+
+export type NodeGuardOptions = Omit<GuardOptions, 'liveness' | 'coinCheck'> & { coinCheck?: boolean | InflightRegistry; liveness?: GuardOptions['liveness'] };
+
+export function createCallGuard(providers: any, opts: NodeGuardOptions) {
+  const coinCheck = !opts.coinCheck ? false : opts.coinCheck instanceof InflightRegistry ? opts.coinCheck : new InflightRegistry();
+  return createGuardCore(providers, { ...opts, coinCheck, liveness: opts.liveness ?? nodeLiveness(opts.maxBuildMs) });
+}
+export { isNodeRejection, PendingCallError, CallNotStoredError, CoinConflictError, type GuardOptions, type GuardEvent, type Sdk, type CoinRegistry } from './guard.ts';
 export { decide, type Outcome, type ChainAnswer, type TxStatus, type Decision, type Observation } from './core/decide.ts';
 export { indexerChain, type ChainReader } from './chain/indexer.ts';
-export { FileJournalStore, MemoryJournalStore, JournalUnreadableError, JournalOwnershipError, keyOf, stateHash, type JournalStore, type JournalEntry, type JournalList } from './journal.ts';
+export { JournalUnreadableError, JournalOwnershipError, type JournalStore, type JournalEntry, type JournalList, type Liveness } from './core/types.ts';
+export { keyOf, stateHash } from './core/hash.ts';
+export { FileJournalStore } from './journal/file.ts';
+export { MemoryJournalStore } from './journal/memory.ts';
+export { ownerAlive, nodeLiveness } from './lock/owner.ts';
 export { InflightRegistry } from './inflight.ts';

@@ -3,10 +3,10 @@
 // submit (tab closed, process died, network dropped, user gave up waiting) is settled later from the chain.
 //
 // The decisions themselves live in core/decide.ts (pure); this file gathers observations and carries out actions.
-import { randomUUID } from 'node:crypto';
-import { hostname } from 'node:os';
-import { type JournalEntry, type JournalStore, type Owner, keyOf, stateHash, JournalUnreadableError } from './journal.ts';
-import { InflightRegistry, nullifiersOf, type Conflict } from './inflight.ts';
+// No node: or browser APIs here: the Node (index.ts) and browser (browser.ts) entry points inject journal and liveness.
+import { type JournalEntry, type JournalStore, type Liveness, JournalUnreadableError, BUSY } from './core/types.ts';
+import { keyOf, stateHash } from './core/hash.ts';
+import { nullifiersOf } from './core/nullifiers.ts';
 import { decide, isPreSubmit, type Outcome, type Observation, type ChainAnswer } from './core/decide.ts';
 import { indexerChain, type ChainReader } from './chain/indexer.ts';
 export type { Outcome } from './core/decide.ts';
@@ -26,11 +26,17 @@ export class PendingCallError extends Error {
 }
 /** The call was submitted but its private state is not stored (yet). outcome says why; the entry is kept unless dropped. */
 export class CallNotStoredError extends Error {
-  entry: JournalEntry; outcome: Outcome; detail: string; retryAfterMs?: number;
+  entry!: JournalEntry; outcome!: Outcome; detail!: string; retryAfterMs?: number;
   constructor(entry: JournalEntry, outcome: Outcome, detail: string, retryAfterMs?: number) {
     super(`call-guard: ${outcome}: ${detail}`);
     Object.assign(this, { entry, outcome, detail, retryAfterMs });
   }
+}
+export interface Conflict { other: { label: string; pid: number }; zswap: string[]; dust: string[] }
+/** Side check registry (Node: InflightRegistry). */
+export interface CoinRegistry {
+  claim(r: { label: string; pid: number; at: number; ttl: number; zswap: string[]; dust: string[] }): Promise<Conflict[]>;
+  release(label: string): Promise<void>;
 }
 export class CoinConflictError extends Error {
   conflicts: Conflict[];
@@ -64,21 +70,12 @@ export interface GuardOptions {
   lookupMs?: number;
   /** A pre-submit entry older than this is treated as abandoned whoever owns it. Default 30 min. */
   maxBuildMs?: number;
-  /** Side check: refuse a tx that spends a coin another in-flight tx of this machine spends. Default off. */
-  coinCheck?: boolean | InflightRegistry;
+  /** Side check: refuse a tx that spends a coin another in-flight tx spends. Default off. Node entry accepts true. */
+  coinCheck?: false | CoinRegistry;
+  /** Who owns an entry and whether it is alive. Given by the entry point (Node: processes, browser: Web Locks). */
+  liveness: Liveness;
   onEvent?: (e: GuardEvent) => void;
   sdk?: Sdk;
-}
-
-const HOST = hostname();
-const RUN = randomUUID(); // tells a restarted process (same pid, e.g. pid 1 in a container) from the old one
-
-/** Is the call that owns a pre-submit entry still running? */
-export function ownerAlive(o: Owner, updatedAt: string, maxBuildMs: number, now = Date.now()): boolean {
-  if (now - new Date(updatedAt).getTime() > maxBuildMs) return false;
-  if (o.host !== HOST) return true; // can't see that machine: wait for maxBuildMs
-  if (o.pid === process.pid) return o.run === RUN;
-  try { process.kill(o.pid, 0); return true; } catch (e: any) { return e?.code === 'EPERM'; }
 }
 
 /** The node said the tx is invalid: it was not accepted and never will be. Transport errors are NOT this. */
@@ -100,16 +97,17 @@ async function loadSdk(): Promise<Sdk> {
 
 type Providers = any; type CallOptions = any;
 
-export function createCallGuard(providers: Providers, opts: GuardOptions) {
+export function createGuardCore(providers: Providers, opts: GuardOptions) {
   const journal = opts.journal;
   const margin = opts.ttlMarginMs ?? 120_000;
   const waitMs = opts.waitMs ?? 120_000;
   const lookupMs = opts.lookupMs ?? 10_000;
-  const maxBuildMs = opts.maxBuildMs ?? 30 * 60_000;
   const pollMs = opts.pollMs ?? 1_000;
   if (!opts.chain && !opts.indexerUri) throw new Error('call-guard: give indexerUri (the chain decides when a missing tx can be dropped; a local clock is never used)');
   const chain: ChainReader = opts.chain ?? indexerChain(opts.indexerUri!, lookupMs);
-  const registry = !opts.coinCheck ? null : opts.coinCheck instanceof InflightRegistry ? opts.coinCheck : new InflightRegistry();
+  const registry = opts.coinCheck || null;
+  const live = opts.liveness;
+  if (!live) throw new Error('call-guard: liveness missing (import createCallGuard from the package entry point)');
   let sdk: Sdk | undefined = opts.sdk;
   const emit = (e: GuardEvent) => { try { opts.onEvent?.(e); } catch { /* a UI handler must not break the call */ } };
   const ps = (addr: string) => providers.privateStateProvider.forContract ? providers.privateStateProvider.forContract(addr) : providers.privateStateProvider;
@@ -133,7 +131,7 @@ export function createCallGuard(providers: Providers, opts: GuardOptions) {
   /** Decide one entry and carry out the decision. ans: a chain answer already in hand (callTx's wait loop). */
   async function settle(e: JournalEntry, ans?: Extract<Observation, { pre: false }>['chain']): Promise<{ outcome: Outcome; detail: string; found?: ChainAnswer['found']; retryAfterMs?: number }> {
     let o: Observation;
-    if (isPreSubmit(e)) o = { pre: true, ownerAlive: ownerAlive(e.owner, e.updatedAt, maxBuildMs) };
+    if (isPreSubmit(e)) o = { pre: true, ownerAlive: live.alive(e.owner, e.updatedAt) };
     else {
       const c = !e.txIds?.length || !e.ttl ? { ok: false as const, why: 'no tx ids' } : ans ?? await look(e);
       o = { pre: false, chain: c, storedHash: c.ok && c.answer.found?.status === 'SucceedEntirely' ? stateHash(await ps(e.contractAddress).get(e.privateStateId)) : undefined };
@@ -158,20 +156,30 @@ export function createCallGuard(providers: Providers, opts: GuardOptions) {
 
   /** Same options as midnight-js submitCallTx (privateStateId required). Returns { txId, status, blockHeight } once the new private state is stored. */
   async function callTx(options: CallOptions) {
-    const { contractAddress, privateStateId, circuitId } = options;
+    const { contractAddress, privateStateId } = options;
     if (!privateStateId) throw new Error('call-guard: callTx needs privateStateId (calls without private state need no guard)');
+    const key = keyOf(contractAddress, privateStateId);
+    const r = await live.withLock(key, () => callTxLocked(options, key));
+    if (r === BUSY) {
+      const other = await journal.get(key).catch(() => null);
+      throw new PendingCallError(other ?? ({ id: '--------', circuitId: '?', phase: 'reserved' } as JournalEntry), 'another call on this private state is in progress in another tab');
+    }
+    return r;
+  }
+
+  async function callTxLocked(options: CallOptions, key: string) {
+    const { contractAddress, privateStateId, circuitId } = options;
     sdk ??= await loadSdk();
     const network = await chain.genesis(); // before anything is reserved: no indexer, no call
-    const key = keyOf(contractAddress, privateStateId);
     const entry: JournalEntry = {
-      key, id: randomUUID(), contractAddress, privateStateId, circuitId, phase: 'reserved', network,
-      owner: { pid: process.pid, host: HOST, run: RUN }, createdAt: iso(), updatedAt: iso(),
+      key, id: globalThis.crypto.randomUUID(), contractAddress, privateStateId, circuitId, phase: 'reserved', network,
+      owner: live.me(), createdAt: iso(), updatedAt: iso(),
     };
     // 1. Take the slot. One open call per private state, across processes.
     for (let attempt = 0; !(await journal.create(entry)); attempt++) {
       const other = await journal.get(key); // throws JournalUnreadableError: blocked until fixed or discarded
       if (!other) { await journal.remove(key); continue; } // empty leftover of a crash inside create()
-      if (attempt === 0 && isPreSubmit(other) && !ownerAlive(other.owner, other.updatedAt, maxBuildMs)) { await journal.remove(key, other.id); continue; }
+      if (attempt === 0 && isPreSubmit(other) && !live.alive(other.owner, other.updatedAt)) { await journal.remove(key, other.id); continue; }
       throw new PendingCallError(other, other.phase === 'reserved' || other.phase === 'built'
         ? 'another call on this private state is in progress (other tab, process or a concurrent call)'
         : 'an earlier call on this private state was submitted and is not settled yet; run reconcile()');
@@ -194,7 +202,7 @@ export function createCallGuard(providers: Providers, opts: GuardOptions) {
         const info = sdk!.inspect(finalized);
         if (!info.ttl) throw new Error('call-guard: transaction has no TTL, so a missing tx could never be dropped safely; not submitted');
         if (registry) {
-          const conflicts = await registry.claim({ label: entry.id, pid: process.pid, at: Date.now(), ttl: info.ttl, zswap: info.zswap, dust: info.dust });
+          const conflicts = await registry.claim({ label: entry.id, pid: entry.owner.pid, at: Date.now(), ttl: info.ttl, zswap: info.zswap, dust: info.dust });
           if (conflicts.length) throw new CoinConflictError(conflicts);
         }
         await update(entry, { phase: 'submitting', txIds: info.txIds, ttl: new Date(info.ttl).toISOString() });
@@ -239,7 +247,9 @@ export function createCallGuard(providers: Providers, opts: GuardOptions) {
     }
     for (const e of entries) {
       const t = performance.now();
-      const r = await settle(e);
+      const got = await live.withLock(e.key, async () => { const cur = await journal.get(e.key).catch(() => null); return cur?.id === e.id ? settle(cur) : null; });
+      if (got === null) continue; // settled or replaced meanwhile
+      const r = got === BUSY ? { outcome: 'busy' as Outcome, detail: 'another tab is working on this private state', retryAfterMs: undefined } : got;
       const ms = performance.now() - t;
       emit({ kind: 'settled', entry: e, outcome: r.outcome, detail: r.detail, ms });
       out.push({ key: e.key, entry: e, outcome: r.outcome, detail: r.detail, ms, retryAfterMs: r.retryAfterMs });
@@ -253,6 +263,10 @@ export function createCallGuard(providers: Providers, opts: GuardOptions) {
    * 'store' saves the journaled next state, 'drop' keeps the stored one, { set } stores a merged state.
    */
   async function resolve(key: string, action: 'store' | 'drop' | { set: unknown }) {
+    const r = await live.withLock(key, () => resolveLocked(key, action));
+    if (r === BUSY) throw new Error('call-guard: another tab is working on this private state; try again');
+  }
+  async function resolveLocked(key: string, action: 'store' | 'drop' | { set: unknown }) {
     const e = await journal.get(key);
     if (!e) throw new Error(`call-guard: no journal entry ${key.slice(0, 12)}…`);
     if (isPreSubmit(e) || !e.txIds?.length) throw new Error('call-guard: resolve() is only for submitted calls the chain has answered; this one was never sent (reconcile drops it)');
@@ -269,6 +283,10 @@ export function createCallGuard(providers: Providers, opts: GuardOptions) {
 
   /** Remove an entry that can't be settled here: unreadable (wrong password, damaged file) or written on another network. */
   async function discard(key: string) {
+    const r = await live.withLock(key, () => discardLocked(key));
+    if (r === BUSY) throw new Error('call-guard: another tab is working on this private state; try again');
+  }
+  async function discardLocked(key: string) {
     let e: JournalEntry | null;
     try { e = await journal.get(key); }
     catch (err) {
