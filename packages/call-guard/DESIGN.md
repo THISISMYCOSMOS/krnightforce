@@ -1,4 +1,14 @@
-# call-guard 설계 (0.0.2, 2026-12-19, Fable 검토 반영)
+# call-guard 설계 (0.1.0-rc1, 2026-12-20 갱신 · 0.0.2 2026-12-19)
+
+## 0.1.0-rc1에서 바뀐 것 (2026-12-20, Fable 검토 필수 수정)
+- **버리는 근거는 "명시적 빈 답"뿐.** 인덱서에 한 요청으로 `{ block { timestamp } transactions(offset:{identifier}) }`를 묻고, 목록이 비었다는 답과 그 답의 체인 시간이 TTL+여유를 넘을 때만 버려요. 조회가 멈추거나 시간 초과·오류면 `offline`이고 절대 버리지 않아요(0.0.2는 `watchForTxData` 시간 초과를 "못 찾음"으로 세서, 멈춘 구독 때문에 착지한 거래를 버릴 수 있었어요). 기다릴 때도 `watchForTxData` 대신 1초마다 같은 요청을 해요. 12/20 Preview 인덱서에서 실제 거래·없는 번호·잘못된 주소로 확인.
+- **판정은 `src/core/decide.ts`의 순수 함수.** 입출력 없이 관측값만 받아 결과와 할 일(저장·지움·그대로)을 돌려줘요. guard.ts는 관측을 모으고 할 일을 실행만 해요.
+- **다른 망 일지는 보존(`foreign`).** 일지에 제네시스 해시를 적고, 다르면 버리지 않고 표시만 해요. `discard(key)`로 직접 지워요.
+- **지우기·덮어쓰기는 항목 id 조건부.** 늦게 뜬 reconcile이 다른 호출의 새 일지를 지우지 않아요.
+- **`resolve`는 체인에 다시 물어** SucceedEntirely·FailFallible 기록이 있을 때만 허용. 보내지 않은 항목·아직 안 들어간 항목·체인에 못 묻는 경우는 거부.
+- `callTx`는 `{ txId, status, blockHeight }`를 돌려줘요(0.0.2는 SDK 기록).
+- 옛 `chainTime` 옵션은 `chain`(observe·genesis)으로 바뀜. PR 38에서 가져온 `test/rolling.ts`는 0.0.1 API라 `indexerUri`를 넣어야 이 판에서 돌아요(시험 장치는 고치지 않음).
+
 
 ## 한 문장
 

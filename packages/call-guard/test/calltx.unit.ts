@@ -9,11 +9,9 @@ const store = new Map<string, any>();
 const chain = new Map<string, any>();
 let nodeBehaviour: 'accept' | 'reject' | 'transport' = 'accept';
 let landOnSubmit = true; let n = 0;
-const timeout = () => Object.assign(new Error('no data'), { name: 'WatchTimeoutError' });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const providers: any = {
   privateStateProvider: { forContract: () => ({ get: async (k: string) => store.get(k) ?? null, set: async (k: string, v: unknown) => { store.set(k, v); } }) },
-  publicDataProvider: { watchForTxData: async (id: string, o: { timeout: number }) => { const r = chain.get(id); if (r) return r; await sleep(Math.min(o.timeout, 5)); throw timeout(); } },
   midnightProvider: { submitTx: async (f: any) => {
     if (nodeBehaviour === 'reject') throw new Error('1010: Invalid Transaction: Custom error: 239');
     if (nodeBehaviour === 'transport') { if (landOnSubmit) chain.set(f.id, { status: 'SucceedEntirely', blockHeight: 99 }); throw new Error('socket hang up ECONNRESET'); }
@@ -29,7 +27,8 @@ const sdk = {
 };
 const events: GuardEvent[] = [];
 const j = new MemoryJournalStore();
-const g = createCallGuard(providers, { journal: j, sdk, chainTime: async () => chainNow, waitMs: 5, lookupMs: 5, onEvent: (e) => events.push(e) });
+const fakeChain: any = { observe: async (ids: string[]) => { for (const id of ids) { const r = chain.get(id); if (r) return { time: chainNow, found: { txId: id, ...r } }; } return { time: chainNow, found: null }; }, genesis: async () => 'g1' };
+const g = createCallGuard(providers, { journal: j, sdk, chain: fakeChain, waitMs: 5, pollMs: 1, onEvent: (e) => events.push(e) });
 const call = (...args: unknown[]) => g.callTx({ contractAddress: 'c1', privateStateId: 'ps', circuitId: 'deposit', args });
 const open = async () => (await j.list()).entries.length;
 
@@ -60,7 +59,7 @@ chainNow = new Date(TTL + 180_000); assert.equal((await g.reconcile())[0].outcom
 chainNow = new Date('2026-12-19T12:00:00Z'); console.log('ok never lands: dropped only after chain time passes TTL + margin');
 
 // 5. indexer unreachable after submit: offline, kept
-const ct = g; const gOff = createCallGuard(providers, { journal: j, sdk, chainTime: async () => { throw new Error('ECONNREFUSED'); }, waitMs: 5, lookupMs: 5 });
+const ct = g; const gOff = createCallGuard(providers, { journal: j, sdk, chain: { observe: async () => { throw new Error('ECONNREFUSED'); }, genesis: async () => 'g1' } as any, waitMs: 5, pollMs: 1 });
 await assert.rejects(gOff.callTx({ contractAddress: 'c1', privateStateId: 'ps', circuitId: 'deposit', args: [1] }), (e: any) => e.outcome === 'offline');
 assert.equal(await open(), 1); chainNow = new Date(TTL + 180_000); await ct.reconcile(); chainNow = new Date('2026-12-19T12:00:00Z'); console.log('ok indexer unreachable: offline, kept');
 

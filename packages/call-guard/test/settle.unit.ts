@@ -6,11 +6,19 @@ import { hostname } from 'node:os';
 const store = new Map<string, unknown>();
 const chain = new Map<string, { status: string; blockHeight: number }>();
 const broken = new Set<string>();
-const timeout = () => Object.assign(new Error('WatchTimeoutError: no data within timeout'), { name: 'WatchTimeoutError' });
+let hang = false; let genesis = 'g-preview';
 const providers = {
   privateStateProvider: { forContract: () => ({ get: async (k: string) => store.get(k) ?? null, set: async (k: string, v: unknown) => { store.set(k, v); } }) },
-  publicDataProvider: { watchForTxData: async (id: string) => { if (broken.has(id)) throw new Error('ProviderEraUnsupportedError'); const r = chain.get(id); if (!r) throw timeout(); return r; } },
 };
+// Fake indexer: explicit empty answer unless broken (error) or hanging (no answer at all).
+const fakeChain = (time: () => Date) => ({
+  observe: async (ids: string[]) => {
+    if (hang) throw new Error('indexer request timed out');
+    for (const id of ids) { if (broken.has(id)) throw new Error('indexer error: boom'); const r = chain.get(id); if (r) return { time: time(), found: { txId: id, ...r } }; }
+    return { time: time(), found: null };
+  },
+  genesis: async () => genesis,
+});
 const DEAD = { pid: 2 ** 22 + 7, host: hostname(), run: 'old' };
 const LIVE = { pid: process.ppid, host: hostname(), run: 'x' };
 const t = (s: string) => `2026-12-19T${s}:00.000Z`;
@@ -21,7 +29,7 @@ async function add(ps: string, phase: any, extra: any = {}) {
   store.set(ps, extra.stored ?? v1);
   await j.put({ key: keyOf('c1', ps), id: ps, contractAddress: 'c1', privateStateId: ps, circuitId: 'deposit', phase, owner: extra.owner ?? DEAD,
     prevHash: stateHash(v1), nextHash: stateHash(v2), nextPrivateState: v2, txIds: extra.tx ? [extra.tx] : undefined, ttl: extra.ttl ?? t('13:00'),
-    createdAt: t('11:59'), updatedAt: extra.updatedAt ?? new Date().toISOString() });
+    network: extra.network ?? 'g-preview', createdAt: t('11:59'), updatedAt: extra.updatedAt ?? new Date().toISOString() });
 }
 await add('built-dead', 'built');
 await add('built-live', 'built', { owner: LIVE });
@@ -35,6 +43,7 @@ await add('missing-ttl-passed', 'submitted', { tx: 'tx-none1', ttl: t('11:00') }
 await add('missing-before-ttl', 'submitted', { tx: 'tx-none2', ttl: t('13:00') });
 await add('submitting-missing', 'submitting', { tx: 'tx-none3', ttl: t('13:00') });
 await add('indexer-error', 'submitted', { tx: 'tx-broken' });
+await add('other-net', 'submitted', { tx: 'tx-none4', network: 'g-old-devnet' });
 j.m.set('bad-key', 'not json at all');
 chain.set('tx-ok', { status: 'SucceedEntirely', blockHeight: 10 });
 chain.set('tx-ok2', { status: 'SucceedEntirely', blockHeight: 11 });
@@ -43,18 +52,18 @@ chain.set('tx-fail', { status: 'FailEntirely', blockHeight: 13 });
 chain.set('tx-partial', { status: 'FailFallible', blockHeight: 14 });
 broken.add('tx-broken');
 
-const g = createCallGuard(providers, { journal: j, chainTime: async () => chainNow, lookupMs: 5, sdk: {} as any });
+const g = createCallGuard(providers, { journal: j, chain: fakeChain(() => chainNow) as any, sdk: {} as any });
 const r = Object.fromEntries((await g.reconcile()).map((x) => [x.entry?.id ?? x.key, x]));
 const expect: Record<string, string> = {
   'built-dead': 'dropped', 'built-live': 'busy', 'built-stale': 'dropped',
   landed: 'stored', 'landed-saved': 'stored', 'landed-changed': 'conflict', failed: 'dropped', partial: 'undecidable',
-  'missing-ttl-passed': 'dropped', 'missing-before-ttl': 'pending', 'submitting-missing': 'pending', 'indexer-error': 'offline', 'bad-key': 'unreadable',
+  'missing-ttl-passed': 'dropped', 'missing-before-ttl': 'pending', 'submitting-missing': 'pending', 'indexer-error': 'offline', 'bad-key': 'unreadable', 'other-net': 'foreign',
 };
 for (const [id, want] of Object.entries(expect)) { assert.equal(r[id]?.outcome, want, `${id}: ${r[id]?.detail}`); console.log(`ok ${id}: ${want} — ${r[id].detail}`); }
 assert.deepEqual(store.get('landed'), v2); assert.deepEqual(store.get('landed-changed'), { v: 9n }); assert.deepEqual(store.get('failed'), v1); assert.deepEqual(store.get('partial'), v1);
 assert.ok(r['missing-before-ttl'].retryAfterMs! > 0);
 const left = (await j.list()).entries.map((e) => e.id).sort();
-assert.deepEqual(left, ['built-live', 'indexer-error', 'landed-changed', 'missing-before-ttl', 'partial', 'submitting-missing']);
+assert.deepEqual(left, ['built-live', 'indexer-error', 'landed-changed', 'missing-before-ttl', 'other-net', 'partial', 'submitting-missing']);
 console.log('ok store and journal after reconcile');
 
 // The old prototype dropped a tx after 15 s unseen. The local clock is now far past the TTL (12/19 13:00 vs real time),
@@ -63,13 +72,32 @@ chainNow = new Date(t('13:01'));
 assert.equal((await g.reconcile()).find((x) => x.entry?.id === 'missing-before-ttl')?.outcome, 'pending'); console.log('ok within margin after TTL: still pending');
 chainNow = new Date(t('13:03'));
 assert.equal((await g.reconcile()).find((x) => x.entry?.id === 'missing-before-ttl')?.outcome, 'dropped'); console.log('ok chain time past TTL + margin: dropped');
+// A lookup that hangs/times out is NOT "not found": even long past TTL nothing is dropped (Fable 12/20, must-fix 1).
+await add('hung', 'submitted', { tx: 'tx-none5', ttl: t('11:00') });
+hang = true; chainNow = new Date(t('23:00'));
+assert.equal((await g.reconcile()).find((x) => x.entry?.id === 'hung')?.outcome, 'offline'); hang = false;
+assert.ok((await j.get(keyOf('c1', 'hung')))); console.log('ok hung lookup long past TTL: offline, kept (never dropped)');
+assert.equal((await g.reconcile()).find((x) => x.entry?.id === 'hung')?.outcome, 'dropped'); console.log('ok explicit empty answer past TTL: dropped');
 // Chain can't be asked: never decided.
-const g2 = createCallGuard(providers, { journal: j, chainTime: async () => { throw new Error('ECONNREFUSED'); }, lookupMs: 5, sdk: {} as any });
+const g2 = createCallGuard(providers, { journal: j, chain: { observe: async () => { throw new Error('ECONNREFUSED'); }, genesis: async () => { throw new Error('ECONNREFUSED'); } } as any, sdk: {} as any });
 assert.equal((await g2.reconcile()).find((x) => x.entry?.id === 'landed-changed')?.outcome, 'offline'); console.log('ok indexer unreachable: offline, kept');
 
-// The developer decides undecidable/conflict entries.
+// The developer decides undecidable/conflict entries. resolve() asks the chain again and refuses anything not landed.
+await add('fresh', 'submitted', { tx: 'tx-none6', ttl: '2027-01-01T00:00:00.000Z' });
+await assert.rejects(g.resolve(keyOf('c1', 'fresh'), 'store'), /only for landed calls/); assert.deepEqual(store.get('fresh'), v1);
+await assert.rejects(g.resolve(keyOf('c1', 'built-live'), 'store'), /never sent/);
+await assert.rejects(g2.resolve(keyOf('c1', 'partial'), 'store'), /cannot ask the chain/); console.log('ok resolve refused: not landed / never sent / chain unreachable');
 await g.resolve(keyOf('c1', 'partial'), 'drop'); assert.deepEqual(store.get('partial'), v1);
 await g.resolve(keyOf('c1', 'landed-changed'), { set: { v: 11n } }); assert.deepEqual(store.get('landed-changed'), { v: 11n });
 await g.discard('bad-key');
+await assert.rejects(g.discard(keyOf('c1', 'fresh')), /use reconcile/);
+await g.discard(keyOf('c1', 'other-net')); assert.equal(await j.get(keyOf('c1', 'other-net')), null); console.log('ok discard: other-network entry yes, this-network entry no');
 assert.deepEqual((await j.list()).unreadable, []); console.log('ok resolve drop / set, discard unreadable');
+// A late reconcile must not delete a newer call's entry (two tabs restored together, Fable must-fix 3).
+const k9 = keyOf('c1', 'late'); store.set('late', v1);
+const old = { key: k9, id: 'old-call', contractAddress: 'c1', privateStateId: 'late', circuitId: 'x', phase: 'built' as const, owner: DEAD, createdAt: t('10:00'), updatedAt: t('10:00') };
+await j.put(old);
+await j.remove(k9, 'old-call'); await j.put({ ...old, id: 'new-call', owner: LIVE, updatedAt: new Date().toISOString() });
+await j.remove(k9, 'old-call'); assert.equal((await j.get(k9))?.id, 'new-call');
+await assert.rejects(j.put({ ...old }), /another call/); console.log('ok remove/put by entry id: a late reconcile leaves the newer call alone');
 assert.throws(() => createCallGuard(providers, { journal: j }), /indexerUri/); console.log('ok no chain time source: refused');

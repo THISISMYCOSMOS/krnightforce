@@ -29,6 +29,7 @@ export interface JournalEntry {
   nextPrivateState?: unknown; // what the store must hold if the call lands
   txIds?: string[];        // every identifier of the finalized tx, known before submit
   ttl?: string;            // ISO; once CHAIN time passes it (plus a margin) the tx can no longer land
+  network?: string;        // genesis hash of the network the call was made on
   createdAt: string;
   updatedAt: string;
 }
@@ -46,13 +47,18 @@ export interface JournalList { entries: JournalEntry[]; unreadable: { key: strin
 export interface JournalStore {
   /** Write e only if no entry with e.key exists. Atomic. Returns false if one exists. */
   create(e: JournalEntry): Promise<boolean>;
-  /** Overwrite the entry with e.key. */
+  /** Overwrite the entry with e.key, only if the stored entry is this call (same id). Throws JournalOwnershipError otherwise. */
   put(e: JournalEntry): Promise<void>;
   /** null if none. Throws JournalUnreadableError if it exists but cannot be read. */
   get(key: string): Promise<JournalEntry | null>;
   /** Every entry; unreadable ones are reported, never thrown, so one bad file does not block other contracts. */
   list(): Promise<JournalList>;
-  remove(key: string): Promise<void>;
+  /** Remove the entry. With id: only if the stored entry is that call (a late reconcile must not delete a newer call). */
+  remove(key: string, id?: string): Promise<void>;
+}
+
+export class JournalOwnershipError extends Error {
+  constructor(key: string) { super(`call-guard: journal entry ${key.slice(0, 12)}… now belongs to another call; not written`); }
 }
 
 export const keyOf = (contractAddress: string, privateStateId: string): string =>
@@ -94,6 +100,8 @@ export class FileJournalStore implements JournalStore {
     return true;
   }
   async put(e: JournalEntry) {
+    const cur = await this.get(e.key).catch(() => undefined);
+    if (cur && cur.id !== e.id) throw new JournalOwnershipError(e.key);
     const tmp = `${this.file(e.key)}.${process.pid}.tmp`;
     writeFileSync(tmp, this.box(e));
     renameSync(tmp, this.file(e.key));
@@ -116,13 +124,20 @@ export class FileJournalStore implements JournalStore {
     out.entries.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     return out;
   }
-  async remove(key: string) { rmSync(this.file(key), { force: true }); }
+  async remove(key: string, id?: string) {
+    if (id !== undefined) { const cur = await this.get(key).catch(() => undefined); if (cur && cur.id !== id) return; }
+    rmSync(this.file(key), { force: true });
+  }
 }
 
 export class MemoryJournalStore implements JournalStore {
   m = new Map<string, string>();
   async create(e: JournalEntry) { if (this.m.has(e.key)) return false; this.m.set(e.key, encode(e)); return true; }
-  async put(e: JournalEntry) { this.m.set(e.key, encode(e)); }
+  async put(e: JournalEntry) {
+    const cur = await this.get(e.key).catch(() => undefined);
+    if (cur && cur.id !== e.id) throw new JournalOwnershipError(e.key);
+    this.m.set(e.key, encode(e));
+  }
   async get(key: string) {
     const s = this.m.get(key); if (s === undefined) return null;
     try { return decode<JournalEntry>(s); } catch (err) { throw new JournalUnreadableError(key, err); }
@@ -134,5 +149,8 @@ export class MemoryJournalStore implements JournalStore {
     }
     return out;
   }
-  async remove(key: string) { this.m.delete(key); }
+  async remove(key: string, id?: string) {
+    if (id !== undefined) { const cur = await this.get(key).catch(() => undefined); if (cur && cur.id !== id) return; }
+    this.m.delete(key);
+  }
 }
