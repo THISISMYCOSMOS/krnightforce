@@ -1,0 +1,12 @@
+services:
+  proof-server:
+    image: midnightntwrk/proof-server:9.0.2
+    container_name: midnight-proof-server
+    command: ['midnight-proof-server -v']
+    ports: ['6300:6300']
+    environment:
+      SSL_CERT_FILE: '/certs/ca-bundle.crt'
+      SSL_CERT_DIR: '/certs'
+    volumes:
+      - ./certs:/certs:ro
+      - ./zk-params:/var/cache/midnight/zk-params

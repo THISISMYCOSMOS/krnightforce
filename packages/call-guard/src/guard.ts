@@ -153,7 +153,14 @@ export function createCallGuard(providers: Providers, opts: GuardOptions) {
     try { t = await chainTime(); } catch (err) { return { outcome: 'offline', detail: `cannot read chain time: ${String((err as Error)?.message ?? err).slice(0, 100)}` }; }
     for (const id of e.txIds) {
       let rec: any;
-      try { rec = await providers.publicDataProvider.watchForTxData(id, { timeout: lookFor }); }
+      // Own bound as well: on Preview, watchForTxData({ timeout }) for a tx that has not landed did not return (12/19, PR 38).
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        rec = await Promise.race([
+          providers.publicDataProvider.watchForTxData(id, { timeout: lookFor }),
+          new Promise<never>((_r, rej) => { timer = setTimeout(() => rej(Object.assign(new Error('WatchTimeoutError (call-guard bound)'), { name: 'WatchTimeoutError' })), lookFor + 2000); }),
+        ]).finally(() => clearTimeout(timer));
+      }
       catch (err) {
         if (isWatchTimeout(err)) continue;
         return { outcome: 'offline', detail: `indexer error: ${String((err as Error)?.message ?? err).slice(0, 100)}` };
