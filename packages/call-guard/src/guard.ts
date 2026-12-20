@@ -23,7 +23,11 @@ export type GuardEvent =
   | { kind: 'resolved'; key: string; action: string; entry?: EntryInfo; detail?: string };
 
 /** discard(key, { force: true, reason }): the human escape for an entry the chain can never settle (I21). */
-export interface DiscardOptions { force?: boolean; reason?: string }
+export interface DiscardOptions {
+  force?: boolean; reason?: string;
+  /** I27: discard(key, { force: true, reason, allowOtherScope: true }) is the only way to remove another account's entry here. */
+  allowOtherScope?: boolean;
+}
 /** What discard() removed; the same record is emitted as a 'resolved' event. */
 export interface DiscardRecord { key: string; action: 'discard' | 'force-discard'; entry?: EntryInfo; detail: string }
 
@@ -100,7 +104,7 @@ export interface GuardOptions {
    * as the private-state store's accountId), or your own account id. Not secret (it is in events and pending()).
    * When set, it is written into every entry and mixed into the journal key; an entry written for another scope is
    * 'foreign' (kept, never saved into this account's store or deleted), and resolve()/discard() refuse it
-   * (discard({ force: true }) keeps its own rules). Entries without a scope (rc3 and earlier, or a guard without scope)
+   * (only discard({ force: true, reason, allowOtherScope: true }) goes on, under its own rules). Entries without a scope (rc3 and earlier, or a guard without scope)
    * are settled as before. Pass it whenever one journal store can see more than one account; once passed, keep passing it.
    */
   scope?: string;
@@ -179,11 +183,18 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
    * the indexer reports them. Appended to the detail text only; decide() never sees it (no automatic save or drop).
    */
   function callInfo(found: ChainAnswer['found'] | undefined): string {
-    if (!found || (!found.segments && !found.calls)) return '';
-    const seg = found.segments?.length ? `segments ${found.segments.map((g) => `${g.id} ${g.success ? 'ok' : 'failed'}`).join(', ')}` : '';
-    const calls = found.calls?.length ? `calls ${found.calls.map((c) => `${c.address.length > 16 ? `${c.address.slice(0, 12)}…` : c.address}${c.entryPoint ? `:${c.entryPoint}` : ` (${c.kind})`}`).join(', ')}` : '';
-    const parts = [seg, calls].filter(Boolean);
-    return parts.length ? ` [indexer: ${parts.join('; ')}]` : '';
+    // Never throws (Fable F4 recommendation 2): a custom ChainReader may give any shape. Malformed segments / calls are
+    // left out; the decision and the save are already done when this runs, and a throw here would report them 'offline'.
+    try {
+      if (!found || typeof found !== 'object') return '';
+      const f = found as { segments?: unknown; calls?: unknown };
+      const segs = Array.isArray(f.segments) ? f.segments.filter((g: any) => g && typeof g === 'object' && (typeof g.id === 'number' || typeof g.id === 'string') && typeof g.success === 'boolean') : [];
+      const cls = Array.isArray(f.calls) ? f.calls.filter((c: any) => c && typeof c === 'object' && typeof c.address === 'string' && c.address) : [];
+      const seg = segs.length ? `segments ${segs.map((g: any) => `${String(g.id).slice(0, 8)} ${g.success ? 'ok' : 'failed'}`).join(', ')}` : '';
+      const calls = cls.length ? `calls ${cls.map((c: any) => `${c.address.length > 16 ? `${c.address.slice(0, 12)}…` : c.address}${typeof c.entryPoint === 'string' && c.entryPoint ? `:${c.entryPoint.slice(0, 40)}` : ` (${typeof c.kind === 'string' ? c.kind.slice(0, 40) : 'ContractAction'})`}`).join(', ')}` : '';
+      const parts = [seg, calls].filter(Boolean);
+      return parts.length ? ` [indexer: ${parts.join('; ')}]` : '';
+    } catch { return ''; }
   }
 
   /** Decide one entry and carry out the decision. ans: a chain answer already in hand (callTx's wait loop). */
@@ -253,7 +264,9 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
     // I27 upgrade: an unscoped entry (written before scope was passed) for the same pair still holds this private state's
     // open call. It is settled by reconcile() as before; until then no scoped call starts beside it.
     if (scope !== undefined) {
-      const legacy = await journal.get(keyOf(contractAddress, privateStateId)).catch(() => null);
+      // Not caught (Fable F4 must-fix 1): an unreadable legacy entry or a failed read blocks this call, as on the own slot
+      // below; discard(legacy key) or a working read lets it go on. Reading it as "none" would open a second call.
+      const legacy = await journal.get(keyOf(contractAddress, privateStateId)); // throws: blocked until fixed or discarded
       if (legacy && legacy.scope === undefined) throw new PendingCallError(legacy, 'an earlier call on this private state, journaled without a scope, is not settled yet; run reconcile()');
     }
     // 1. Take the slot. One open call per private state, across processes.
@@ -436,8 +449,10 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
       return done({ key, action: 'discard', detail: `unreadable: ${why(err)}${opts?.reason ? `; reason: ${opts.reason}` : ''}` });
     }
     if (!e) return null;
-    // I27: another account's entry is that account's to settle. Only discard(key, { force: true, reason }) goes on, under its own rules below.
-    if (otherScope(e, scope) && !opts?.force) throw new Error(`call-guard: this entry was written for another account (scope ${String(e.scope).slice(0, 12)}…); reconcile() or resolve() it with a guard for that account. Nothing is changed`);
+    // I27: another account's entry is that account's to settle. Only discard(key, { force: true, reason, allowOtherScope: true }) goes on, under its own rules below.
+    // Fable F4 recommendation 3: force alone is not enough for another account's entry (a healthy entry of another account
+    // that is also from another network would go); it also needs allowOtherScope: true, and then the rules below apply.
+    if (otherScope(e, scope) && !(opts?.force && opts.allowOtherScope === true)) throw new Error(`call-guard: this entry was written for another account (scope ${String(e.scope).slice(0, 12)}…); reconcile() or resolve() it with a guard for that account${opts?.force ? ', or pass allowOtherScope: true with force and reason' : ''}. Nothing is changed`);
     const here = await chain.genesis();
     if (e.network && e.network !== here) {
       await journal.remove(key, e.id);

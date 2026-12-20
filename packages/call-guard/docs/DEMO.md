@@ -13,7 +13,7 @@
 |---|---|
 | **기본 SDK** (빨간 머리띠). `submitCallTx`를 그대로 부름. 기기 `L` | **call-guard** (초록 머리띠). `guard.callTx`. 장면 1–2는 기기 `R`, 장면 3은 기기 `C` |
 
-- 왼쪽(기기 `L`)은 같은 투표 계약의 **다른 인스턴스**에 투표해요. 한 인스턴스에서 두 `voteCommit`을 동시에 증명하면 같은 Merkle 트리에 넣기 때문에 나중에 착지한 쪽이 FailFallible로 실패해요. 첫 녹화 시도에서 오른쪽이 그렇게 실패했고 call-guard는 설계대로 `undecidable`이라고 답했어요(`test/logs/demo-run.txt` 시도 1). 오른쪽 `R`과 장면 3의 `C`는 첫 인스턴스를 차례로 써요.
+- 왼쪽(기기 `L`)은 같은 투표 계약의 **다른 인스턴스**에 투표해요. 한 인스턴스에서 두 `voteCommit`을 동시에 넣으면 나중에 착지한 쪽이 FailFallible로 실패할 수 있어요. 가장 그럴듯한 원인은 둘이 같은 Merkle 트리에 넣기 때문이라는 것이지만 따로 증명하지 않았어요(`test/logs/demo-run.txt`: "Most likely cause … not proven separately"). 첫 녹화 시도에서 오른쪽이 그렇게 실패했고 call-guard는 설계대로 `undecidable`이라고 답했어요(`test/logs/demo-run.txt` 시도 1). 오른쪽 `R`과 장면 3의 `C`는 첫 인스턴스를 차례로 써요.
 - 창마다 따로 띄운 Chromium이고, 기기마다 프로필(IndexedDB)이 따로예요. 페이지 안에서 실제 midnight-js 6 제공자, 원장 WASM, 증명 서버(:6300), 인덱서(:8088)를 써요.
 - 각 페이지의 패널은 실제 값을 읽어 보여 줘요: **내 표**(이 기기의 비공개 상태), **call-guard 일지**(`pending()`), **체인**(공개 상태), 그리고 call-guard 사건 기록. 운전 스크립트가 직접 쓰는 것은 맨 위 노란 자막 한 줄뿐이에요.
 - 탭이 죽으면 Chromium의 실제 "앗, 이런!" 화면이 그대로 보여요. 꾸민 화면이 아니에요.
@@ -49,7 +49,7 @@
 | 실제 devnet 브라우저 시험 (탭 충돌·브라우저 강제 종료·증명 전 끊김·대조군) | 11/11 통과, 최종 집계 찬3 반1 (대조군 표 1개 분실) | test/logs/browser-devnet-B4.txt:37, :51 |
 | 다시 연 뒤 정리(reconcile) 판정 시간 | 0.01–0.02초 | test/logs/browser-devnet-B4.txt:53 |
 | 증명 포함 호출 한 번 (일지 → 정리) | 23.1–24.9초 (제출 → 저장 약 1초) | test/logs/browser-devnet-B4.txt:53 |
-| 단위·속성 시험 | ok 135줄, not ok 0줄 | test/logs/npm-test-F4b.txt:2 |
+| 단위·속성 시험 | ok 139줄, not ok 0줄 | test/logs/npm-test-F5.txt:2 |
 | 비교 시험 (기본 SDK 대 call-guard, Preview, 0.1.0 이전 판) | 기본 SDK 12/12 분실, call-guard 13/13 복구 | test/logs/preview-RESULT.md:4 |
 <!-- numbers:end -->
 

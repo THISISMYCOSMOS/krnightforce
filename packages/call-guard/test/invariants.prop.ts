@@ -475,7 +475,7 @@ const MARGIN = 120_000;
 const stats = new Map<string, number>(); // shows the scenarios are not vacuous
 const count = (k: string) => stats.set(k, (stats.get(k) ?? 0) + 1);
 type St = 'SucceedEntirely' | 'FailFallible' | 'FailEntirely';
-interface Tx { ids: string[]; tag: string; ps: string; acct: string; ttl: number; fate: Fate; landSec: number; againSec: number; lagSec: number; node: string; arrived: boolean; lands: { at: number; status: St }[]; network: string; entryId?: string }
+interface Tx { ids: string[]; tag: string; ps: string; acct: string; scope?: string; ttl: number; fate: Fate; landSec: number; againSec: number; lagSec: number; node: string; arrived: boolean; lands: { at: number; status: St }[]; network: string; entryId?: string }
 const GQL: Record<St, string> = { SucceedEntirely: 'SUCCESS', FailFallible: 'PARTIAL_SUCCESS', FailEntirely: 'FAILURE' };
 const BASE = T0 - 24 * H; // block height h has time BASE + h s (1 s blocks)
 const heightAt = (t: number) => Math.floor((t - BASE) / 1000);
@@ -494,6 +494,7 @@ async function scenario(fastDrop: boolean, steps: Step[], scoped = false) {
     humanSet: new Set<string>(),    // states written by resolve({ set })
     external: new Set<string>(),    // states written outside call-guard
     knownLeft: new Set<string>(), // reservations left by a failed journal.remove (known gap I20)
+    failGet: new Set<string>(),     // journal keys whose get() throws EIO (legacy-read failure, Fable F4 must-fix 1)
     inResolve: false, cut: null as Cut, cutCount: 0, hung: null as null | (() => void),
     violations: [] as string[], log: [] as string[],
   };
@@ -524,7 +525,7 @@ async function scenario(fastDrop: boolean, steps: Step[], scoped = false) {
       if ((e.phase === 'submitting' || e.phase === 'submitted') && (!e.txIds?.length || !e.ttl)) bad('I4 submitting without tx ids / TTL');
       await inner.put(e); await hook(`put:${e.phase}:after`);
     },
-    get: (k) => inner.get(k),
+    get: async (k) => { if (W.failGet.has(k)) throw new Error('EIO: injected read failure'); return inner.get(k); },
     list: () => inner.list(),
     async remove(key, id) {
       await hook('remove:before');
@@ -551,7 +552,7 @@ async function scenario(fastDrop: boolean, steps: Step[], scoped = false) {
     async submitTx(f: any) {
       await hook('submit:before');
       const tx: Tx = f.tx;
-      const e = await rawGet(keyOf('c', tx.ps, sc(tx.acct)));
+      const e = await rawGet(keyOf('c', tx.ps, tx.scope));
       if (!e || e.phase !== 'submitting' || !tx.ids.every((i) => e.txIds?.includes(i)) || !f.ttl || e.ttl !== new Date(f.ttl).toISOString()) bad(`I3/I4/I10 bytes left without a durable submitting entry with ids+TTL (entry ${e?.phase})`);
       if (tx.node === 'reject') throw new Error('1010: Invalid Transaction: Custom error');
       if (tx.node === 'lost') throw new Error('socket hang up ECONNRESET');
@@ -572,7 +573,7 @@ async function scenario(fastDrop: boolean, steps: Step[], scoped = false) {
       const tag = `c${++W.n}`; const ids = s.multiId ? [`ab${W.n}`, `cd${W.n}`] : [`ab${W.n}`]; // hex, as real tx identifiers
       // fastDrop is only for wallets that never retry and chains without replays (its documented premise): no such worlds then
       const fate: Fate = fastDrop && s.fate === 'failThenLand' ? 'fail' : s.fate; const nodeB = fastDrop && s.node === 'retry1010' ? 'reject' : s.node;
-      const tx: Tx = { ids, tag, ps: o.privateStateId, acct: W.acct, ttl: W.now + s.ttlSec * 1000, fate, landSec: s.landSec, againSec: s.againSec, lagSec: s.lagSec, node: nodeB, arrived: false, lands: [], network: W.genesis };
+      const tx: Tx = { ids, tag, ps: o.privateStateId, acct: W.acct, scope: sc(), ttl: W.now + s.ttlSec * 1000, fate, landSec: s.landSec, againSec: s.againSec, lagSec: s.lagSec, node: nodeB, arrived: false, lands: [], network: W.genesis };
       W.txs.push(tx); W.byTag.set(tag, tx); for (const i of ids) W.byId.set(i, tx);
       W.delta.set(tag, s.delta); W.parent.set(tag, cur.tag);
       return { private: { nextPrivateState: v(cur.total + s.delta, tag, cur.tag), unprovenTx: { tx, ttl: s.noTtl ? undefined : tx.ttl } } };
@@ -646,7 +647,7 @@ async function scenario(fastDrop: boolean, steps: Step[], scoped = false) {
   async function checkAll(where: string) {
     const { entries } = await inner.list();
     for (const e of entries) if (e.key !== keyOf(e.contractAddress, e.privateStateId, e.scope)) bad(`I6 entry under the wrong key`);
-    for (const e of entries) { const tx = W.byId.get(e.txIds?.[0] ?? ''); if (tx && e.scope !== sc(tx.acct)) bad(`I27 entry scope ${e.scope} is not the account of its call (${tx.acct})`); }
+    for (const e of entries) { const tx = W.byId.get(e.txIds?.[0] ?? ''); if (tx && e.scope !== tx.scope) bad(`I27 entry scope ${e.scope} is not the scope of its call's guard (${tx.scope}, account ${tx.acct})`); }
     for (const [acct, store] of W.stores) for (const [ps, s] of store) {
       const k = `${acct}/${ps}`;
       const anc = ancestry(s.tag);
@@ -697,8 +698,11 @@ async function scenario(fastDrop: boolean, steps: Step[], scoped = false) {
     const downAll = W.down;
     const evFrom = events.length;
     if (s.t === 'call') {
+      // I6/I27 upgrade (Fable F4): an unscoped entry for the same pair (readable or not) blocks a scoped call; nothing is sent.
+      const legacy = scoped && inner.m.has(keyOf('c', s.ps)); const sentBefore = W.txs.filter((t) => t.arrived).length;
       const r = await op(() => P.guard.callTx({ contractAddress: 'c', privateStateId: s.ps, circuitId: 'x', step: s }), s.cut);
       count(r.v ? 'callTx:stored' : r.crashed ? 'callTx:crashed' : `callTx:${r.e?.constructor?.name}`);
+      if (legacy) { count('upgrade:blocked'); if (r.v || W.txs.filter((t) => t.arrived).length !== sentBefore) bad('I6/I27 a scoped call went out beside an unscoped (legacy) entry of the same pair'); }
       await afterCall(r, s);
     } else if (s.t === 'advance') W.now += s.sec * 1000;
     else if (s.t === 'indexer') W.down = s.down;
@@ -728,6 +732,8 @@ async function scenario(fastDrop: boolean, steps: Step[], scoped = false) {
       if (!r.e && e) { W.human.add(tx?.tag ?? ''); for (const t of ancestry(cur.tag)) W.human.add(t); }
       if (r.e && (await snapshot()).s !== before.s) bad('I11 refused resolve changed the private state');
     } else if (s.t === 'restart') kill();
+    else if (s.t === 'upgrade') { if (!scoped) { scoped = true; kill(); count('upgrade'); } } // the app starts passing scope (rc3 -> rc4 journal)
+    else if (s.t === 'failGet') { const k = keyOf('c', s.ps); if (s.on) W.failGet.add(k); else W.failGet.delete(k); }
     else if (s.t === 'account') { if (scoped) { W.acct = W.acct === 'A' ? 'B' : 'A'; kill(); count('account'); } }
     else if (s.t === 'xresolve') {
       if (scoped) {
@@ -830,7 +836,19 @@ const ACCOUNT_EXAMPLES: [boolean, Step[], boolean][] = [
   // same initial states), B reconciles. rc3 saved A's candidate into B's store and deleted A's entry.
   [false, [{ ...landedCall, landSec: 0, cut: { kind: 'crash', point: 'observe', nth: 1 } }, { t: 'account' }, { t: 'reconcile', cut: null }, { t: 'xresolve', ps: 'a', action: 'drop' }, { t: 'account' }, { t: 'reconcile', cut: null }], true],
 ];
+// Fable F4 recommendation 8 (upgrade, mixed): an unscoped (rc3) guard's call lands and its process dies before the save;
+// the app restarts passing scope. The scoped guard's calls on that pair are refused while the legacy entry is there,
+// also while reading it fails (EIO: fail closed, must-fix 1); its reconcile settles the legacy entry; then calls go on.
+const UPGRADE_EXAMPLES: [boolean, Step[], boolean][] = [
+  [false, [{ ...landedCall, landSec: 0, cut: { kind: 'crash', point: 'observe', nth: 1 } }, { t: 'upgrade' },
+    { t: 'failGet', ps: 'a', on: true }, { ...landedCall, landSec: 0 }, { t: 'failGet', ps: 'a', on: false },
+    { ...landedCall, landSec: 0 }, { t: 'call', ps: 'b', delta: 2, fate: 'land', againSec: 1, landSec: 0, lagSec: 0, ttlSec: 300, noTtl: false, multiId: false, node: 'ok', cut: null },
+    { t: 'reconcile', cut: null }, { ...landedCall, landSec: 0 }], false],
+  // the same with fastDrop, and the legacy entry still pending (not landed yet) when the scoped guard starts
+  [true, [{ ...landedCall, landSec: 30, cut: { kind: 'crash', point: 'observe', nth: 1 } }, { t: 'upgrade' }, { ...landedCall, landSec: 0 },
+    { t: 'advance', sec: 60 }, { t: 'reconcile', cut: null }, { ...landedCall, landSec: 0 }], false],
+];
 await fc.assert(fc.asyncProperty(fc.integer({ min: 0, max: 3 }).map((x) => x === 0), fc.array(stepA, { minLength: 1, maxLength: 30 }), fc.integer({ min: 0, max: 2 }).map((x) => x !== 0), scenario),
-  { numRuns: runs(3000), seed, examples: [...CATCHUP_EXAMPLES.map(([f, st]) => [f, st, false] as [boolean, Step[], boolean]), ...ACCOUNT_EXAMPLES] });
-console.log(`ok model: ${runs(3000)} random scenarios (cut at random points, chain lands/never/fails/partial/fail-then-lands/lags/down/catches up, wallet retry 1010, fastDrop on/off, reconcile/resolve/discard/restart/reset, damaged entries + force discard, account switches over one journal (scope, I27) in 2 of 3; ${CATCHUP_EXAMPLES.length} fixed catch-up/genesis + ${ACCOUNT_EXAMPLES.length} account-switch scenarios first), invariants held after every step, every leftover entry had a way out (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
+  { numRuns: runs(3000), seed, examples: [...CATCHUP_EXAMPLES.map(([f, st]) => [f, st, false] as [boolean, Step[], boolean]), ...ACCOUNT_EXAMPLES, ...UPGRADE_EXAMPLES] });
+console.log(`ok model: ${runs(3000)} random scenarios (cut at random points, chain lands/never/fails/partial/fail-then-lands/lags/down/catches up, wallet retry 1010, fastDrop on/off, reconcile/resolve/discard/restart/reset, damaged entries + force discard, account switches over one journal (scope, I27) in 2 of 3; ${CATCHUP_EXAMPLES.length} fixed catch-up/genesis + ${ACCOUNT_EXAMPLES.length} account-switch + ${UPGRADE_EXAMPLES.length} upgrade (legacy unscoped entry, then scoped guard) scenarios first), invariants held after every step, every leftover entry had a way out (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
 console.log(`   seen: ${[...stats].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ')}`);

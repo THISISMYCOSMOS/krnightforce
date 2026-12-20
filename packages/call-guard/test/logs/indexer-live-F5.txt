@@ -1,0 +1,25 @@
+call-guard 0.1.0-rc5 (작업 트리 35958af+, 커밋 전) — C-R2 Preview half with the rc4/rc5 lookup query (+ transactionResult.segments { id success }, contractActions { __typename address ... on ContractCall { entryPoint } }); Fable F4 recommendation 7
+F5, READ ONLY (queries only; this script sends no transaction), >= 1.1 s between requests (script's own limiter). Command:
+  node test/indexer-live.ts   (default URI = Preview, ROUNDS=100)
+-----
+indexer https://indexer.preview.midnight.network/api/v4/graphql
+start 2026-12-20T14:39:14.059Z
+head 625206 ed476a307a31704862bbee0f3d8eecd172e2ec5e6116202fc4b5833b62b7d076
+known tx 00634840933a8b63e5ebdff754b608045799f5ba3ef169b5471e3b425f082a6e27 @ block 625200: {"__typename":"RegularTransaction","identifiers":["00634840933a8b63e5ebdff754b608045799f5ba3ef169b5471e3b425f082a6e27","000f8cbc4a420757241a60a552e633af588ebcdb6ce2d980224308d016ace4836f"],"transactionResult":{"status":"SUCCESS"}}
+PASS P2 unknown id: raw answer is explicit []: {"data":{"transactions":[]}}
+PASS P2 unknown id: observe() found===null: found=null time=2026-12-20T14:39:06.000Z
+PASS P1 known tx found with status: found={"txId":"00634840933a8b63e5ebdff754b608045799f5ba3ef169b5471e3b425f082a6e27","status":"SucceedEntirely","blockHeight":625200,"calls":[{"kind":"ContractCall","address":"d595ec34b00286678de3af0a7edec1f3567828c465bb24df9843e669be58728f","entryPoint":"use"}]} expected status=SucceedEntirely height=625200
+PASS P1 known tx found next to an unknown id: found={"txId":"00634840933a8b63e5ebdff754b608045799f5ba3ef169b5471e3b425f082a6e27","status":"SucceedEntirely","blockHeight":625200,"calls":[{"kind":"ContractCall","address":"d595ec34b00286678de3af0a7edec1f3567828c465bb24df9843e669be58728f","entryPoint":"use"}]}
+PASS P5 per-call detail (segments, contractActions) accepted and carried by observe(): raw={"transactionResult":{"status":"SUCCESS","segments":null},"contractActions":[{"__typename":"ContractCall","address":"d595ec34b00286678de3af0a7edec1f3567828c465bb24df9843e669be58728f","entryPoint":"use"}]} observe.segments=undefined observe.calls=[{"kind":"ContractCall","address":"d595ec34b00286678de3af0a7edec1f3567828c465bb24df9843e669be58728f","entryPoint":"use"}]
+PASS P4 genesis hash readable (height 0): hash=3c096de209e06a1a8c52be7bda109ee8c891a42288c0a9db5495f9616dd13796 genesis()=3c096de209e06a1a8c52be7bda109ee8c891a42288c0a9db5495f9616dd13796 observe.network=3c096de209e06a1a8c52be7bda109ee8c891a42288c0a9db5495f9616dd13796
+P4 "two networks differ" needs a second network (devnet): not checked here (Preview only).
+  ..20/100 h=625223
+  ..40/100 h=625238
+  ..60/100 h=625252
+  ..80/100 h=625267
+  ..100/100 h=625281
+PASS P3 100 raw R1/R2 rounds: R2.head>=R1.height, same hash at H1, R1 monotonic: 0 violations, final height 625281
+PASS P3 100 observe() calls: no premise-check throw (head back / hash change / bad data): 0 premise throws ; transport failures (timeout, fail-closed as designed, not premise): 0 
+end 2026-12-20T14:46:53.153Z
+8/8 PASS
+exit 0

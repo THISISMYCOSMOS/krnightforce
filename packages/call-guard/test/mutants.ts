@@ -15,7 +15,7 @@
 //    stop most of these. Other runtime checks stay unless the mutation itself removes them (noted per mutation).
 //  - The unmutated copy must pass first (baseline); otherwise the run stops with an error.
 //  - A test that times out counts as a failure (caught), and is marked "timeout".
-//  - M1–M12 are the twelve named in INVARIANTS.md; C-A3 counts only those. X1–X18 are extra probes (reported apart).
+//  - M1–M12 are the twelve named in INVARIANTS.md; C-A3 counts only those. X1–X21 are extra probes (reported apart).
 import { mkdtempSync, cpSync, readFileSync, writeFileSync, symlinkSync, rmSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
@@ -130,6 +130,15 @@ const MUTATIONS: Mutation[] = [
     { file: D, from: "  if (o.pre !== false) throw new Error('decide: submitted entry needs a chain observation');\n  if (otherScope(e, o.scope)) return foreignScope(e, o);\n", to: "  if (o.pre !== false) throw new Error('decide: submitted entry needs a chain observation');\n" },
     { file: G, from: "      const c = other ? { ok: false as const, why: 'entry of another account' } :", to: "      const c = false ? { ok: false as const, why: 'entry of another account' } :" }],
     note: 'decide의 두 범위 검사와 settle의 다른 계정 조회 생략을 같이 뺌(resolve·discard 거부는 그대로)' },
+  // rc5 (Fable F4 must-fix 1, recommendations 2 and 3).
+  { id: 'X19', name: '올림 검사가 옛 항목 읽기 실패를 "없음"으로 삼킴 (rc4의 .catch(() => null))', inv: 'I6/I27', patches: [
+    { file: G, from: '      const legacy = await journal.get(keyOf(contractAddress, privateStateId)); // throws: blocked until fixed or discarded', to: '      const legacy = await journal.get(keyOf(contractAddress, privateStateId)).catch(() => null);' }] },
+  { id: 'X20', name: 'callInfo가 깨진 세부 정보에서 던짐 (rc4 꼴: 저장됐는데 offline으로 알림)', inv: 'I19', patches: [
+    { file: G, from: '    } catch { return \'\'; }\n  }\n', to: '    } catch (err) { throw err; }\n  }\n' },
+    { file: G, from: "      const segs = Array.isArray(f.segments) ? f.segments.filter((g: any) => g && typeof g === 'object' && (typeof g.id === 'number' || typeof g.id === 'string') && typeof g.success === 'boolean') : [];", to: "      const segs: any[] = (f.segments as any) ?? [];" },
+    { file: G, from: "      const cls = Array.isArray(f.calls) ? f.calls.filter((c: any) => c && typeof c === 'object' && typeof c.address === 'string' && c.address) : [];", to: "      const cls: any[] = (f.calls as any) ?? [];" }] },
+  { id: 'X21', name: 'force만으로 다른 계정 항목을 지움 (allowOtherScope 확인 빼기)', inv: 'I27', patches: [
+    { file: G, from: '    if (otherScope(e, scope) && !(opts?.force && opts.allowOtherScope === true)) throw', to: '    if (otherScope(e, scope) && !opts?.force) throw' }] },
 ];
 
 // ---------------------------------------------------------------------------------------------------------------

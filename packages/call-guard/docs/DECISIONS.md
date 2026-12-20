@@ -2,7 +2,7 @@
 
 일지에 남은 호출 하나를 어떻게 정리할지 정하는 규칙이에요. 기준은 코드예요: 판정은 `src/core/decide.ts`의 순수 함수 `decide()`이고, 관측을 모으고 결정을 실행하는 쪽은 `src/guard.ts`(`settle`, `callTxLocked`, `reconcile`)예요. 코드와 이 문서가 다르면 코드가 맞고, 이 문서를 고쳐야 해요.
 
-본 커밋: `97965a6`(0.1.0-rc4에서 0번 줄·G4a 등을 더해 다시 대조). 시험 이름은 `npm test` 출력의 `ok` 줄 그대로예요(줄이 길면 `…`로 줄임).
+본 커밋: 0.1.0-rc5(`35958af` 위의 커밋; rc5에서 `discard` 줄의 다른 계정 `force` 규칙과 시험 이름을 다시 대조. 앞선 대조 `97965a6`, rc4에서 0번 줄·G4a 등을 더함). 시험 이름은 `npm test` 출력의 `ok` 줄 그대로예요(줄이 길면 `…`로 줄임).
 
 ## 1. 원칙 넷
 
@@ -69,7 +69,7 @@
 부품은 아래를 스스로 부르지 않아요.
 
 - `resolve(key, 'store' | 'drop' | { set })`: `conflict`·`undecidable` 항목용. 먼저 체인에 다시 묻고, 체인이 `SucceedEntirely`나 `FailFallible`을 보여 줄 때만 해요. 체인에 물을 수 없거나, 망이 다르거나, 아직 안 들어갔거나, 보낸 적이 없는 항목이면 아무것도 바꾸지 않고 오류를 던져요. `'store'`는 `nextPrivateState`를, `{ set }`은 넘긴 값을 저장한 뒤 다시 읽어 확인하고(I5) 일지를 지워요. `'drop'`은 저장소를 그대로 두고 일지만 지워요. 시험: settle.unit "resolve refused: not landed / never sent / chain unreachable", "resolve drop / set, discard unreadable", "I5 resolve: …". 다른 계정(`scope`)의 항목이면 아무것도 읽거나 쓰기 전에 거부해요(I27; settle.unit "I27 with scope …", model `xresolve`).
-- `discard(key)`: `unreadable`이거나 다른 망(`foreign`)의 항목만 지워요. 읽을 수 있고 이 망의 항목이거나, 망이 적혀 있지 않은 항목이면 거부해요. 다른 계정(`scope`)의 항목은 망과 상관없이 거부해요(I27). `discard(key, { force: true, reason })`는 다른 계정 항목에도 I21 규칙 그대로예요(손상된 항목만, 착지했으면 거부). 시험: settle.unit "discard: other-network entry yes, this-network entry no", "resolve drop / set, discard unreadable".
+- `discard(key)`: `unreadable`이거나 다른 망(`foreign`)의 항목만 지워요. 읽을 수 있고 이 망의 항목이거나, 망이 적혀 있지 않은 항목이면 거부해요. 다른 계정(`scope`)의 항목은 망과 상관없이 거부해요(I27). `force`만으로도 거부하고(rc5, Fable F4 권장 3), `discard(key, { force: true, reason, allowOtherScope: true })`일 때만 다른 망 항목 규칙과 I21 규칙(손상된 항목만, 착지했으면 거부)으로 계속 가요(settle.unit "I27 force discard of another account's entry …"). 시험: settle.unit "discard: other-network entry yes, this-network entry no", "resolve drop / set, discard unreadable".
 
 ## 5. 알려 둘 것
 

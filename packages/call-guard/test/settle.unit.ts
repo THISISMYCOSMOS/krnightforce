@@ -276,7 +276,8 @@ assert.throws(() => createCallGuard(providers, { journal: j }), /indexerUri/); c
     // B can neither resolve nor (plainly or by force) discard it; nothing changes.
     await assert.rejects(gB.resolve(eA.key, 'drop'), /another account/); await assert.rejects(gB.resolve(eA.key, 'store'), /another account/);
     await assert.rejects(gB.discard(eA.key), /another account/);
-    await assert.rejects(gB.discard(eA.key, { force: true, reason: 'x' }), /use reconcile/); // force keeps its rules: a settleable entry is refused
+    await assert.rejects(gB.discard(eA.key, { force: true, reason: 'x' }), /another account.*allowOtherScope/); // rc5: force alone is refused for another account
+    await assert.rejects(gB.discard(eA.key, { force: true, reason: 'x', allowOtherScope: true }), /use reconcile/); // and then force keeps its rules: a settleable entry is refused
     assert.ok(await jr.get(eA.key)); assert.deepEqual(await sB.get(), b0); assert.equal(evB.filter((e) => e.kind === 'resolved').length, 0);
     assert.deepEqual((await gB.pending()).entries.map((e) => e.scope), ['acct-A']);
     // B's own call on the same contract and private-state id has its own slot (not blocked by A's entry) and stores in B.
@@ -306,6 +307,48 @@ assert.throws(() => createCallGuard(providers, { journal: j }), /indexerUri/); c
     assert.equal((await gS.callTx(call)).status, 'SucceedEntirely'); assert.equal((await sA.get()).votes, 2);
     console.log('ok I27 upgrade: an unscoped entry blocks a scoped call on the same pair, is settled by the scoped guard as before, then calls go on');
   }
+  // Fable F4 must-fix 1: the legacy check fails closed. An unreadable unscoped entry (e.g. written with another password)
+  // or a failing read of it (EIO) blocks the scoped call: nothing reserved, nothing sent. discard(legacy key) lets it go on.
+  {
+    const jr = new MemoryJournalStore(); const sA = mkStore({ votes: 0 });
+    const lk = keyOf('c-acct', 'ps1'); jr.m.set(lk, 'not a journal entry');
+    let sent = 0; const gS = mk(jr, sA, 'A', 'acct-A'); const nBefore = n;
+    await assert.rejects(gS.callTx(call), (e: any) => e?.name === 'JournalUnreadableError' || /unreadable|cannot be read/i.test(e?.message));
+    sent = n - nBefore; assert.equal(sent, 0); assert.equal(jr.m.size, 1); assert.deepEqual(await sA.get(), { votes: 0 });
+    assert.equal((await gS.discard(lk))?.action, 'discard');
+    assert.equal((await gS.callTx(call)).status, 'SucceedEntirely'); assert.equal((await sA.get()).votes, 1);
+    console.log('ok I27 upgrade fail closed: an unreadable unscoped entry blocks a scoped call (0 sent, nothing reserved); discard(legacy key) then the call goes on');
+  }
+  {
+    const jr = new MemoryJournalStore(); const sA = mkStore({ votes: 0 });
+    await cutA(mk(jr, sA, 'A', undefined)); // a landed, unsaved unscoped entry
+    const lk = keyOf('c-acct', 'ps1'); const og = jr.get.bind(jr); let fail = true;
+    jr.get = async (k: string) => { if (fail && k === lk) throw new Error('EIO: i/o error'); return og(k); };
+    const gS = mk(jr, sA, 'A', 'acct-A'); const landedBefore = Object.keys(landedAt).length;
+    await assert.rejects(gS.callTx(call), /EIO/);
+    assert.equal(Object.keys(landedAt).length, landedBefore, 'a scoped call was sent while the legacy read failed');
+    assert.equal(jr.m.size, 1); assert.deepEqual(await sA.get(), { votes: 0 });
+    fail = false;
+    await assert.rejects(gS.callTx(call), /without a scope/);
+    const r = await gS.reconcile(); assert.equal(r[0].outcome, 'stored'); assert.equal((await sA.get()).votes, 1);
+    assert.equal((await gS.callTx(call)).status, 'SucceedEntirely'); assert.equal((await sA.get()).votes, 2);
+    console.log('ok I27 upgrade fail closed: get() of the unscoped entry throws EIO -> scoped call refused (0 sent); once readable it is settled as before');
+  }
+  // Fable F4 recommendation 3: force alone does not remove another account's entry, even one from another network; it
+  // takes allowOtherScope: true (with force and reason), then the usual force rules apply. This account's store is untouched.
+  {
+    const jr = new MemoryJournalStore(); const sA = mkStore({ votes: 0 }); const sB = mkStore({ votes: 0 });
+    await cutA(mk(jr, sA, 'A', 'acct-A'));
+    const [eA] = (await jr.list()).entries; await jr.put({ ...eA, network: 'g-other' }); // A's healthy entry, from another network
+    const evs: any[] = []; const gB = mk(jr, sB, 'B', 'acct-B', evs);
+    await assert.rejects(gB.discard(eA.key), /another account/);
+    await assert.rejects(gB.discard(eA.key, { force: true, reason: 'cleanup' }), /another account.*allowOtherScope/);
+    assert.equal((await jr.list()).entries.length, 1); assert.equal(evs.filter((e) => e.kind === 'resolved').length, 0);
+    const rec = await gB.discard(eA.key, { force: true, reason: 'A was retired', allowOtherScope: true });
+    assert.equal(rec?.action, 'discard'); assert.match(rec!.detail, /another network.*reason: A was retired/);
+    assert.equal((await jr.list()).entries.length, 0); assert.deepEqual(await sB.get(), { votes: 0 }); assert.deepEqual(await sA.get(), { votes: 0 });
+    console.log("ok I27 force discard of another account's entry: refused without allowOtherScope (even from another network), removed with it; no store touched");
+  }
   assert.throws(() => createCallGuard({}, { journal: new MemoryJournalStore(), chain: ch as any, scope: '' }), /scope must be/);
   // Per-call detail from the indexer (fix 4) is shown in the detail text only.
   {
@@ -319,4 +362,20 @@ assert.throws(() => createCallGuard(providers, { journal: j }), /indexerUri/); c
     assert.deepEqual(await st.get(), { votes: 0 }); assert.equal((await jr.list()).entries.length, 1);
     console.log('ok per-call detail: segments and entry points shown in the detail, decision unchanged (undecidable, kept)');
   }
+  // Fable F4 recommendation 2: a custom ChainReader that gives malformed segments / calls: the call is stored and reported
+  // 'stored' (callInfo never throws; the malformed parts are left out). Before: stored, entry gone, but reported 'offline'.
+  for (const [name, extra] of [['segments [null]', { segments: [null] }], ['calls [{ kind }]', { calls: [{ kind: 'ContractCall' }] }], ["segments 'zzz'", { segments: 'zzz' }],
+    ['mixed', { segments: [null, { id: 1 }, { id: 2, success: true }], calls: [null, { address: 5 }, { address: '0300ff', entryPoint: 7 }] }]] as const) {
+    const jr = new MemoryJournalStore(); const st = mkStore({ votes: 0 }); const evs: any[] = [];
+    const ch3 = { genesis: async () => 'g', observe: async (ids: string[]) => ({ time: new Date(), network: 'g', found: { txId: ids[0], status: 'SucceedEntirely' as const, blockHeight: 3, ...extra } as any }) };
+    const prov: any = { privateStateProvider: st, midnightProvider: { submitTx: async (tx: any) => tx.id } };
+    const sdk: any = { createUnprovenCallTx: async () => ({ private: { nextPrivateState: { votes: 1 }, unprovenTx: { id: 'cd01', ttl: Date.now() + 600_000 } } }), submitTxAsync: async (p: any, o: any) => p.midnightProvider.submitTx(o.unprovenTx), inspect: (tx: any) => ({ txIds: [tx.id], ttl: tx.ttl, zswap: [], dust: [] }) };
+    const g8 = createCallGuard(prov, { journal: jr, chain: ch3 as any, sdk, waitMs: 20, pollMs: 5, onEvent: (e) => evs.push(e) });
+    const r = await g8.callTx(call); assert.equal(r.status, 'SucceedEntirely');
+    assert.deepEqual(await st.get(), { votes: 1 }); assert.equal((await jr.list()).entries.length, 0);
+    const ev = evs.find((e) => e.kind === 'settled'); assert.equal(ev.outcome, 'stored');
+    if (name === 'mixed') assert.match(ev.detail, /\[indexer: segments 2 ok; calls 0300ff \(ContractAction\)\]$/);
+    else assert.doesNotMatch(ev.detail, /\[indexer/);
+  }
+  console.log('ok per-call detail from a custom ChainReader with malformed segments / calls: stored and reported stored (malformed parts left out)');
 }

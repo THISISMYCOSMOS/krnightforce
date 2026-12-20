@@ -1,0 +1,107 @@
+# F5 재실행 — 작업 트리(35958af+): Fable rc4 검토 반영(필수 1, 권장 2·3·8), 0.1.0-rc5, 커밋 전. node v22.23.5, linux. 2026-12-20
+# node test/mutants.ts  (작업 트리의 src/·test/를 임시 폴더에 복사해 돌림). 새 덤 X19(올림 검사 catch 되살림), X20(callInfo가 던짐), X21(allowOtherScope 확인 뺌)
+call-guard mutation check (C-A3), 2026-12-20T14:41:32.176Z
+source: working tree at 35958af (uncommitted changes in src/ or test/); node v22.23.5; tests: hash.unit.ts, journalable.unit.ts, settle.unit.ts, journal.unit.ts, journal-xproc.unit.ts, twoproc/repro-empty-create.ts, twoproc/repro-stale-remove.ts, idb.unit.ts, calltx.unit.ts, invariants.prop.ts
+every mutation also removes the checkDecision(...) call in src/guard.ts (runtime check off, as in INVARIANTS.md)
+copy: /tmp/call-guard-mutants-0GXAok (real src/ untouched)
+
+baseline (unmutated copy): hash.unit.ts ok 0.1s, journalable.unit.ts ok 0.1s, settle.unit.ts ok 0.3s, journal.unit.ts ok 2.6s, journal-xproc.unit.ts ok 2.2s, twoproc/repro-empty-create.ts ok 0.2s, twoproc/repro-stale-remove.ts ok 0.2s, idb.unit.ts ok 0.5s, calltx.unit.ts ok 0.7s, invariants.prop.ts ok 4.4s
+
+M1 [I1] TTL 전에 버리기 (빈 답이면 시간과 상관없이 버림): caught by journalable.unit.ts, settle.unit.ts, journal-xproc.unit.ts, calltx.unit.ts, invariants.prop.ts
+    journalable.unit.ts: AssertionError [ERR_ASSERTION]: The validation function is expected to return "true". Received false  [last passing: ok I26 callTx: Map in the stored private state -> refused before building, nothing sent, j]
+    settle.unit.ts: AssertionError [ERR_ASSERTION]: missing-before-ttl: the indexer has none of its ids and chain time 2026-12-19T12:00:00.000Z is past its TTL 2026-12-19T13:00:00.000Z (+120 s): it can no longer land  [last passing: ok missing-ttl-passed: dropped — the indexer has none of its ids and chain time 2026-12-19]
+    journal-xproc.unit.ts: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:  [last passing: ok locks: live holder blocks (hold null, remove waits); dead pid / reused pid of this run ]
+    calltx.unit.ts: AssertionError [ERR_ASSERTION]: The validation function is expected to return "true". Received false  [last passing: ok concurrent call refused (busy); total 15, nothing overwritten]
+    invariants.prop.ts: AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:  [last passing: ok runtime checkDecision rejects 8 unsafe decisions (FailEntirely before TTL+margin only w]
+M2 [I1] 여유 0 (TTL + 0으로 판정): caught by settle.unit.ts, calltx.unit.ts, invariants.prop.ts
+    settle.unit.ts: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:  [last passing: ok store and journal after reconcile]
+    calltx.unit.ts: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:  [last passing: ok it lands later: reconcile stores it]
+    invariants.prop.ts: AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:  [last passing: ok runtime checkDecision rejects 8 unsafe decisions (FailEntirely before TTL+margin only w]
+M3 [I2] 덮어쓰기 (저장 상태가 바뀌었어도 conflict 없이 저장): caught by journalable.unit.ts, settle.unit.ts, invariants.prop.ts
+    journalable.unit.ts: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:  [last passing: ok I26 callTx: Map in the stored private state -> refused before building, nothing sent, j]
+    settle.unit.ts: AssertionError [ERR_ASSERTION]: landed-changed: landed in block 12; saved  [last passing: ok landed-saved: stored — landed in block 11; already saved]
+    invariants.prop.ts: throw new Error(message, includeErrorInReport ? void 0 : { cause: out.errorInstance });  [last passing: ok prop I21 every entry stuckReason() does not name has a way out once the chain answers]
+M4 [I7] 답 없을 때 버리기 (체인 무응답 = dropped): caught by settle.unit.ts, calltx.unit.ts, invariants.prop.ts
+    settle.unit.ts: AssertionError [ERR_ASSERTION]: indexer-error: no answer from the chain: indexer error: boom  [last passing: ok submitting-missing: pending — not on chain yet; it can still land until 2026-12-19T13:0]
+    calltx.unit.ts: AssertionError [ERR_ASSERTION]: The validation function is expected to return "true". Received false  [last passing: ok never lands: dropped only after chain time passes TTL + margin]
+    invariants.prop.ts: throw new Error(message, includeErrorInReport ? void 0 : { cause: out.errorInstance });  [last passing: ok prop I21 every entry stuckReason() does not name has a way out once the chain answers]
+M5 [I8] FailFallible·FailEntirely 저장 (patch site: alt 1): caught by settle.unit.ts, calltx.unit.ts, invariants.prop.ts  (FailEntirely·FailFallible이 SucceedEntirely와 같은 길(저장)로 감)
+    settle.unit.ts: AssertionError [ERR_ASSERTION]: failed: landed in block 13; saved  [last passing: ok landed-changed: conflict — landed in block 12, but the stored private state changed sin]
+    calltx.unit.ts: AssertionError [ERR_ASSERTION]: Missing expected rejection.  [last passing: ok same with fastDrop: entry deleted although the tx landed (documented premise)]
+    invariants.prop.ts: throw new Error(message, includeErrorInReport ? void 0 : { cause: out.errorInstance });  [last passing: ok prop I21 every entry stuckReason() does not name has a way out once the chain answers]
+M6 [I14] 다른 망 버리기 (망 비교 없앰): caught by settle.unit.ts, invariants.prop.ts
+    settle.unit.ts: AssertionError [ERR_ASSERTION]: other-net: not on chain yet; it can still land until 2026-12-19T13:00:00.000Z (chain time 2026-12-19T12:00:00.000Z)  [last passing: ok bad-key: unreadable — call-guard: journal entry bad-key… cannot be read (wrong password]
+    invariants.prop.ts: throw new Error(message, includeErrorInReport ? void 0 : { cause: out.errorInstance });  [last passing: ok prop I21 every entry stuckReason() does not name has a way out once the chain answers]
+M7 [I5] 저장 전 삭제 (일지 지운 뒤 저장): caught by calltx.unit.ts, invariants.prop.ts
+    calltx.unit.ts: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:  [last passing: ok I21 non-hex id from the node: not journaled, settled by the inspected ids]
+    invariants.prop.ts: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:  [last passing: ok I19 journal write fails before submit: error reported as is, slot freed, next call goes]
+M8 [I3] submitting 쓰기 빼기 (메모리만 바꾸고 노드로 보냄): caught by calltx.unit.ts, invariants.prop.ts  (제출 직전 runtime 검사(checkSubmittable) 호출도 같이 뺌)
+    calltx.unit.ts: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:  [last passing: ok node rejection (default): pending, entry kept, slot blocked]
+    invariants.prop.ts: AssertionError [ERR_ASSERTION]: wrong report: undefined  [last passing: ok I18 concurrent settle in one process: serialized (second call PendingCallError), no lan]
+M9 [I1] 전송 오류 뒤 버리기 (제출 호출이 던지면 바로 지움): caught by calltx.unit.ts, invariants.prop.ts
+    calltx.unit.ts: AssertionError [ERR_ASSERTION]: The validation function is expected to return "true". Received false  [last passing: ok indexer unreachable: offline, kept]
+    invariants.prop.ts: throw new Error(message, includeErrorInReport ? void 0 : { cause: out.errorInstance });  [last passing: ok indexer per-call detail: segments / contract calls carried in found, malformed ones lef]
+M10 [I19] update 순서 되돌리기 (메모리 먼저, 일지 쓰기 나중): caught by invariants.prop.ts
+    invariants.prop.ts: AssertionError [ERR_ASSERTION]: wrong report: call-guard: pending: not on chain yet; it can still land until 2026-12-19T13:00:00.000Z (chain time 2026-12-19T12:00:00.000Z)  [last passing: ok I18 concurrent settle in one process: serialized (second call PendingCallError), no lan]
+M11 [I11] 착지 안 한 resolve (체인 상태 검사 없앰): caught by settle.unit.ts, invariants.prop.ts
+    settle.unit.ts: AssertionError [ERR_ASSERTION]: Missing expected rejection.  [last passing: ok indexer unreachable: offline, kept]
+    invariants.prop.ts: throw new Error(message, includeErrorInReport ? void 0 : { cause: out.errorInstance });  [last passing: ok indexer per-call detail: segments / contract calls carried in found, malformed ones lef]
+M12 [I14] 같은 망 discard (망 검사 없앰) (patch site: alt 1): caught by settle.unit.ts, invariants.prop.ts
+    settle.unit.ts: AssertionError [ERR_ASSERTION]: Missing expected rejection.  [last passing: ok resolve refused: not landed / never sent / chain unreachable]
+    invariants.prop.ts: throw new Error(message, includeErrorInReport ? void 0 : { cause: out.errorInstance });  [last passing: ok I12/I13 runtime: second submit refused before it leaves; journal stays submitted with t]
+X1 [I9] id 조건 없는 remove (MemoryJournalStore가 남의 항목도 지움): caught by settle.unit.ts
+    settle.unit.ts: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:  [last passing: ok resolve drop / set, discard unreadable]
+X2 [I21] 16진수 아닌 거래 번호 받기: caught by calltx.unit.ts  (runtime I21 검사도 같이 끔)
+    calltx.unit.ts: AssertionError [ERR_ASSERTION]: Missing expected rejection.  [last passing: ok same pid, earlier run: taken over]
+X3 [I25] 사건·오류에 nextPrivateState 흘림: caught by settle.unit.ts, journal-xproc.unit.ts, calltx.unit.ts, invariants.prop.ts
+    settle.unit.ts: AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:  [last passing: ok I21 landed tx with a broken TTL leaves through resolve()]
+    journal-xproc.unit.ts: AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:  [last passing: ok guard takes the journal's cross-process hold: other process holding the key -> reconcil]
+    calltx.unit.ts: AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:  [last passing: ok ps.set fails during settle: CallNotStoredError offline, entry kept, settled event; reco]
+    invariants.prop.ts: throw new Error(message, includeErrorInReport ? void 0 : { cause: out.errorInstance });  [last passing: ok I12/I13 runtime: second submit refused before it leaves; journal stays submitted with t]
+X4 [I5] resolve 저장 뒤 다시 읽기 빼기: caught by settle.unit.ts
+    settle.unit.ts: AssertionError [ERR_ASSERTION]: Missing expected rejection.  [last passing: ok I23 one failing entry: others still settled, failing one kept (offline)]
+X5 [I14] 답에 망이 없어도 받기 (look의 망 검사 없앰): caught by settle.unit.ts
+    settle.unit.ts: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:  [last passing: ok FailEntirely before TTL: pending by default, dropped with fastDrop]
+X6 [I18] 한 키에 두 정리자 (Node 프로세스 안 잠금 없앰): caught by settle.unit.ts, invariants.prop.ts
+    settle.unit.ts: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:  [last passing: ok I5 resolve: a store that did not keep the written state -> InvariantError, entry kept; ]
+    invariants.prop.ts: AssertionError [ERR_ASSERTION]: a landed state was overwritten by a stale concurrent settle  [last passing: ok prop I21 every entry stuckReason() does not name has a way out once the chain answers]
+X7 [I1] H2 ≥ H1 무시: caught by invariants.prop.ts
+    invariants.prop.ts: AssertionError [ERR_ASSERTION]: Missing expected rejection.  [last passing: ok I21 force discard over 500 random journals (886 forced): journal always emptied; force ]
+X8 [I1/I14] H1 블록 해시 비교 무시: caught by invariants.prop.ts
+    invariants.prop.ts: AssertionError [ERR_ASSERTION]: Missing expected rejection.  [last passing: ok I21 force discard over 500 random journals (852 forced): journal always emptied; force ]
+X9 [I1] 시간을 R2(조회와 같은 요청) 뒤에 읽기: caught by invariants.prop.ts
+    invariants.prop.ts: const r = replies.shift(); if (!r) throw new Error('unexpected request');  [last passing: ok I21 force discard over 500 random journals (921 forced): journal always emptied; force ]
+X10 [I6/I9] callTx가 빈 일지 파일을 id 없이 지움 (T3 버그 1의 guard 쪽): caught by journal-xproc.unit.ts, twoproc/repro-empty-create.ts
+    journal-xproc.unit.ts: AssertionError [ERR_ASSERTION]: The error is expected to be an instance of "PendingCallError". Received "Error"  [last passing: ok 2 processes x 400 create/put/remove on one key: wins 161+130, 0 lost, 326811 samples, 0]
+    twoproc/repro-empty-create.ts: BUG: Q removed a file another process was creating (id-less remove of an "empty leftover") and took the slot; P's create() returned true but its entry is gone. Both believe they own this private state
+X11 [I9] remove의 잠금 안 id 재확인 없앰 (T3 버그 2): caught by twoproc/repro-stale-remove.ts
+    twoproc/repro-stale-remove.ts: BUG: remove(key, id) deleted a newer entry with a different id (read-check-unlink is not atomic across processes).
+X12 [I6] create를 O_EXCL 열기 + 쓰기로 되돌림 (빈 파일이 보임, T3 버그 1의 저장소 쪽): caught by journal.unit.ts, journal-xproc.unit.ts
+    journal.unit.ts: AssertionError [ERR_ASSERTION]: create: fsync:entry,fsync:dir  [last passing: ok empty leftover of a crash inside create() reads as none]
+    journal-xproc.unit.ts: AssertionError [ERR_ASSERTION]: a visible journal file was empty
+X13 [I18] guard가 일지의 프로세스 간 잠금(hold)을 잡지 않음: caught by journal.unit.ts, journal-xproc.unit.ts
+    journal.unit.ts: AssertionError [ERR_ASSERTION]: The validation function is expected to return "true". Received false  [last passing: ok hold taken over: lost() true, refresh stops and leaves the new holder's file, release l]
+    journal-xproc.unit.ts: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:  [last passing: ok locks: live holder blocks (hold null, remove waits); dead pid / reused pid of this run ]
+X14 [I26] callTx가 값 범위 검사를 하지 않음 (Map·Set·Date가 든 상태를 일지에 적고 보냄): caught by journalable.unit.ts
+    journalable.unit.ts: AssertionError [ERR_ASSERTION]: Missing expected rejection: Map  [last passing: ok stateHash ignores key order (incl. integer-like keys), tells bigint/number/string and b]
+X15 [I26/I2] settle이 범위 밖 저장 상태도 해시로 판정 (Map이 든 저장 상태를 {}로 비교): caught by journalable.unit.ts
+    journalable.unit.ts: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:  [last passing: ok I26 callTx: Map in the stored private state -> refused before building, nothing sent, j]
+X16 [I5] resolve('store')가 일지의 nextHash와 비교 (rc1 항목에서 저장 뒤 거짓 I5): caught by journalable.unit.ts
+    journalable.unit.ts: if (!cond) throw new InvariantError(id, msg);  [last passing: ok key order: stored state with reordered keys still matches prevHash -> stored (not confl]
+X17 [I18] 빼앗긴 hold를 제출 직전에 보지 않음 (다른 프로세스가 잡은 뒤에도 보냄): caught by journal.unit.ts
+    journal.unit.ts: AssertionError [ERR_ASSERTION]: The validation function is expected to return "true". Received false  [last passing: ok hold taken over: lost() true, refresh stops and leaves the new holder's file, release l]
+X18 [I27] 계정 범위 검사 빼기 (다른 계정 항목도 판정해 이 계정 저장소에 저장·삭제): caught by settle.unit.ts, invariants.prop.ts  (decide의 두 범위 검사와 settle의 다른 계정 조회 생략을 같이 뺌(resolve·discard 거부는 그대로))
+    settle.unit.ts: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:  [last passing: ok I27 repro without scope (same initial state): B's reconcile -> stored, A's candidate sa]
+    invariants.prop.ts: throw new Error(message, includeErrorInReport ? void 0 : { cause: out.errorInstance });  [last passing: ok prop I21 every entry stuckReason() does not name has a way out once the chain answers]
+X19 [I6/I27] 올림 검사가 옛 항목 읽기 실패를 "없음"으로 삼킴 (rc4의 .catch(() => null)): caught by settle.unit.ts, invariants.prop.ts
+    settle.unit.ts: AssertionError [ERR_ASSERTION]: Missing expected rejection.  [last passing: ok I27 upgrade: an unscoped entry blocks a scoped call on the same pair, is settled by the]
+    invariants.prop.ts: throw new Error(message, includeErrorInReport ? void 0 : { cause: out.errorInstance });  [last passing: ok indexer per-call detail: segments / contract calls carried in found, malformed ones lef]
+X20 [I19] callInfo가 깨진 세부 정보에서 던짐 (rc4 꼴: 저장됐는데 offline으로 알림): caught by settle.unit.ts
+    settle.unit.ts: throw new CallNotStoredError(entry, r.outcome, r.detail, r.retryAfterMs);  [last passing: ok per-call detail: segments and entry points shown in the detail, decision unchanged (und]
+X21 [I27] force만으로 다른 계정 항목을 지움 (allowOtherScope 확인 빼기): caught by settle.unit.ts
+    settle.unit.ts: AssertionError [ERR_ASSERTION]: The input did not match the regular expression /another account.*allowOtherScope/. Input:  [last passing: ok I27 repro without scope (same initial state): B's reconcile -> stored, A's candidate sa]
+
+after restoring the copy: all pass
+RESULT named (INVARIANTS.md, 12): 12/12 caught
+RESULT extra probes: 21/21 caught
+exit=0
