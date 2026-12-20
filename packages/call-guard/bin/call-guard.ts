@@ -1,32 +1,74 @@
 #!/usr/bin/env node
-// call-guard doctor: read-only look at a device's journal. With --indexer, also asks the chain about each tx.
-//   CALL_GUARD_PASSWORD=... node bin/call-guard.ts doctor --journal <dir> [--indexer http://host/api/v4/graphql]
+// call-guard doctor: read-only look at a device's journal, one line per entry. With --indexer, also asks the chain.
+//   CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer http://host/api/v4/graphql]
+// Read-only: it never creates the folder or its salt file and never writes, renames or removes an entry.
 // Settling (saving or dropping) is done by the DApp itself with guard.reconcile(): only it can open its private-state store.
-import { FileJournalStore } from '../src/journal.ts';
+// Entries from FileJournalStore.list() hold plaintext nextPrivateState: nothing here prints it (only the fields below).
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { FileJournalStore, type JournalEntry } from '../src/journal.ts';
 import { indexerChain } from '../src/chain/indexer.ts';
 
+const USAGE = 'usage: CALL_GUARD_PASSWORD=<journal password, 12+ chars> npx call-guard doctor --journal <dir> [--indexer <graphql url>]';
+const fail = (msg: string, code = 2): never => { console.error(`call-guard doctor: ${msg}`); process.exit(code); };
+
 const argv = process.argv.slice(2);
-const flag = (n: string) => { const i = argv.indexOf(`--${n}`); return i >= 0 ? argv[i + 1] : undefined; };
-const [cmd] = argv;
-if (cmd !== 'doctor' || !flag('journal')) { console.error('usage: CALL_GUARD_PASSWORD=... call-guard doctor --journal <dir> [--indexer <graphql url>]'); process.exit(2); }
-const pw = process.env.CALL_GUARD_PASSWORD; if (!pw) { console.error('set CALL_GUARD_PASSWORD'); process.exit(2); }
-const { entries, unreadable } = await new FileJournalStore(flag('journal')!, pw).list();
-for (const u of unreadable) console.log(`- unreadable entry ${u.key.slice(0, 12)}…: ${u.error}`);
-if (!entries.length && !unreadable.length) { console.log('No unsettled calls. Private state and chain agree as far as this journal knows.'); process.exit(0); }
-const idx = flag('indexer');
-const chain = idx ? indexerChain(idx) : undefined;
-const here = chain ? await chain.genesis().catch(() => undefined) : undefined;
-async function onChain(ids: string[]) {
-  if (!chain) return '(not checked: no --indexer)';
-  try {
-    const a = await chain.observe(ids);
-    return a.found ? `on chain, block ${a.found.blockHeight ?? '?'}, ${a.found.status} (chain time ${a.time.toISOString()})` : `indexer has none of its ids (chain time ${a.time.toISOString()})`;
-  } catch (e) { return `no answer from the indexer: ${String((e as Error)?.message ?? e).slice(0, 80)}`; }
+const flag = (n: string) => { const i = argv.indexOf(`--${n}`); const v = i >= 0 ? argv[i + 1] : undefined; return v && !v.startsWith('--') ? v : undefined; };
+if (argv.includes('--help') || argv.includes('-h')) { console.log(USAGE); process.exit(0); }
+const dir = flag('journal');
+if (argv[0] !== 'doctor' || !dir) { console.error(USAGE); process.exit(2); }
+const pw = process.env.CALL_GUARD_PASSWORD;
+if (!pw) fail(`set CALL_GUARD_PASSWORD to the journal password the DApp uses\n${USAGE}`);
+if (pw!.length < 12) fail(`CALL_GUARD_PASSWORD is ${pw!.length} characters; journal passwords are at least 12. Use the same password the DApp gives FileJournalStore.`);
+if (!existsSync(dir!) || !statSync(dir!).isDirectory()) fail(`no journal folder at ${dir} (nothing was created)`);
+
+const short = (s: string | undefined, n = 12) => (s ? `${s.slice(0, n)}…` : '?');
+const isEmptyFile = (f: string) => { try { return readFileSync(path.join(dir!, f), 'utf8').trim() === ''; } catch { return false; } };
+
+async function main() {
+  const files = readdirSync(dir!).filter((f) => f.endsWith('.entry') && !isEmptyFile(f)); // empty = crash inside create(): none
+  let entries: JournalEntry[] = [];
+  let unreadable: { key: string; error: string }[] = [];
+  if (!existsSync(path.join(dir!, 'salt'))) {
+    // FileJournalStore would write a new salt here: don't open it. Without the salt no entry can be decrypted.
+    unreadable = files.map((f) => ({ key: f.slice(0, -6), error: 'the folder has no salt file, so it cannot be decrypted' }));
+  } else {
+    ({ entries, unreadable } = await new FileJournalStore(dir!, pw!).list());
+  }
+  console.log(`call-guard doctor: ${path.resolve(dir!)}: ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}, ${unreadable.length} unreadable (read-only)`);
+  for (const u of unreadable) console.log(`- unreadable ${short(u.key)}: ${u.error.replace(/\s+/g, ' ')}`);
+  if (!entries.length && !unreadable.length) { console.log('- nothing journaled: no unsettled calls. Private state and chain agree as far as this journal knows.'); return; }
+
+  const idx = flag('indexer');
+  const chain = idx ? indexerChain(idx) : undefined;
+  let here: string | undefined; let hereWhy = '';
+  if (chain) { try { here = await chain.genesis(); } catch (e) { hereWhy = String((e as Error)?.message ?? e).slice(0, 80); } }
+  if (chain) console.log(here ? `  indexer network: genesis ${short(here)}` : `  indexer network: unknown (${hereWhy})`);
+
+  for (const e of entries) {
+    const head = `${e.circuitId} on ${short(e.contractAddress)} (journal ${e.id.slice(0, 8)}, ${e.phase}, started ${e.createdAt}, network ${e.network ? short(e.network) : '?'})`;
+    const settle = `TTL ${e.ttl ?? '?'}; run the DApp so guard.reconcile() can save or drop it`;
+    let line: string;
+    if (e.phase === 'reserved' || e.phase === 'built') {
+      line = `never sent: ${head}: owner pid ${e.owner?.pid ?? '?'}; dropped on reconcile once that call is gone`;
+    } else if (e.network && here && e.network !== here) {
+      line = `other network: ${head}: indexer is on genesis ${short(here)}; kept; the DApp can discard() it if that network is gone`;
+    } else if (!e.txIds?.length) {
+      line = `no tx ids: ${head}: submitted without tx ids; cannot be decided from the chain; the DApp decides with resolve()`;
+    } else if (!chain) {
+      line = `not checked: ${head}: tx ${short(e.txIds[0], 16)}; no --indexer given; ${settle}`;
+    } else {
+      try {
+        const a = await chain.observe(e.txIds);
+        if (e.network && a.network && e.network !== a.network) line = `other network: ${head}: indexer is on genesis ${short(a.network)}; kept; the DApp can discard() it if that network is gone`;
+        else if (a.found) line = `on chain: ${head}: tx ${short(a.found.txId, 16)} in block ${a.found.blockHeight ?? '?'}, ${a.found.status} (chain time ${a.time.toISOString()}); ${settle}`;
+        else line = `not on chain: ${head}: indexer has none of its ids (chain time ${a.time.toISOString()}); ${settle}`;
+      } catch (err) {
+        line = `no answer: ${head}: indexer: ${String((err as Error)?.message ?? err).slice(0, 80)}; ${settle}`;
+      }
+    }
+    console.log(`- ${line}`);
+  }
 }
-for (const e of entries) {
-  console.log(`- ${e.circuitId} on ${e.contractAddress.slice(0, 12)}… (journal ${e.id.slice(0, 8)}, ${e.phase}, started ${e.createdAt})`);
-  if (e.phase === 'reserved' || e.phase === 'built') { console.log(`  never sent (owner pid ${e.owner?.pid}): dropped on reconcile once that call is gone`); continue; }
-  if (e.network && here && e.network !== here) { console.log(`  written on another network (genesis ${e.network.slice(0, 12)}…): kept; the DApp can discard() it`); continue; }
-  if (e.txIds?.length) console.log(`  tx ${e.txIds[0].slice(0, 16)}…: ${await onChain(e.txIds)}`);
-  console.log(`  TTL ${e.ttl ?? '?'}: run the DApp so guard.reconcile() can save or drop it`);
-}
+
+try { await main(); } catch (e) { fail(String((e as Error)?.message ?? e).slice(0, 200), 1); }
