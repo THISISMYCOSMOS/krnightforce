@@ -1,0 +1,52 @@
+# T11 가상 사용자 로그 (virtual-user-1)
+받은 자료: README.md, docs/WHEN-NOT.md, docs/DECISIONS.md, test/pack/ADOPT.md, COMPLETION-CRITERIA C-U3 절. src/DESIGN/INVARIANTS/tests는 읽지 않음(dist·node_modules 내부도 열지 않음).
+
+## 한 일
+1. README:20-22대로 `npm install && npm pack` → proof-kit-call-guard-0.1.0-rc1.tgz 생성 성공 (저장소 파일을 건드리지 않으려고 패키지 폴더를 /tmp/t11-user/build로 복사해서 실행. Node v22.23.5). 
+2. /tmp/t11-user/app에 tgz 설치 성공(49 패키지, 취약점 0). `npx call-guard doctor --journal ./j` → 비밀번호 안내 출력(동작 확인).
+3. c.mjs: README:38-54 그대로 createCallGuard + reconcile() → `[]` 반환, pending() → {entries:[],unreadable:[]}. 일지 폴더에 `salt` 생성.
+4. guard.callTx를 가짜 providers `{config:{networkId,ttlSeconds:600}}`로 호출 → `TypeError: fetch failed`(인덱서 주소가 가짜라서로 추정, 오류 종류는 README에 없음). 가짜 SDK로 "제출 뒤 끊김 → 재실행 → stored"까지는 못 감.
+
+## 막힌 곳 / 추측 / 틀린·불명확
+[막힘-BLOCKING]
+B1. README:38-49 "가짜 SDK"를 어떻게 만드는지 없음. `providers`는 "기존 midnight-js providers"(README:40)라고만 적혀 있어 callTx가 어떤 provider 메서드(walletProvider/midnightProvider/zkConfigProvider/privateStateProvider…)를 부르는지, `compiledContract`가 무엇이어야 하는지 모름. 실제 midnight-js 없이 꾸러미 단독으로 돌려 볼 방법(예: 예제·최소 가짜)이 README에 없어 "제출 뒤 끊김→stored"(C-U3 통과 조건) 재현 불가. 시험 대용품은 `test/` 에 있다고만 암시(README:72)되고 꾸러미(tgz)에는 test가 없음.
+B2. README:43 `indexerUri`가 필수 전제(README:32)인데, callTx가 제출 전에 인덱서를 먼저 부르는지(가짜 주소에서 `fetch failed`) 문서에 없음. 인덱서 없이 로컬에서 맛보기 불가. 이 오류가 PendingCallError도 CallNotStoredError도 아닌 일반 TypeError로 새어 나옴 → README:48-54 try/catch 예제의 `else throw e`로 빠짐. "제출 전 인덱서 못 닿음"이 어떤 오류인지 README에 없음.
+
+[MINOR]
+M1. README:21 한 줄 명령이 `cd packages/call-guard`에서 tgz를 만들어 저장소 폴더에 파일을 남김. 경로 `<경로>`(README:22)가 무엇인지 명시 안 됨(추측: 패키지 폴더). `test/pack/build.mjs`는 README에 없음(불필요했음, 문제 없음).
+M2. README:21 설명 "dist를 빌드한 뒤"인데 npm install 중 프록시에서 redirector.gvt1.com 403 경고(환경 문제, 설치는 성공).
+M3. README:25 peer 의존성 `midnight-js-contracts ^6`, `ledger-v9`: 설치 시 자동으로 깔렸는지 불명확. node_modules에 `@midnightntwrk`, `@midnight-ntwrk`(두 철자) 둘 다 보임 — README엔 철자 설명 없음.
+M4. README:38 import 경로 `@proof-kit/call-guard`는 동작(확인). 단 README:21의 파일명은 `proof-kit-…tgz`로 이름 철자가 달라 헷갈림(사소).
+M5. README:40 비밀번호 12자 이상 — 틀렸을 때 오류 문구 시험 안 함. `networkId` 값 예(undeployed/preview) 없음.
+M6. README:46 reconcile() 반환값(`[]`)이 무엇인지 안 적힘(결과 목록으로 추측, 맞았음). 결과 9종 표(README:100)가 "reconcile이 내는 값"이라고만 해서 반환 형태 불명.
+M7. README:49 `found` 반환값의 타입/뜻 없음(성공 시 무엇을 돌려주나).
+M8. README:120,136,140,142,152,158,162,169-174 `{{...}}` 자리표시자가 그대로 남음(C-O1 확인 날짜, C-U3 결과, C-A5, C-A2, T1 링크, N_TESTS, V1…). 독자에겐 미완성으로 보임. README:152 "자세한 예: {{T1: docs/WHEN-NOT.md 링크}}" — 링크 깨짐(WHEN-NOT.md는 존재).
+M9. README:131 "midnight-js 6.0.x에서만" vs README:25 `^6.0.0` 범위 — 6.1 이상이 설치될 수 있음.
+M10. README:6, 137, 145가 DESIGN.md·INVARIANTS.md를 가리키는데 tgz에 DESIGN.md는 있고 docs/는 일부만 포함(확인: tgz에 docs/ 있음). 문제 아님.
+M11. README:123 `useful` 영역 아님 — "ADOPT.md" 링크(README:27)는 tgz에 없을 수 있음(`ls node_modules/@proof-kit/call-guard`: DESIGN.md README.md dist docs package.json — test/pack/ADOPT.md 없음). 설치한 사람은 링크 못 엶.
+M12. WHEN-NOT.md:26, 44와 DECISIONS.md가 `src/…` 파일 경로를 가리킴 — DApp 개발자에겐 보이지 않는 파일(꾸러미엔 src 없음). DECISIONS.md:49 "본 커밋 56c49a9", 시험 이름 표는 개발자용이라 DApp 개발자에게 소음.
+
+## README만으로 답한 질문
+### 9종 결과: 최종 사용자에게 뜻 / UI에 보일 것 (README:100-112)
+- stored: 내 호출이 체인에 완전히 성공했고 기기에 새 상태도 저장됨. UI: 보일 것 없음(정상 완료 표시).
+- dropped: 호출이 노드에 가기 전에 끊겼거나 체인에 끝내 안 들어감. 내 상태는 그대로(표 안 사라짐). UI: "이번 호출은 반영되지 않았어요, 필요하면 다시 하세요" + 다시 시도 버튼.
+- pending: 보냈지만 아직 체인에서 안 보임, 곧 판정 날 수 있음. UI: "확인 중" 표시, retryAfterMs 뒤 reconcile 재시도, 그동안 같은 상태로 새 호출 막힘을 안내(PendingCallError).
+- offline: 체인(인덱서)에 못 물어 판정 못 함. UI: "연결 확인 중/오프라인", 연결 돌아오면 reconcile. 일지는 보존됨.
+- undecidable: 일부만 성공(FailFallible). 사람이 정해야 함. UI: 개발자가 resolve()로 결정하는 흐름 또는 "확인 필요" 상태. (최종 사용자에게 어떤 선택지를 줄지는 README에 없음 → 추측)
+- conflict: 착지했는데 그 사이 기기의 비공개 상태가 바뀜. 자동 덮어쓰기 없음. UI: 사용자/개발자가 resolve(store/drop/set) 고르게 하는 화면. (어느 쪽이 안전한지 기준 README에 없음 → 막힘 성격 minor)
+- busy: 다른 탭/프로세스가 같은 항목을 쥐고 있음. UI: "다른 창에서 진행 중", 나중에 다시.
+- unreadable: 일지를 못 풀음(비밀번호 틀림/파일 깨짐). UI: 비밀번호 다시 입력 요청, 정말 안 되면 discard 확인창(상태 영구 손실 경고 필요 — README엔 경고 문구 없음, 추측).
+- foreign: 다른 망(네트워크)에서 적은 항목. UI: "다른 네트워크의 기록" 안내, 확인 뒤 discard.
+불명확: 최종 사용자용 문구 예/상태별 필수 UI가 표의 "DApp이 할 일" 열뿐이라 "개발자가 UI에 꼭 보여야 하는 것"(예: pending 때 투표 버튼 잠금)을 직접 말하진 않음 → 추론함.
+
+### 쓰지 말아야 할 때 (README:147-152, WHEN-NOT.md 전체)
+1) 비공개 상태를 주 비밀 + 공개 값으로 다시 계산할 수 있을 때(WHEN-NOT:7-18). 2) 상태가 체인에 다 있거나 호출이 비공개 상태를 안 바꿀 때(`privateStateId` 없음 → callTx 거부)(WHEN-NOT:20-27). 빠른 판단 3문항(WHEN-NOT:31-35). 이유: 일지가 있으면 pending 잠김이 생겨 손해(WHEN-NOT:3). 잘 이해됨. 단 DECISIONS.md는 이 판단에 필요 없음.
+
+### ttlSeconds / indexerUri (README:32-33)
+- ttlSeconds(providers.config): 거래 유효 시간. call-guard는 TTL 없는 거래를 안 보냄. "안 들어간 거래"를 버릴 수 있는 시각(TTL+여유 120초)과 같은 상태 다음 호출이 막히는 최장 시간을 정함 → 짧게(예 600초) 권장. 
+- indexerUri: 인덱서 GraphQL v4 주소. 거래가 체인에 들어갔는지·체인 시간을 묻는 데 씀. 기기 시계는 판정에 안 씀. `chain` 대안이 있다고만 하고 `chain` 형태 설명 없음(막힘 아님, minor M13).
+
+## 결과
+- 꾸러미 빌드·설치·guard 생성·reconcile: 성공.
+- 가짜 SDK로 callTx 감싸기: 실패(B1,B2). 도움 없이 "제출 뒤 끊김→재실행→stored"는 못 냄.
+- C-U3 판정(내 의견): 미통과. README에 가짜/실제 providers 최소 예와 인덱서 없을 때 동작이 필요.

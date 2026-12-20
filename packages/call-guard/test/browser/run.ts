@@ -26,8 +26,11 @@ const server = http.createServer(async (req, res) => {
   if (req.url === '/graphql') {
     const { query, variables } = JSON.parse(body);
     res.setHeader('content-type', 'application/json');
-    if (/height: 0/.test(query)) return res.end(JSON.stringify({ data: { block: { hash: GENESIS } } }));
-    const data: any = { block: { height, timestamp: Date.now() } };
+    // Matches the two-request reader (src/chain/indexer.ts): R1 { block { height timestamp hash } }, R2 head/at/g + lookups.
+    if (/^\s*\{\s*block\(offset: \{ height: 0 \}\)/.test(query)) return res.end(JSON.stringify({ data: { block: { hash: GENESIS } } }));
+    const hash = (h: number) => h.toString(16).padStart(64, '0');
+    if (/^\s*\{\s*block\s*\{/.test(query)) return res.end(JSON.stringify({ data: { block: { height, timestamp: Date.now(), hash: hash(height) } } }));
+    const data: any = { head: { height }, at: { hash: hash(Number(/offset: \{ height: (\d+) \}/.exec(query)?.[1] ?? height)) }, g: { hash: GENESIS } };
     for (const [k, id] of Object.entries(variables ?? {})) { const h = landed.get(id as string); data[`t${k.slice(1)}`] = h ? [{ block: { height: h }, transactionResult: { status: 'SUCCESS' } }] : []; }
     return res.end(JSON.stringify({ data }));
   }
