@@ -1,5 +1,7 @@
 # call-guard (0.1.0)
 
+> English summary: [README.en.md](README.en.md)
+
 Midnight DApp의 계약 호출 한 번이 **증명 → 제출 → 블록 → 비공개 상태 저장**까지 끝까지 가도록 지키는 midnight-js 6 래퍼예요.
 Proof Kit이 "계약을 제대로 짰나"를 본다면, call-guard는 "그 호출이 체인과 기기에 똑같이 남았나"를 봐요.
 

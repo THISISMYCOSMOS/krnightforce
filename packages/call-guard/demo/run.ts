@@ -6,7 +6,7 @@
 //   RECORD=demo/out/demo.mp4 xvfb-run -a -s "-screen 0 1920x1080x24" node demo/run.ts     record the screen (ffmpeg x11grab)
 //
 // Env: DEMO_SEED (default 0…03), DEMO_WALLET_PORT (7787), DEMO_W/DEMO_H screen size (1920x1080), HEADLESS=1 (no windows,
-// checks only), RECORD=<file.mp4> (needs DISPLAY and ffmpeg), INTRO_S=8, CUT_WAIT_S=10, HOLD_S=10, NUM_S=15.
+// checks only), RECORD=<file.mp4> (needs DISPLAY and ffmpeg), INTRO_S=8, CUT_WAIT_S=10, HOLD_S=10, NUM_S=22.
 //
 // Fixed cut points (same as B4): plain = renderer crash (CDP Page.crash) right after the wallet's submitTx returned;
 // guard = renderer crash right after call-guard's 'submitted' event; scene 3 = renderer crash right after the 'journal'
@@ -28,7 +28,7 @@ const HEADLESS = !!process.env.HEADLESS;
 const W = Number(process.env.DEMO_W ?? 1920), H = Number(process.env.DEMO_H ?? 1080);
 const PORT = Number(process.env.DEMO_WALLET_PORT ?? 7787);
 const S = (k: string, d: number) => Number(process.env[k] ?? d) * 1000;
-const INTRO = S('INTRO_S', 8), CUT_WAIT = S('CUT_WAIT_S', 10), HOLD = S('HOLD_S', 10), NUM = S('NUM_S', 15);
+const INTRO = S('INTRO_S', 8), CUT_WAIT = S('CUT_WAIT_S', 10), HOLD = S('HOLD_S', 10), NUM = S('NUM_S', 22);
 
 const T0 = Date.now(); let REC0 = 0;
 const out: string[] = [];
@@ -51,10 +51,10 @@ function numbers() {
 const numbersHtml = () => {
   const { rows, placeholders } = numbers();
   const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
-  return `<!doctype html><meta charset="utf-8"><title>숫자</title><style>body{margin:0;font:30px/1.4 system-ui,"Noto Sans KR",sans-serif;background:#111;color:#eee;padding:40px 60px}
-h1{font-size:48px;margin:0 0 24px}table{border-collapse:collapse;width:100%}td{padding:12px 10px;border-bottom:1px solid #333}td:nth-child(2){color:#ffd54f;font-weight:700}
-td:nth-child(3){color:#999;font:20px ui-monospace,monospace}.warn{color:#ff8a80;font-size:24px;margin-top:20px}</style>
-<h1>숫자로 보면</h1><table>${rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>
+  return `<!doctype html><meta charset="utf-8"><title>숫자</title><style>body{margin:0;font:20px/1.25 system-ui,"Noto Sans KR",sans-serif;background:#111;color:#eee;padding:14px 40px;overflow:hidden}
+h1{font-size:34px;margin:0 0 8px}table{border-collapse:collapse;width:100%}td{padding:6px 8px;border-bottom:1px solid #333}td:nth-child(2){color:#ffd54f;font-weight:700}
+td:nth-child(3){color:#999;font:15px ui-monospace,monospace}.warn{color:#ff8a80;font-size:24px;margin-top:20px}</style>
+<h1>By the numbers / 숫자로 보면</h1><table>${rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>
 ${placeholders ? `<p class="warn">자리 표시 ${placeholders}개 — T13이 채우기 전이라 최종 녹화에 쓰지 않아요</p>` : ''}`;
 };
 
@@ -130,7 +130,8 @@ async function openPage(x: Dev, addr: string, where?: keyof typeof half) {
 }
 const ev = (page: any, re: RegExp) => new Promise<string>((r) => page.on('console', (m: any) => { if (re.test(m.text())) r(m.text()); }));
 const cg = (page: any, fn: string, ...args: any[]) => page.evaluate(([f, a]: [string, any[]]) => (window as any).cg[f](...a), [fn, args]);
-const caption = (page: any, s: string) => cg(page, 'caption', s).catch(() => {});
+// Caption = English subtitle (first line) + Korean (second line); the driver writes nothing else on the panels.
+const caption = (page: any, en: string, ko = '') => cg(page, 'caption', ko ? `${en}\n${ko}` : en).catch(() => {});
 async function crashRenderer(x: Dev, page: any) {
   const crashed = new Promise((r) => page.once('crash', r));
   const cdp = await x.ctx.newCDPSession(page); within(cdp.send('Page.crash').catch(() => {}), 3000);
@@ -158,7 +159,7 @@ for (const [x, where] of [[L, 'L'], [R, 'R'], [C, 'off']] as const) {
   const pk = await cg(pages[x.name], 'pk');
   log(`voter ${x.name} (${x.side}) pk ${pk.slice(0, 16)}… addVoter:`, await cg(op, 'plain', 'addVoter', [{ $u: pk }]));
 }
-for (const x of [L, R]) { await cg(pages[x.name], 'refresh'); await caption(pages[x.name], '준비됨 — 같은 투표 DApp, 같은 지갑, 같은 devnet'); }
+for (const x of [L, R]) { await cg(pages[x.name], 'refresh'); await caption(pages[x.name], 'Ready: same voting DApp, same wallet, same devnet', '준비됨 — 같은 투표 DApp, 같은 지갑, 같은 devnet'); }
 
 // ---------- recording ----------
 let rec: ChildProcess | null = null;
@@ -174,8 +175,8 @@ log(`REC START${rec ? ' -> ' + process.env.RECORD : ' (no RECORD: screen not cap
 
 // Scene 0: intro
 log('SCENE 0 intro');
-await caption(pages.L, '왼쪽: 기본 SDK. 투표하고, 제출 직후 탭이 죽어요');
-await caption(pages.R, '오른쪽: call-guard. 똑같이 투표하고, 같은 순간 탭이 죽어요');
+await caption(pages.L, 'Left: plain SDK. Vote, then the tab dies right after submit.', '왼쪽: 기본 SDK. 투표하고, 제출 직후 탭이 죽어요');
+await caption(pages.R, 'Right: call-guard. Same vote, the tab dies at the same moment.', '오른쪽: call-guard. 똑같이 투표하고, 같은 순간 탭이 죽어요');
 await sleep(INTRO);
 
 // Scenes 1 + 2: same vote on both sides, renderer crash right after submit on each side
@@ -196,22 +197,22 @@ for (const x of [L, R]) { const crashed = pages[x.name]; pages[x.name] = await o
 log('  reopened both');
 if (okL) {
   const p = pages.L;
-  await caption(p, '다시 열었어요. 이 기기의 내 표는?');
+  await caption(p, 'Reopened. What does this device know about its vote?', '다시 열었어요. 이 기기의 내 표는?');
   const loc = await cg(p, 'local'); const led = await cg(p, 'ledger');
   const again = await cg(p, 'plain', 'voteCommit', [true]);
   log(`  L: reopen -> local ${loc}; ${led}; commit again -> ${again}`);
-  await caption(p, '표를 잃었어요: 커밋은 체인에 들어갔는데, 공개에 필요한 비밀이 이 기기에 없어요');
+  await caption(p, 'Vote lost: the commit is on chain, but the secret needed to reveal it is not on this device.', '표를 잃었어요: 커밋은 체인에 있는데 공개에 필요한 비밀이 이 기기에 없어요');
   check('SCENE 1 plain SDK loses the vote', loc.startsWith('initial') && /Already committed/.test(again), `local ${loc}, commit again "${again}"`);
 }
 if (okR) {
   const p = pages.R;
-  await caption(p, '다시 열었어요. 일지에 제출된 호출이 남아 있어요');
+  await caption(p, 'Reopened. The journal still holds the submitted call.', '다시 열었어요. 일지에 제출된 호출이 남아 있어요');
   const pend = await cg(p, 'pending'), loc0 = await cg(p, 'local');
   const again = await cg(p, 'call', 'voteCommit', [true]);
-  await caption(p, '정리 전에는 새 호출을 막아요 → reconcile()');
+  await caption(p, 'New calls are blocked until it is settled, then reconcile().', '정리 전에는 새 호출을 막아요 → reconcile()');
   const r = await cg(p, 'reconcile'); const loc = await cg(p, 'local'); const pend2 = await cg(p, 'pending');
   log(`  R: reopen -> journal [${pend}], local ${loc0}; new call -> ${again.split(':')[0]}; reconcile -> ${r}; local ${loc}; journal [${pend2}]`);
-  await caption(p, '되살렸어요: 체인에서 착지를 확인하고 비공개 상태를 저장했어요');
+  await caption(p, 'Recovered: landing confirmed on chain, private state saved.', '되살렸어요: 체인에서 착지를 확인하고 비공개 상태를 저장했어요');
   check('SCENE 2 call-guard recovers', pend === 'voteCommit:submitted' && loc0.startsWith('initial') && again.startsWith('busy') && /^stored/.test(r) && loc.startsWith('committed') && pend2 === '',
     `journal after reopen [${pend}], new call ${again.split(':')[0]}, reconcile "${r}", local ${loc}`);
 }
@@ -223,7 +224,7 @@ await place(R, pages.R, 'off'); await place(C, pages.C, 'R');
 await caption(pages.L, '');
 {
   let p = pages.C;
-  await cg(p, 'refresh'); await caption(p, '장면 3: 증명 전에 끊기면?');
+  await cg(p, 'refresh'); await caption(p, 'Scene 3: what if it is cut before proving?', '장면 3: 증명 전에 끊기면?');
   const j = ev(p, /event journal/);
   void cg(p, 'call', 'voteCommit', [true]).catch(() => '');
   await j; await crashRenderer(C, p); log('  C: renderer crashed right after journal (CUT, before proving/submit)');
@@ -232,10 +233,10 @@ await caption(pages.L, '');
   const pend = await cg(p, 'pending');
   const r = await cg(p, 'reconcile'); const loc = await cg(p, 'local');
   log(`  C: reopen -> journal [${pend}]; reconcile -> ${r}; local ${loc}`);
-  await caption(p, '노드에 간 적 없음 → dropped. 지우고 다시 투표해요');
+  await caption(p, 'Never handed to the node: dropped. Clear it and vote again.', '노드에 간 적 없음 → dropped. 지우고 다시 투표해요');
   const again = await cg(p, 'call', 'voteCommit', [true]); const loc2 = await cg(p, 'local');
   log(`  C: vote again -> ${again}; local ${loc2}`);
-  await caption(p, '다시 투표 → stored');
+  await caption(p, 'Vote again: stored.', '다시 투표 → stored');
   check('SCENE 3 cut before proof is dropped, vote again works', /^dropped/.test(r) && loc.startsWith('initial') && again.startsWith('stored') && loc2.startsWith('committed'),
     `journal after reopen [${pend}], reconcile "${r}", vote again ${again}, local ${loc2}`);
 }

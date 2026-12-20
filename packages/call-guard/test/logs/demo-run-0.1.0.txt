@@ -1,0 +1,72 @@
+# attempt 1 (15:26Z) was PASS 115.4 s but the numbers page cut off rows 7-8; fixed layout + NUM_S 22, this is attempt 2
+    0.5s             bundled demo page.js 4.2 MB, wasm 0-midnight_ledger_wasm_v9_bg.wasm, 1-midnight_onchain_runtime_wasm_bg.wasm, 2-midnight_ledger_wasm_bg.wasm, 3-midnight_onchain_runtime_wasm_bg.wasm
+    0.5s             number scene: 8 rows, 0 with placeholders
+   32.4s               [wallet] 2026-12-20T15:32:12.805Z synced
+   32.4s               [wallet] 2026-12-20T15:32:12.806Z wallet daemon on :7787
+   32.6s             PRE-ROLL (not recorded): deploy x2 + initialize x2 + addVoter x3, about 2.5 minutes (docs/DEMO.md)
+   33.3s               [org] 0.04s ready org
+   50.4s               [wallet] 2026-12-20T15:32:30.792Z submitted 00d5789ffb7c489e334c607723bffa96ccc836f39eb498fd5810ca4fa9fcc4f547
+   51.4s               [org] 18.19s deployed 87909ab00c7762d62d1a86f5ffc314e25de2b0bc5a5c8d28df2597bf5026b768
+   69.1s               [wallet] 2026-12-20T15:32:49.469Z submitted 00f43f8538c66216d323698ad06a5b1bc1d603d24a0ba23e2fd99b51b5759539a3
+   70.1s               [org] 36.85s initialize OK SucceedEntirely 18.64 s (plain)
+   70.1s             initialize: ok:SucceedEntirely
+   86.4s               [wallet] 2026-12-20T15:33:06.805Z submitted 001e9e4f0453dac2313a5ddc602afc0c6f750eab0023c3d2973bd61b58e55ef959
+   87.4s               [org] 54.19s deployed 2044916ef8ae77c69f2befae01b83d38a4dac4c7ce88509b856957137c1a3cca
+  105.1s               [wallet] 2026-12-20T15:33:25.476Z submitted 0076e03622736d81ca97bb9780923ddc131636530bb07eb6456def4bf0a027702d
+  106.1s               [org] 72.87s initialize OK SucceedEntirely 18.67 s (plain)
+  106.1s             initialize (left instance): ok:SucceedEntirely
+  107.7s               [L] 0.03s ready L
+  129.1s               [wallet] 2026-12-20T15:33:49.479Z submitted 006c8b708b614a376fb87120d317bda47865f53f9269e6d30030b9a735b99ee93d
+  130.1s               [org] 96.86s addVoter OK SucceedEntirely 22.33 s (plain)
+  130.1s             voter L (plain) pk 916ac49b3e885857… addVoter: ok:SucceedEntirely
+  130.7s               [R] 0.03s ready R
+  153.1s               [wallet] 2026-12-20T15:34:13.483Z submitted 005318ccc78551254b92a8f3a25ad06962662dfb79c65d05a3b76a5912537ab552
+  154.1s               [org] 120.87s addVoter OK SucceedEntirely 23.36 s (plain)
+  154.1s             voter R (guard) pk 7e43298bdaf3f340… addVoter: ok:SucceedEntirely
+  154.7s               [C] 0.04s ready C
+  177.1s               [wallet] 2026-12-20T15:34:37.492Z submitted 00576335ebdd4c8b80723298c0e3ee2229170f4752f6dad14d53ef8f238c7df011
+  178.1s               [org] 144.88s addVoter OK SucceedEntirely 23.35 s (plain)
+  178.1s             voter C (guard) pk 661ddc43cde0ef5d… addVoter: ok:SucceedEntirely
+  179.2s rec    0.0s REC START -> demo/out/demo.mp4
+  179.2s rec    0.0s SCENE 0 intro
+  187.2s rec    8.0s SCENE 1+2 vote, cut right after submit (plain: wallet submitTx returned; guard: submitted event)
+  187.6s rec    8.4s   [R] 56.99s event journal da735b4d (voteCommit)
+  213.1s rec   33.9s   [wallet] 2026-12-20T15:35:13.516Z submitted 00757fca8c5ee81fc0ded51ccd0a265a6ce6fb05333720282e53bd060c6e672c6a
+  213.1s rec   33.9s   [L] 105.48s plain submitted 00757fca8c5ee81f
+  213.2s rec   34.0s   L: renderer crashed right after submit (CUT)
+  230.5s rec   51.3s   [wallet] 2026-12-20T15:35:30.852Z submitted 003c3add6b5e066a52b150fc88e7761b0b0f26ea4e1924ef5e7278d71d627297d0
+  230.5s rec   51.3s   [R] 99.84s event submitted 008d64193c3cd045
+  230.5s rec   51.3s   R: renderer crashed right after submit (CUT)
+  230.5s rec   51.3s   both tabs gone; waiting 10 s while the chain moves on
+  241.4s rec   62.2s   [L] 0.06s ready L
+  242.2s rec   63.0s   [R] 0.04s ready R
+  242.4s rec   63.2s   reopened both
+  242.5s rec   63.3s   [L] 1.19s voteCommit ERR failed assert: Already committed this round
+  242.5s rec   63.3s   L: reopen -> local initial vote=null; state=commit yes=0 no=0; commit again -> error:failed assert: Already committed this round
+  242.5s rec   63.3s PASS  SCENE 1 plain SDK loses the vote: local initial vote=null, commit again "error:failed assert: Already committed this round"
+  242.6s rec   63.4s   [R] 0.41s voteCommit busy:call-guard: an earlier call on this private state was submitted and is not settled yet; run reconcile() ("voteCommit", journal da735b4d, phase submitted).
+  242.6s rec   63.4s   [R] 0.46s event settled stored — landed in block 3131; saved [indexer: calls 87909ab00c77…:voteCommit] (0.04 s)
+  242.6s rec   63.5s   R: reopen -> journal [voteCommit:submitted], local initial vote=null; new call -> busy; reconcile -> stored — landed in block 3131; saved [indexer: calls 87909ab00c77…:voteCommit]; local committed vote=true; journal []
+  242.7s rec   63.5s PASS  SCENE 2 call-guard recovers: journal after reopen [voteCommit:submitted], new call busy, reconcile "stored — landed in block 3131; saved [indexer: calls 87909ab00c77…:voteCommit]", local committed vote=true
+  252.7s rec   73.5s SCENE 3 cut right after the journal entry (before proving)
+  253.1s rec   73.9s   [C] 98.49s event journal df866bd7 (voteCommit)
+  253.2s rec   74.0s   C: renderer crashed right after journal (CUT, before proving/submit)
+  255.8s rec   76.6s   [C] 0.04s ready C
+  256.0s rec   76.8s   [C] 0.22s event settled dropped — never handed to the node (0.01 s)
+  256.0s rec   76.8s   C: reopen -> journal [voteCommit:built]; reconcile -> dropped — never handed to the node; local initial vote=null
+  256.3s rec   77.1s   [C] 0.57s event journal c5d34a45 (voteCommit)
+  278.5s rec   99.3s   [wallet] 2026-12-20T15:36:18.876Z submitted 000f6ff3ef10815659c56de60c5dd3c58403aa64c7e6dcabb9f8f0d8d00a3be73e
+  278.5s rec   99.3s   [C] 22.74s event submitted 0083e77b26a5db4a
+  279.5s rec  100.3s   [C] 23.77s event settled stored — landed in block 3139; saved [indexer: calls 87909ab00c77…:voteCommit] (23.51 s)
+  279.5s rec  100.3s   [C] 23.77s voteCommit OK SucceedEntirely 23.53 s (guarded)
+  279.5s rec  100.3s   C: vote again -> stored:SucceedEntirely; local committed vote=true
+  279.5s rec  100.3s PASS  SCENE 3 cut before proof is dropped, vote again works: journal after reopen [voteCommit:built], reconcile "dropped — never handed to the node", vote again stored:SucceedEntirely, local committed vote=true
+  279.5s rec  100.3s SCENE 4 numbers (from docs/DEMO.md)
+  301.6s rec  122.4s REC END 122.4 s (<= 130 s)
+  301.8s rec  122.6s chain after the demo: state=commit yes=0 no=0 (yes/no are counted at reveal, which the demo does not run)
+  302.0s rec  122.8s contracts: right/C 87909ab00c7762d62d1a86f5ffc314e25de2b0bc5a5c8d28df2597bf5026b768, left 2044916ef8ae77c69f2befae01b83d38a4dac4c7ce88509b856957137c1a3cca; seed 0…03; wallet :7787
+
+PASS  SCENE 1 plain SDK loses the vote: local initial vote=null, commit again "error:failed assert: Already committed this round"
+PASS  SCENE 2 call-guard recovers: journal after reopen [voteCommit:submitted], new call busy, reconcile "stored — landed in block 3131; saved [indexer: calls 87909ab00c77…:voteCommit]", local committed vote=true
+PASS  SCENE 3 cut before proof is dropped, vote again works: journal after reopen [voteCommit:built], reconcile "dropped — never handed to the node", vote again stored:SucceedEntirely, local committed vote=true
+exit=0

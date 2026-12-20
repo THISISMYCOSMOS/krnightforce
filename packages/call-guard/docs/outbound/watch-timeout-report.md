@@ -12,7 +12,7 @@
 - `{ maxWaitMs: 1500 }`은 1.5초에 `WatchTimeoutError`로 끝나요. SDK의 시간 제한은 제대로 동작해요.
 - TypeScript는 이 실수를 잡아요(`TS2353: 'timeout' does not exist in type 'WatchOptions'`). 0.0.2에서는 providers가 느슨한 타입이라 걸리지 않았어요(`git log -S"timeout: lookup" -- src`로 보면 `watchForTxData(id, { timeout: lookup })`).
 
-그래서 **버그 신고로는 보내지 않는 걸 권해요.** 원인은 call-guard 0.0.2의 잘못된 옵션 이름이었고, 지금 `src/`는 `watchForTxData`를 쓰지 않아요(`grep -rn watchFor src bin` 0건). README·DESIGN·데모에서 이 일을 "SDK 버그"라고 부르지 않아야 해요(T2·T13에 전달할 것).
+그래서 **버그 신고로는 보내지 않는 걸 권해요.** 원인은 call-guard 0.0.2의 잘못된 옵션 이름이었고, 0.1.0(8633d48)의 `src/`·`bin/`에는 `watchForTxData` 호출이 없어요(`grep -rn watchFor src bin` 0건, 2026-12-20 다시 확인). README·DESIGN·데모에서 이 일을 "SDK 버그"라고 부르지 않아야 해요(T2·T13에 전달할 것).
 
 보낸다면 버그가 아닌 **작은 개선 제안**으로만 보내요. 아래가 그 본문이에요.
 

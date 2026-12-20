@@ -37,7 +37,7 @@ document.body.innerHTML = `
   body { margin: 0; font: 22px/1.35 system-ui, "Noto Sans KR", sans-serif; background: #fafafa; color: #111; }
   header { background: ${color}; color: #fff; padding: 14px 22px; }
   header h1 { margin: 0; font-size: 40px; } header p { margin: 2px 0 0; opacity: .9; font-size: 20px; }
-  #caption { background: #222; color: #ffd54f; padding: 10px 22px; min-height: 64px; font-size: 26px; font-weight: 600; }
+  #caption { background: #222; color: #ffd54f; padding: 10px 22px; min-height: 104px; font-size: 25px; line-height: 1.3; font-weight: 600; white-space: pre-line; } #caption::first-line { color: #fff; font-size: 27px; }
   table { border-collapse: collapse; margin: 14px 22px; width: calc(100% - 44px); }
   td { padding: 6px 8px; border-bottom: 1px solid #ddd; vertical-align: top; } td:first-child { width: 34%; color: #555; }
   #log { margin: 0 22px; font: 18px/1.4 ui-monospace, monospace; white-space: pre-wrap; }

@@ -1,7 +1,7 @@
 # call-guard 2분 데모 대본
 
 작성: T9 갈래, 2026-12-20. 끝 기준은 [COMPLETION-CRITERIA.md](COMPLETION-CRITERIA.md)의 **C-D3**이에요.
-상태: **녹화함**(2026-12-20, T13 2부, 61ff2ce + `demo/run.ts` 고침): 녹화 구간 115.4초, 장면 1–3 PASS, 종료 코드 0(`test/logs/demo-run.txt`). 녹화 파일은 저장소에 넣지 않고 프로젝트 파일 `call-guard-round2-2026-12-20/demo.mp4`에 있어요. 숫자 장면의 값은 T13이 로그에서 채웠어요(2026-12-20, C-H1 대조표: `docs/CRITERIA-EVIDENCE.md`).
+상태: **녹화함**(2026-12-20, 0.1.0 = 8633d48, 코드는 rc5 그대로, 영어 자막 + 한국어 병기): 녹화 구간 122.4초(영상 길이 123.5초), 장면 1–3 PASS, 종료 코드 0, 자리 표시 경고 없음(`test/logs/demo-run-0.1.0.txt`). 녹화 파일은 저장소에 넣지 않고 프로젝트 파일 `call-guard-round2-2026-12-20/demo-0.1.0.mp4`에 있어요. 소리는 없고 내레이션은 자막으로 대신했어요. 숫자 장면은 3군 비교와 rc4 Preview 줄을 포함해 8줄이고 값은 C-H1 대조표와 로그에서 가져왔어요(`docs/CRITERIA-EVIDENCE.md`). 이전 녹화(61ff2ce, 115.4초)는 대체됐어요.
 
 ## 1. 한 줄 요약
 
@@ -46,11 +46,14 @@
 <!-- numbers:start -->
 | 항목 | 값 | 근거 (파일:줄) |
 |---|---|---|
-| 실제 devnet 브라우저 시험 (탭 충돌·브라우저 강제 종료·증명 전 끊김·대조군) | 11/11 통과, 최종 집계 찬3 반1 (대조군 표 1개 분실) | test/logs/browser-devnet-B4.txt:37, :51 |
-| 다시 연 뒤 정리(reconcile) 판정 시간 | 0.01–0.02초 | test/logs/browser-devnet-B4.txt:53 |
-| 증명 포함 호출 한 번 (일지 → 정리) | 23.1–24.9초 (제출 → 저장 약 1초) | test/logs/browser-devnet-B4.txt:53 |
-| 단위·속성 시험 | ok 139줄, not ok 0줄 | test/logs/npm-test-F5.txt:2 |
-| 비교 시험 (기본 SDK 대 call-guard, Preview, 0.1.0 이전 판) | 기본 SDK 12/12 분실, call-guard 13/13 복구 | test/logs/preview-RESULT.md:4 |
+| 실제 devnet 브라우저 시험 (탭 충돌·브라우저 강제 종료·증명 전 끊김·대조군) / Real-devnet browser tests | 11/11 통과, 최종 집계 찬3 반1 (대조군 표 1개 분실) / 11/11 pass | test/logs/browser-devnet-B4.txt:37, :51 |
+| 다시 연 뒤 정리(reconcile) 판정 시간 / Reconcile time after reopen | 0.01–0.02초 / 0.01–0.02 s | test/logs/browser-devnet-B4.txt:53 |
+| 증명 포함 호출 한 번 (일지 → 정리) / One call with proof | 23.1–24.9초 (제출 → 저장 약 1초) / 23.1–24.9 s | test/logs/browser-devnet-B4.txt:53 |
+| 단위·속성 시험 / Unit and property tests | 139 ok, 0 not ok (139개 통과, 실패 0) | test/logs/npm-test-0.1.0.txt:2 |
+| 비교 시험 (기본 SDK 대 call-guard, Preview, 0.1.0 이전 판) / Plain SDK vs call-guard | 기본 SDK 12/12 분실, call-guard 13/13 복구 / plain SDK lost 12/12, call-guard recovered 13/13 | test/logs/preview-RESULT.md:4 |
+| 3군 비교: 직접 일지 A·B (넘긴 뒤 끊김) / 3-arm: hand-written journals A and B | 12/12 분실, call-guard 7/7 복구 / lost 12/12 after hand-off cuts; call-guard recovered 7/7 | test/logs/3arm-RESULT.md:19 |
+| 3군 비교: 33줄 일지 C (요령 앎) / 3-arm: 33-line journal C | 거래가 노드에 안 간 칸에서만 다름: C는 막힌 채 7분 넘게 잠김, call-guard는 체인 시간 TTL+60초 뒤 풀림 / differs only when the tx never reaches the node: C stays locked, call-guard releases after chain-time TTL + margin | test/logs/3arm-RESULT.md:15, :25 |
+| rc4 Preview 재시험 (끊긴 12회) / rc4 Preview re-run (12 cuts) | stored 10, dropped 2; 잘못 저장·버림·덮어쓰기 0 / 0 wrong, 0 dropped-landed, 0 overwrite | test/logs/v010/RESULT-rc4.md:4, :15 |
 <!-- numbers:end -->
 
 ## 5. 끊는 시점 (고정)
@@ -92,7 +95,7 @@ node demo/run.ts
 ```
 
 - 사전 준비(배포·투표 열기 두 번, 투표자 3명 등록)는 녹화 실행에서 154초, 약 2분 반이었어요(`test/logs/demo-run.txt`, 32.7초 → `REC START` 186.3초). 이 부분은 녹화하지 않아요. 로그에 `REC START`가 찍힌 순간부터 녹화 구간이에요.
-- 시간 조절: `INTRO_S`, `CUT_WAIT_S`, `HOLD_S`, `NUM_S`(초). 화면 크기: `DEMO_W`, `DEMO_H`.
+- 시간 조절: `INTRO_S`, `CUT_WAIT_S`, `HOLD_S`, `NUM_S`(초, 기본 22). 화면 크기: `DEMO_W`, `DEMO_H`.
 - 끝나면 PASS/FAIL 3줄(장면 1, 2, 3)과 `REC END …s`가 나오고, 로그가 `demo/out/demo-run-<시각>.txt`에 남아요. 하나라도 FAIL이면 종료 코드 1이고 "do not use this recording"이 찍혀요.
 
 ## 7. 녹화본으로 쓰는 조건
