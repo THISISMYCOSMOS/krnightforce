@@ -33,5 +33,7 @@ catch (e) { if (e instanceof CallNotStoredError) showPending(e.outcome, e.retryA
 
 ## 시험
 - `npm test`: 판정 13가지, callTx 예외 경로 12가지(가짜 SDK·체인), 일지 암호화·동시 생성·못 읽는 파일. 37개.
-- 로컬 devnet: `docker compose -f test/devnet/devnet.yml up -d`, `COMPACTC=... test/fetch-voting.sh`(남이 만든 투표 DApp을 받아 컴파일, 라이선스가 없어 저장소에 안 넣음), 장치 폴더마다 `node test/vote.ts ...`. 기록은 `test/logs/*.txt`.
+- 로컬 devnet: `docker compose -f test/devnet/devnet.yml up -d` (프록시 뒤라면 `-f test/devnet/devnet.override.yml`도 붙이고 CA 묶음을 `test/devnet/certs/`에 복사. 안 하면 증명 서버가 srs.midnight.network에서 UnknownIssuer로 멈춤), `COMPACTC=... test/fetch-voting.sh`(남이 만든 투표 DApp을 받아 컴파일, 라이선스가 없어 저장소에 안 넣음), 장치 폴더마다 `node test/vote.ts ...`. 기록은 `test/logs/*.txt`.
 - Preview 실제 망(`test/wallet-daemon.ts` + `test/trials.ts`): 호출 도중 무작위 시점에 끊으면 일반 SDK 12/12 분실, call-guard 13/13 복구. 거래가 떠난 뒤 저장까지 중앙값 21.5초. `test/logs/preview-RESULT.md`.
+- 0.1.0-rc1 devnet 재시험(12/20): 일반 SDK 끊김은 표 분실, call-guard 제출 뒤 끊김·네트워크 끊김 복구, 보내기 전 끊김은 dropped, 끊김 없음 정상, 최종 찬3 반1. 제출→저장 약 1초. `test/logs/devnet-0.1.0.txt`.
+- 실제 Chromium(`npm run test:browser`): 정상 닫기·새로고침·렌더러 크래시·브라우저 강제 종료 모두 복구, 두 탭 겹침 막음. `test/logs/browser-B3.txt`.
