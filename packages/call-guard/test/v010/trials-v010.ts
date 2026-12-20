@@ -31,7 +31,7 @@ const state = async () => (await run(['state'])).results[0];
 const flagOf = (arm: string) => arm === 'guard' ? [] : [`--${arm}`];
 const jcount = (s: any, arm: string) => arm === 'guard' ? s.journal : arm === 'plain' ? 0 : s[arm];
 async function settle(arm: string, maxMs = 600_000) {
-  const t = Date.now(); const steps: string[] = [];
+  const t = Date.now(); const steps: string[] = []; const details: string[] = [];
   // offline cell: recovery attempted with the indexer unreachable must not decide anything
   const s0 = await state();
   const off = await run(['reconcile', ...flagOf(arm)], { CUT_NET_FROM_START: '1' }, 90_000);
@@ -39,9 +39,10 @@ async function settle(arm: string, maxMs = 600_000) {
   const offline = { before: jcount(s0, arm), after: jcount(s1, arm), seqChanged: String(s0.seq) !== String(s1.seq), said: JSON.stringify(off.results[0]?.reconcile ?? off.results[0]?.err ?? (off.killedAt ? 'hung (killed at 90 s)' : null)).slice(0, 160) };
   for (;;) {
     const r = await run(['reconcile', ...flagOf(arm)], {}, 150_000);
+    for (const x of r.results[0]?.reconcile ?? []) details.push(String(x.detail ?? x.outcome).slice(0, 400));
     steps.push(JSON.stringify(r.results[0]?.reconcile?.map((x: any) => x.outcome) ?? r.results[0]?.err ?? (r.killedAt ? 'hung' : null)).slice(0, 120));
     const s = await state();
-    if (!jcount(s, arm) || Date.now() - t > maxMs) return { offline, steps, state: s, stuck: jcount(s, arm) > 0, waitedMs: Date.now() - t };
+    if (!jcount(s, arm) || Date.now() - t > maxMs) return { offline, steps, details, state: s, stuck: jcount(s, arm) > 0, waitedMs: Date.now() - t };
     await sleep(20_000);
   }
 }
@@ -71,7 +72,7 @@ for (const kind of queue) {
   const verdict = Number(s.seq) === Number(s.uses) ? (landed ? `landed x${landed}, saved` : 'not landed, consistent') : 'LOST (on chain, not saved)';
   const ev = (re: RegExp, x = r) => x.events.find((e) => re.test(e[1]))?.[0] ?? null;
   const rec = { i, kind, cell, arm, killedAt: r.killedAt ?? null, handingAt: ev(/^handing/), submittedAt: ev(/^submitted/), savedAt: ev(/^saved/),
-    before: before.uses, after: s.uses, seq: s.seq, verdict, stuck: set.stuck ?? false, offline: set.offline ?? null, steps: set.steps ?? null,
+    before: before.uses, after: s.uses, seq: s.seq, verdict, stuck: set.stuck ?? false, offline: set.offline ?? null, steps: set.steps ?? null, details: set.details ?? null, ff: /FailFallible/.test(JSON.stringify(set.details ?? '') + JSON.stringify(r.events)) ? JSON.stringify(set.details) + JSON.stringify(r.events.filter((e) => /FailFallible/.test(e[1]))) : null,
     err: r.results[0]?.err ?? null, err2: r2 ? (r2.results[0]?.err ?? 'ok') : undefined };
   fs.appendFileSync(LOG, JSON.stringify(rec) + '\n');
   console.log(`#${i} ${kind} kill=${rec.killedAt} hand=${rec.handingAt} sub=${rec.submittedAt} -> ${verdict}${rec.stuck ? ' STUCK' : ''} | off=${JSON.stringify(rec.offline)} | ${JSON.stringify(rec.steps)}${rec.err ? ' | err ' + rec.err : ''}${r2 ? ' | err2 ' + rec.err2 : ''}`);
