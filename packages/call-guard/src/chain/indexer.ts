@@ -25,7 +25,11 @@
 // a replica that is itself catching up THROUGH H1 while R2 runs: head/at resolved after it reached H1, the lookups
 // before. The checks above narrow this to "a replica that crossed H1 during R2"; they cannot exclude it, because GraphQL
 // gives no order between sibling fields. Point indexerUri at one indexer (or sticky sessions) to remove it.
-import type { ChainAnswer, TxStatus } from '../core/decide.ts';
+// Per-call detail (read only, Fable triage fix 4): the lookup also asks transactionResult.segments { id success } and
+// contractActions { __typename address ... on ContractCall { entryPoint } } (field names checked against the Preview
+// v4 schema by introspection, 2026-12-20). They go into ChainAnswer.found as segments / calls, are shown in event and
+// result detail, and are never used to decide: a missing or malformed one is left out, never an error.
+import type { ChainAnswer, TxStatus, Segment, ContractCallInfo } from '../core/decide.ts';
 
 export interface ChainReader {
   /** One explicit answer for these tx ids, with the chain time and the network (genesis hash) it was read on. Throws when there is no explicit answer. */
@@ -38,6 +42,17 @@ const STATUS: Record<string, TxStatus> = { SUCCESS: 'SucceedEntirely', PARTIAL_S
 /** When an id has several results (the same bytes can land again after a FailEntirely), the best one wins. */
 const RANK: Record<TxStatus, number> = { SucceedEntirely: 0, FailFallible: 1, FailEntirely: 2 };
 const HEX = /^[0-9a-fA-F]+$/;
+/** Detail only: well-formed items are kept, anything else is dropped (undefined when nothing usable). */
+function segmentsOf(x: unknown): Segment[] | undefined {
+  if (!Array.isArray(x)) return undefined;
+  const out = x.filter((g) => Number.isSafeInteger(g?.id) && typeof g?.success === 'boolean').map((g) => ({ id: g.id as number, success: g.success as boolean }));
+  return out.length ? out : undefined;
+}
+function callsOf(x: unknown): ContractCallInfo[] | undefined {
+  if (!Array.isArray(x)) return undefined;
+  const out = x.filter((c) => typeof c?.address === 'string' && c.address).map((c) => ({ kind: typeof c.__typename === 'string' ? c.__typename : 'ContractAction', address: c.address as string, ...(typeof c.entryPoint === 'string' ? { entryPoint: c.entryPoint as string } : {}) }));
+  return out.length ? out : undefined;
+}
 
 type Fetch = (input: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<any> }>;
 
@@ -64,7 +79,7 @@ export function indexerChain(uri: string, timeoutMs = 10_000, fetchImpl: Fetch =
       const time = new Date(ts < 1e12 ? ts * 1000 : ts);
       // R2: lookups, network and the head again, strictly after R1.
       const vars: Record<string, unknown> = {};
-      const fields = ids.map((id, i) => { vars[`i${i}`] = id; return `t${i}: transactions(offset: { identifier: $i${i} }) { block { height } ... on RegularTransaction { transactionResult { status } } }`; });
+      const fields = ids.map((id, i) => { vars[`i${i}`] = id; return `t${i}: transactions(offset: { identifier: $i${i} }) { block { height } ... on RegularTransaction { transactionResult { status segments { id success } } contractActions { __typename address ... on ContractCall { entryPoint } } } }`; });
       const q = `query (${ids.map((_, i) => `$i${i}: HexEncoded!`).join(', ')}) { head: block { height } at: block(offset: { height: ${h1} }) { hash } g: block(offset: { height: 0 }) { hash } ${fields.join(' ')} }`;
       const d = await post(q, vars);
       const h2 = d?.head?.height;
@@ -79,7 +94,10 @@ export function indexerChain(uri: string, timeoutMs = 10_000, fetchImpl: Fetch =
           const raw = item?.transactionResult?.status;
           const status = STATUS[raw];
           if (!status) throw new Error(`indexer returned unknown status ${String(raw)}`);
-          if (!found || RANK[status] < RANK[found.status]) found = { txId: ids[i], status, blockHeight: item?.block?.height };
+          if (!found || RANK[status] < RANK[found.status]) {
+            const segments = segmentsOf(item?.transactionResult?.segments), calls = callsOf(item?.contractActions);
+            found = { txId: ids[i], status, blockHeight: item?.block?.height, ...(segments ? { segments } : {}), ...(calls ? { calls } : {}) };
+          }
         }
       }
       return { time, found, network };

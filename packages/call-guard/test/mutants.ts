@@ -15,7 +15,7 @@
 //    stop most of these. Other runtime checks stay unless the mutation itself removes them (noted per mutation).
 //  - The unmutated copy must pass first (baseline); otherwise the run stops with an error.
 //  - A test that times out counts as a failure (caught), and is marked "timeout".
-//  - M1–M12 are the twelve named in INVARIANTS.md; C-A3 counts only those. X1–X17 are extra probes (reported apart).
+//  - M1–M12 are the twelve named in INVARIANTS.md; C-A3 counts only those. X1–X18 are extra probes (reported apart).
 import { mkdtempSync, cpSync, readFileSync, writeFileSync, symlinkSync, rmSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
@@ -124,6 +124,12 @@ const MUTATIONS: Mutation[] = [
     { file: G, from: '      const want = stateHash(value);\n', to: "      const want = action === 'store' ? e.nextHash ?? stateHash(value) : stateHash(value);\n" }] },
   { id: 'X17', name: '빼앗긴 hold를 제출 직전에 보지 않음 (다른 프로세스가 잡은 뒤에도 보냄)', inv: 'I18', patches: [
     { file: G, from: "        if (!held()) throw new PendingCallError(", to: "        if (false) throw new PendingCallError(" }] },
+  // rc4 (Fable triage A11): account scope.
+  { id: 'X18', name: '계정 범위 검사 빼기 (다른 계정 항목도 판정해 이 계정 저장소에 저장·삭제)', inv: 'I27', patches: [
+    { file: D, from: "    if (o.pre !== true) throw new Error('decide: pre-submit entry needs an owner observation');\n    if (otherScope(e, o.scope)) return foreignScope(e, o);\n", to: "    if (o.pre !== true) throw new Error('decide: pre-submit entry needs an owner observation');\n" },
+    { file: D, from: "  if (o.pre !== false) throw new Error('decide: submitted entry needs a chain observation');\n  if (otherScope(e, o.scope)) return foreignScope(e, o);\n", to: "  if (o.pre !== false) throw new Error('decide: submitted entry needs a chain observation');\n" },
+    { file: G, from: "      const c = other ? { ok: false as const, why: 'entry of another account' } :", to: "      const c = false ? { ok: false as const, why: 'entry of another account' } :" }],
+    note: 'decide의 두 범위 검사와 settle의 다른 계정 조회 생략을 같이 뺌(resolve·discard 거부는 그대로)' },
 ];
 
 // ---------------------------------------------------------------------------------------------------------------

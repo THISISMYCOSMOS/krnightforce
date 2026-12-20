@@ -235,3 +235,88 @@ assert.throws(() => createCallGuard(providers, { journal: j }), /indexerUri/); c
   assert.deepEqual((await j6.list()).entries.map((e) => e.id).sort(), ['bad-ttl-offline', 'healthy', 'pre-live']);
   console.log(`ok I21 force discard removes all ${stuck.length} stuck shapes; 'resolved' event = returned record (sanitized entry + reason); private state unchanged`);
 }
+
+// I27 (Fable triage A11, Astra "account switch"): two accounts share one journal store (same dbName/password or folder).
+// Account A's call lands but is cut before the save; the wallet switches to account B, whose private-state store is its
+// own (midnight-js levelPrivateStateProvider({ accountId })). rc3 (no scope): with the same initial state B's reconcile
+// SAVED A's candidate into B's store and deleted A's entry (A lost its state, B got a wrong one); with different initial
+// states it was a 'conflict' that B could resolve('drop'), losing A's candidate. With scope: 'foreign', nothing written.
+{
+  const mkStore = (init: any) => { let v = init; return { get: async () => v, set: async (_k: string, x: any) => { v = x; } }; };
+  const landedAt: Record<string, number> = {}; let down = false; let n = 0;
+  const ch = { genesis: async () => 'g', observe: async (ids: string[]) => { if (down) throw new Error('indexer down'); const id = ids.find((x) => landedAt[x]);
+    return { time: new Date(), network: 'g', found: id ? { txId: id, status: 'SucceedEntirely' as const, blockHeight: landedAt[id] } : null }; } };
+  const mk = (journal: MemoryJournalStore, store: any, who: string, scope: string | undefined, evs: any[] = []) => {
+    const prov: any = { privateStateProvider: store, midnightProvider: { submitTx: async (tx: any) => { landedAt[tx.id] = ++n; return tx.id; } } };
+    const sdk: any = { createUnprovenCallTx: async (_p: any, o: any) => { const cur = await store.get(o.privateStateId); return { private: { nextPrivateState: { ...cur, owner: who, votes: (cur?.votes ?? 0) + 1 }, unprovenTx: { id: `${who === 'A' ? 'aa' : 'bb'}${String(++n).padStart(4, '0')}`, ttl: Date.now() + 600_000 } } }; },
+      submitTxAsync: async (p: any, o: any) => p.midnightProvider.submitTx(o.unprovenTx), inspect: (tx: any) => ({ txIds: [tx.id], ttl: tx.ttl, zswap: [], dust: [] }) };
+    return createCallGuard(prov, { journal, chain: ch as any, sdk, waitMs: 30, pollMs: 5, onEvent: (e) => evs.push(e), ...(scope !== undefined ? { scope } : {}) });
+  };
+  const call = { contractAddress: 'c-acct', privateStateId: 'ps1', circuitId: 'vote' };
+  // A's call: lands on chain, but the indexer is down while callTx waits, so the save never happens (process "dies").
+  const cutA = async (gA: any) => { down = true; await assert.rejects(gA.callTx(call), (e: any) => e.outcome === 'offline'); down = false; };
+  for (const [name, a0, b0] of [['same initial state', { votes: 0 }, { votes: 0 }], ['different initial state', { votes: 0, sk: 'A' }, { votes: 0, sk: 'B' }]] as const) {
+    // rc3 behaviour, kept as the reproduction: no scope.
+    {
+      const jr = new MemoryJournalStore(); const sA = mkStore({ ...a0 }), sB = mkStore({ ...b0 });
+      await cutA(mk(jr, sA, 'A', undefined));
+      const r = await mk(jr, sB, 'B', undefined).reconcile();
+      if (name === 'same initial state') { assert.equal(r[0].outcome, 'stored'); assert.equal((await sB.get()).owner, 'A'); assert.equal((await jr.list()).entries.length, 0); }
+      else assert.equal(r[0].outcome, 'conflict');
+      console.log(`ok I27 repro without scope (${name}): B's reconcile -> ${r[0].outcome}${name === 'same initial state' ? ", A's candidate saved into B's store, A's entry deleted" : ''}`);
+    }
+    const jr = new MemoryJournalStore(); const sA = mkStore({ ...a0 }), sB = mkStore({ ...b0 }); const evB: any[] = [];
+    const gA = mk(jr, sA, 'A', 'acct-A'); const gB = mk(jr, sB, 'B', 'acct-B', evB);
+    await cutA(gA);
+    const [eA] = (await jr.list()).entries;
+    assert.equal(eA.scope, 'acct-A'); assert.equal(eA.key, keyOf('c-acct', 'ps1', 'acct-A')); assert.notEqual(eA.key, keyOf('c-acct', 'ps1'));
+    const r = await gB.reconcile();
+    assert.equal(r.length, 1); assert.equal(r[0].outcome, 'foreign'); assert.match(r[0].detail, /another account/); assert.equal(r[0].entry?.scope, 'acct-A');
+    assert.deepEqual(await sB.get(), b0); assert.deepEqual(await sA.get(), a0); assert.ok(await jr.get(eA.key));
+    // B can neither resolve nor (plainly or by force) discard it; nothing changes.
+    await assert.rejects(gB.resolve(eA.key, 'drop'), /another account/); await assert.rejects(gB.resolve(eA.key, 'store'), /another account/);
+    await assert.rejects(gB.discard(eA.key), /another account/);
+    await assert.rejects(gB.discard(eA.key, { force: true, reason: 'x' }), /use reconcile/); // force keeps its rules: a settleable entry is refused
+    assert.ok(await jr.get(eA.key)); assert.deepEqual(await sB.get(), b0); assert.equal(evB.filter((e) => e.kind === 'resolved').length, 0);
+    assert.deepEqual((await gB.pending()).entries.map((e) => e.scope), ['acct-A']);
+    // B's own call on the same contract and private-state id has its own slot (not blocked by A's entry) and stores in B.
+    const rb = await gB.callTx(call); assert.equal(rb.status, 'SucceedEntirely'); assert.equal((await sB.get()).owner, 'B'); assert.equal((await sB.get()).votes, 1);
+    // Back on account A: its entry is settled into A's store.
+    const ra = await gA.reconcile();
+    assert.equal(ra.length, 1); assert.equal(ra[0].outcome, 'stored'); assert.equal((await sA.get()).owner, 'A'); assert.equal((await sA.get()).votes, 1);
+    assert.equal((await jr.list()).entries.length, 0);
+    console.log(`ok I27 with scope (${name}): B's reconcile -> foreign, B's store untouched, A's entry kept; B's resolve/discard refused; B's own call stores in B; A's reconcile -> stored in A`);
+  }
+  // A guard without scope does not settle a scoped entry either (once scope is passed, keep passing it).
+  {
+    const jr = new MemoryJournalStore(); const sA = mkStore({ votes: 0 });
+    await cutA(mk(jr, sA, 'A', 'acct-A'));
+    assert.equal((await mk(jr, mkStore({ votes: 0 }), 'X', undefined).reconcile())[0].outcome, 'foreign');
+    assert.equal((await mk(jr, sA, 'A', 'acct-A').reconcile())[0].outcome, 'stored');
+    console.log('ok I27 a guard without scope sees a scoped entry as foreign');
+  }
+  // Backward compatibility: an unscoped (rc3) entry is settled by a scoped guard as before, and blocks a new scoped call on
+  // the same pair until then (one open call per private state across the upgrade).
+  {
+    const jr = new MemoryJournalStore(); const sA = mkStore({ votes: 0 });
+    await cutA(mk(jr, sA, 'A', undefined));
+    const gS = mk(jr, sA, 'A', 'acct-A');
+    await assert.rejects(gS.callTx(call), /without a scope/);
+    const r = await gS.reconcile(); assert.equal(r[0].outcome, 'stored'); assert.equal((await sA.get()).votes, 1);
+    assert.equal((await gS.callTx(call)).status, 'SucceedEntirely'); assert.equal((await sA.get()).votes, 2);
+    console.log('ok I27 upgrade: an unscoped entry blocks a scoped call on the same pair, is settled by the scoped guard as before, then calls go on');
+  }
+  assert.throws(() => createCallGuard({}, { journal: new MemoryJournalStore(), chain: ch as any, scope: '' }), /scope must be/);
+  // Per-call detail from the indexer (fix 4) is shown in the detail text only.
+  {
+    const jr = new MemoryJournalStore(); const st = mkStore({ votes: 0 });
+    const ch2 = { genesis: async () => 'g', observe: async (ids: string[]) => ({ time: new Date(), network: 'g', found: { txId: ids[0], status: 'FailFallible' as const, blockHeight: 3,
+      segments: [{ id: 0, success: true }, { id: 1, success: false }], calls: [{ kind: 'ContractCall', address: '0200abcdef0123456789', entryPoint: 'vote' }] } }) };
+    const prov: any = { privateStateProvider: st, midnightProvider: { submitTx: async (tx: any) => tx.id } };
+    const sdk: any = { createUnprovenCallTx: async () => ({ private: { nextPrivateState: { votes: 1 }, unprovenTx: { id: 'cc01', ttl: Date.now() + 600_000 } } }), submitTxAsync: async (p: any, o: any) => p.midnightProvider.submitTx(o.unprovenTx), inspect: (tx: any) => ({ txIds: [tx.id], ttl: tx.ttl, zswap: [], dust: [] }) };
+    const g7 = createCallGuard(prov, { journal: jr, chain: ch2 as any, sdk, waitMs: 20, pollMs: 5 });
+    await assert.rejects(g7.callTx(call), (e: any) => e.outcome === 'undecidable' && /\[indexer: segments 0 ok, 1 failed; calls 0200abcdef01…:vote\]$/.test(e.detail));
+    assert.deepEqual(await st.get(), { votes: 0 }); assert.equal((await jr.list()).entries.length, 1);
+    console.log('ok per-call detail: segments and entry points shown in the detail, decision unchanged (undecidable, kept)');
+  }
+}

@@ -54,6 +54,15 @@ rec('P1 known tx found with status', a1.found?.txId === known.id && a1.found.sta
 const a1b = await chain.observe([unknown, known.id]);
 rec('P1 known tx found next to an unknown id', a1b.found?.txId === known.id, `found=${JSON.stringify(a1b.found)}`);
 
+// P5 (rc4, Fable triage fix 4): the lookup's per-call detail (segments, contract actions) is accepted by this indexer's
+// schema and observe() carries it as the raw query shows it. Detail only: P1 above already checked the status.
+const rawDetail = await gql('query($i: HexEncoded!){ transactions(offset:{identifier:$i}) { ... on RegularTransaction { transactionResult { status segments { id success } } contractActions { __typename address ... on ContractCall { entryPoint } } } } }', { i: known.id });
+const rd = rawDetail.data?.transactions?.[0];
+const wantSeg = Array.isArray(rd?.transactionResult?.segments) && rd.transactionResult.segments.length ? rd.transactionResult.segments.map((g: any) => ({ id: g.id, success: g.success })) : undefined;
+const wantCalls = Array.isArray(rd?.contractActions) && rd.contractActions.length ? rd.contractActions.map((c: any) => ({ kind: c.__typename, address: c.address, ...(c.entryPoint ? { entryPoint: c.entryPoint } : {}) })) : undefined;
+rec('P5 per-call detail (segments, contractActions) accepted and carried by observe()', !rawDetail.errors && JSON.stringify(a1.found?.segments) === JSON.stringify(wantSeg) && JSON.stringify(a1.found?.calls) === JSON.stringify(wantCalls),
+  `raw=${JSON.stringify(rd)} observe.segments=${JSON.stringify(a1.found?.segments)} observe.calls=${JSON.stringify(a1.found?.calls)}`);
+
 // P4: genesis
 const g = await gql('{ block(offset:{height:0}) { height hash } }');
 const gh = g.data?.block?.hash;

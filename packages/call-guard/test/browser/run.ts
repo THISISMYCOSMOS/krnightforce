@@ -1,4 +1,5 @@
-// B3: real Chromium, the browser journal under four ways a tab goes away, and two tabs at once.
+// B3: real Chromium, the browser journal under four ways a tab goes away, two tabs at once, two accounts in one
+// profile (I27), and reloads during recovery.
 //   node test/browser/run.ts
 // A fake indexer (GraphQL) lands each submitted tx LANDING_MS after submit. The tab is cut right after the
 // "submitted" event, before the tx lands. Next start: reconcile() must store the new state (votes 0 -> 1).
@@ -15,6 +16,7 @@ const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const js = (await build({ entryPoints: [path.join(here, 'page.ts')], bundle: true, platform: 'browser', format: 'esm', write: false, logLevel: 'silent', external: ['@midnightntwrk/*'] })).outputFiles[0].text;
 const LANDING_MS = 1500;
+let slowMs = 0, gqlHits = 0; // case 8: a slow indexer keeps reconcile() in flight while the tab is reloaded
 const landed = new Map<string, number>(); // id -> block height
 let height = 100;
 const GENESIS = 'ab'.repeat(32);
@@ -25,6 +27,7 @@ const server = http.createServer(async (req, res) => {
   if (req.url === '/submit') { const { id } = JSON.parse(body); setTimeout(() => landed.set(id, ++height), LANDING_MS); return res.end('{}'); }
   if (req.url === '/graphql') {
     const { query, variables } = JSON.parse(body);
+    gqlHits++; if (slowMs) await new Promise((r) => setTimeout(r, slowMs));
     res.setHeader('content-type', 'application/json');
     // Matches the two-request reader (src/chain/indexer.ts): R1 { block { height timestamp hash } }, R2 head/at/g + lookups.
     if (/^\s*\{\s*block\(offset: \{ height: 0 \}\)/.test(query)) return res.end(JSON.stringify({ data: { block: { hash: GENESIS } } }));
@@ -110,6 +113,63 @@ await trial('4 whole browser SIGKILL, same profile', async (b, _page) => {
   assert.equal(await call, 'stored:SucceedEntirely'); assert.equal(await p1.evaluate(() => (window as any).cg.votes()), '2');
   const line2 = `6 reconcile in tab 2 during tab 1's call: ${rec} -> tab 1 still stores, votes 2`; console.log(line2); results.push(line2);
   assert.equal(rec, 'busy');
+  await stop(b, profile);
+}
+// 7 (I27): two accounts in one browser profile share the journal (same IndexedDB name and password). Account A's tab
+// is closed right after submit; the user comes back on account B: B's reconcile must leave A's entry alone (foreign) and
+// B's private state untouched. Back on account A, the entry is stored into A's state.
+{
+  const profile = mkdtempSync(path.join(tmpdir(), 'cg-prof-'));
+  const b = await startBrowser(profile);
+  const p1 = await openPage(b.ctx); await p1.evaluate(() => (window as any).cg.account('A'));
+  const sub = submitted(p1); p1.evaluate(() => (window as any).cg.call()).catch(() => {}); await sub; await p1.close();
+  await new Promise((r) => setTimeout(r, LANDING_MS + 300));
+  const p2 = await openPage(b.ctx); await p2.evaluate(() => (window as any).cg.account('B'));
+  const pend = await p2.evaluate(() => (window as any).cg.pending());
+  const recB = await p2.evaluate(() => (window as any).cg.reconcile());
+  const votesB = await p2.evaluate(() => (window as any).cg.votes());
+  const leftB = await p2.evaluate(() => (window as any).cg.pending());
+  await p2.evaluate(() => (window as any).cg.account('A'));
+  const recA = await p2.evaluate(() => (window as any).cg.reconcile());
+  const votesA = await p2.evaluate(() => (window as any).cg.votes());
+  await p2.evaluate(() => (window as any).cg.account('B')); const votesB2 = await p2.evaluate(() => (window as any).cg.votes());
+  const line = `7 two accounts, one profile: A's tab closed after submit [${pend}] -> on B reconcile ${recB}, B votes ${votesB}, journal [${leftB}] -> on A reconcile ${recA}, A votes ${votesA}, B votes ${votesB2}`;
+  console.log(line); results.push(line);
+  assert.equal(pend, 'submitted@A'); assert.equal(recB, 'foreign'); assert.equal(votesB, '0'); assert.equal(leftB, 'submitted@A');
+  assert.equal(recA, 'stored'); assert.equal(votesA, '1'); assert.equal(votesB2, '0'); assert.equal(await p2.evaluate(() => (window as any).cg.pending()), '');
+  await stop(b, profile);
+}
+
+// 8 (Fable triage fix 5): cut again during recovery. The tab is reloaded right after submit, then three times in a row
+// while reconcile() is still waiting for the (slow) indexer. The final reconcile must store it: votes 1, journal empty.
+{
+  const profile = mkdtempSync(path.join(tmpdir(), 'cg-prof-'));
+  const b = await startBrowser(profile);
+  const page = await openPage(b.ctx);
+  const reloadReady = async () => {
+    const ready = new Promise<void>((r) => { const h = (m: any) => { if (m.text().includes('[page] ready')) { page.off('console', h); r(); } }; page.on('console', h); });
+    await page.reload(); await ready; await page.evaluate(() => (window as any).cg.init());
+  };
+  const sub = submitted(page); page.evaluate(() => (window as any).cg.call()).catch(() => {}); await sub;
+  await reloadReady();
+  slowMs = 1500; const cuts: string[] = [];
+  for (let i = 1; i <= 3; i++) {
+    const before = gqlHits;
+    const pend = await page.evaluate(() => (window as any).cg.pending());
+    page.evaluate(() => (window as any).cg.reconcile()).catch(() => {});
+    for (let w = 0; gqlHits === before && w < 150; w++) await new Promise((r) => setTimeout(r, 20));
+    assert.ok(gqlHits > before, `reload ${i}: reconcile never reached the indexer`);
+    cuts.push(`[${pend}] reload during reconcile`);
+    await reloadReady();
+  }
+  slowMs = 0;
+  await new Promise((r) => setTimeout(r, LANDING_MS + 300));
+  const before = await page.evaluate(() => (window as any).cg.pending());
+  const rec = await page.evaluate(() => (window as any).cg.reconcile());
+  const votes = await page.evaluate(() => (window as any).cg.votes());
+  const line = `8 reload after submit, then 3 reloads while reconcile runs: ${cuts.join(' -> ')} -> [${before}] reconcile ${rec} -> votes ${votes}`;
+  console.log(line); results.push(line);
+  assert.equal(rec, 'stored'); assert.equal(votes, '1'); assert.equal(await page.evaluate(() => (window as any).cg.pending()), '');
   await stop(b, profile);
 }
 server.close();

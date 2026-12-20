@@ -1,4 +1,4 @@
-# call-guard (0.1.0-rc3)
+# call-guard (0.1.0-rc4)
 
 Midnight DApp의 계약 호출 한 번이 **증명 → 제출 → 블록 → 비공개 상태 저장**까지 끝까지 가도록 지키는 midnight-js 6 래퍼예요.
 Proof Kit이 "계약을 제대로 짰나"를 본다면, call-guard는 "그 호출이 체인과 기기에 똑같이 남았나"를 봐요.
@@ -9,7 +9,7 @@ Proof Kit이 "계약을 제대로 짰나"를 본다면, call-guard는 "그 호�
 
 midnight-js `submitTx`는 거래가 블록에 들어간 걸 확인한 **뒤에야** 새 비공개 상태를 저장해요. 그 사이에 탭이 닫히거나 프로세스가 죽거나 연결이 끊기면, 거래는 체인에 들어갔는데 기기엔 옛 상태가 남아요. 그 뒤 같은 상태로 하는 호출은 계속 실패해요. 투표 DApp이라면 표가 사라져요(SDK 문서에도 "Private state updates are NOT stored"라고 적혀 있어요).
 
-이 틈은 짧지 않아요. Preview에서 제출을 시작한 뒤 저장까지 약 21초가 걸렸어요(끊김 없는 5회, testkit 지갑). 사람이 그 사이에 탭을 닫을 수 있는 시간이에요.
+이 틈은 짧지 않아요. Preview에서 증명·잔액 맞추기가 끝나 거래를 지갑에 넘긴 뒤 저장까지 중앙값 약 21.5초가 걸렸어요(끊김 없는 5회, testkit 지갑). 대부분은 지갑 제출 호출이 돌아오기를 기다린 시간이고, 제출이 돌아온 뒤 저장까지는 약 0.4초였어요. 노드가 거래를 받은 시각은 기록하지 않았어요. 사람이 그 사이에 탭을 닫을 수 있는 시간이에요(정의와 정정은 한계 4).
 
 midnight-js #807(Durable Transactions)이 이 문제를 다루고 있고, call-guard는 #807이 다루는 문제의 한 구현이에요. 공식 SDK가 이 기능을 흡수하면 그걸 쓰세요.
 
@@ -21,8 +21,8 @@ midnight-js #807(Durable Transactions)이 이 문제를 다루고 있고, call-g
 cp -r krnightforce/packages/call-guard /tmp/call-guard-build   # 저장소 안의 이 꾸러미 폴더를 복사(그 자리에서 해도 돼요)
 cd /tmp/call-guard-build
 npm install                                   # 빌드 도구(tsc 등) 설치
-npm pack --pack-destination /tmp              # prepack이 dist/를 빌드하고 /tmp/proof-kit-call-guard-0.1.0-rc3.tgz를 만듦
-cd <내 DApp 폴더> && npm install /tmp/proof-kit-call-guard-0.1.0-rc3.tgz
+npm pack --pack-destination /tmp              # prepack이 dist/를 빌드하고 /tmp/proof-kit-call-guard-0.1.0-rc4.tgz를 만듦
+cd <내 DApp 폴더> && npm install /tmp/proof-kit-call-guard-0.1.0-rc4.tgz
 ```
 
 - `--pack-destination`은 아무 폴더나 돼요. 빼면 tgz가 꾸러미 폴더에 생겨요. 파일 이름의 `proof-kit-call-guard`는 npm이 `@proof-kit/call-guard`를 파일 이름으로 바꾼 것이고, import는 `@proof-kit/call-guard`예요.
@@ -137,11 +137,12 @@ callTx: { txId: '936a0d99…53b7ef', status: 'SucceedEntirely', blockHeight: 2 }
 
 ## 쓰는 법
 
-전제 세 가지:
+전제 네 가지:
 - `createCallGuard`에 `indexerUri`(인덱서 GraphQL v4 주소) 또는 `chain`을 꼭 줘요. "안 들어간 거래"는 기기 시계가 아니라 체인 시간으로만 판정해요.
 - `providers.config.ttlSeconds`가 있어야 해요. midnight-js 6이 거래 TTL을 여기서 정하고, call-guard는 TTL 없는 거래를 보내지 않아요. 확정 안 된 호출이 같은 상태의 다음 호출을 막는 시간이 TTL에 묶이니 짧게(예: 600초) 잡기를 권해요.
 - **비공개 상태는 평범한 값이어야 해요**(I26): `null`, 불리언, 문자열, 유한한 수, `bigint`, `Uint8Array`, 그리고 이것들을 담은 배열·평범한 객체. `Map`·`Set`·`Date`·클래스 인스턴스·`Buffer`·다른 TypedArray·`NaN`·`Infinity`·객체 안의 `undefined`가 있으면 `callTx`가 **아무것도 보내기 전에** `JournalValueError`(`e.path`가 자리를 알려 줌, 예: `nextPrivateState.votes`)를 던져요. 일지가 이런 값을 정확히 되살리지 못해(예전에는 `Map`이 조용히 `{}`가 됐어요) 착지한 새 상태를 잃거나 망가뜨릴 수 있기 때문이에요. 상태를 평범한 객체·배열로 바꿔 저장하세요: `Map` → `[[k, v], …]`나 문자열 열쇠 객체, `Set` → 배열, `Date` → `getTime()` 수, `Buffer` → `new Uint8Array(buf)`, `undefined` 칸 → 지우거나 `null`. 열쇠가 `$b`나 `$u` 하나뿐인 객체도 일지 표지와 겹쳐서 거부해요.
   - 끼우기 전에 `assertJournalable(await provider.get(id))`로 확인하세요(지금 저장된 상태가 범위 안인지 한 번에 알려 줘요). 공식 Level 비공개 상태 공급자는 `Buffer`와 객체 안의 `undefined` 칸을 정확히 되살리지만 call-guard는 둘 다 거부해요: `Buffer`는 `new Uint8Array(buf)`로, `undefined` 칸은 지우거나 `null`로 바꿔 저장하세요.
+- **계정이 둘 이상이면 `scope`를 넘겨요**(I27). 일지 저장소(같은 IndexedDB 이름·비밀번호, 같은 폴더)를 여러 계정이 볼 수 있으면 `scope`가 꼭 있어야 해요. 없으면 계정 B의 `reconcile()`이 계정 A의 후보를 B의 저장소에 저장할 수 있어요(두 계정의 시작 상태가 같을 때; 가짜 SDK로 재현, `test/settle.unit.ts` "I27 repro without scope"). 한 번 넘기기 시작하면 계속 넘겨요: `scope` 있는 항목은 `scope` 없는 guard에게도 `foreign`이에요.
 
 `chain` 모양(`ChainReader`, 직접 만들 때):
 
@@ -198,10 +199,13 @@ import { createCallGuard, IndexedDbJournalStore } from '@proof-kit/call-guard/br
 const guard = createCallGuard(providers, {
   journal: new IndexedDbJournalStore('my-dapp', password),
   indexerUri: INDEXER_GRAPHQL_URL, // 위 "Node"의 인덱서 주소와 같음
+  scope: providers.walletProvider.getCoinPublicKey(), // 계정마다 일지를 나눔 (I27)
 });
 await guard.reconcile();
 // 이후는 Node와 같음
 ```
+
+`scope`에는 지금 계정을 가리키는 값을 넣어요. 권장 값은 `walletProvider.getCoinPublicKey()`예요(midnight-js가 비공개 상태 저장소의 `accountId`로 쓰는 값이고, midnight-js 6에서는 동기 함수). 앱에 계정 id가 따로 있으면 그것도 돼요. 비밀 값이 아니에요: 사건과 `pending()`에도 나와요. Node에서도 같은 옵션이에요.
 
 - 보안 컨텍스트(https 또는 localhost)가 필요해요. WebCrypto, Web Locks, `randomUUID`를 써요.
 - 탭 사이 겹침은 Web Locks로 막아요. 같은 상태에 두 탭이 동시에 호출하면 하나만 통과해요.
@@ -238,11 +242,14 @@ await guard.reconcile();
 
 ### 사건과 나머지 API
 
-- 오류와 사건(`onEvent`: `journal`, `submitted`, `settled`, `resolved`)에는 `EntryInfo`가 붙어요. 일지 항목에서 새 비공개 상태(평문)를 뺀 고정 사본이에요.
+- 오류와 사건(`onEvent`: `journal`, `submitted`, `settled`, `resolved`)에는 `EntryInfo`가 붙어요. 일지 항목에서 새 비공개 상태(평문)를 뺀 고정 사본이에요. `scope`(있으면)도 들어 있어요. 화면에서 지금 계정의 항목만 보이려면 `entry.scope === myScope`로 걸러요.
+- 옵션 `scope?: string`(기본 없음): 이 guard의 계정. 항목에 적고 일지 키에 섞어요. 항목의 `scope`가 다르면 `foreign`(저장·삭제 안 함), `resolve()`·`discard()`는 거부(`discard(key, { force: true, reason })`는 손상된 항목 규칙 그대로). 빈 문자열은 오류.
 - `guard.reconcile()`: 일지의 항목마다 `{ key, entry?, outcome, detail, ms, retryAfterMs? }`를 담은 배열을 돌려줘요(`unreadable`이면 `entry` 없음). 결과 값은 아래 9종이에요.
 - `guard.pending()`: 지금 일지에 있는 항목 `{ entries: EntryInfo[], unreadable: { key, error }[] }`(읽기만 함).
 - `guard.resolve(key, 'store' | 'drop' | { set })`: `conflict`·`undecidable`을 개발자가 정해요. 체인이 착지를 보여 줄 때만 받아요. `{ set }`의 값도 값 범위(I26) 밖이면 아무것도 하기 전에 `JournalValueError`.
-- `guard.discard(key)`: `unreadable` 또는 `foreign` 항목만 지워요.
+  - **`undecidable`(FailFallible)에서 정하는 법:** call-guard는 거래 전체의 상태로만 판정해요. 이 호출의 효과가 체인에 들어갔는지는 판정하지 않아요. `'store'`는 호출 전체가 실행됐다고 가정한 후보(일지의 새 비공개 상태)를 그대로 저장해요. 그러니 계약의 공개 상태에서 이 호출의 효과를 확인한 뒤에만 `'store'`를 쓰고, 효과가 없음을 확인했으면 `'drop'`을 써요. 어느 쪽인지 확인할 수 없으면 정하지 말고 그대로 두세요(일지와 잠금이 남아요). 실제로도 생겨요: 체크포인트 없는 투표 계약의 같은 인스턴스에 `voteCommit` 두 개를 동시에 넣자 늦게 들어간 쪽이 `FailFallible`이 됐고 call-guard는 `undecidable`로 일지를 남겼어요(로컬 devnet, `test/logs/demo-run.txt:12-17`. 원인은 따로 증명하지 않았어요).
+  - 인덱서가 주면 `detail` 끝에 `[indexer: segments 0 ok, 1 failed; calls 0200ab…:vote]`처럼 구간 성공 여부와 호출한 진입점이 붙어요. 읽기 전용 참고 정보이고 call-guard의 판정은 바꾸지 않아요(`FailFallible`은 여전히 `undecidable`): 이 호출의 효과는 계약의 공개 상태에서 확인하세요.
+- `guard.discard(key)`: `unreadable` 또는 `foreign` 항목만 지워요. 다른 계정(`scope`)의 항목은 거부해요.
 - `guard.discard(key, { force: true, reason })`: 파일 손상이나 다른 작성자 때문에 거래 번호·TTL이 빠지거나 깨져서 체인으로는 영원히 정할 수 없는 항목을 사람이 지우는 탈출구예요. `reason`(비지 않은 문자열)이 꼭 있어야 하고, 체인이 정할 수 있는 항목이나 체인이 착지를 보여 주는 항목은 거부해요. 지우면 `resolved` 사건과 같은 기록(`DiscardRecord`)을 돌려줘요. `doctor`가 이런 항목마다 `stuck:` 줄로 이 명령을 안내해요.
 - **`discard`와 `force` discard는 되돌릴 수 없어요.** 항목에 들어 있던 새 비공개 상태(예: 투표 비밀, 새 잔액 비밀)가 함께 영구히 사라져요. 그 호출이 이미 체인에 들어갔다면, 기기에는 옛 상태가 남아 이 상태로 하는 다음 호출이 계속 실패할 수 있어요. 최종 사용자에게 맡길 때는 이 결과를 그대로 적은 확인창을 거쳐요.
 - 기다림 상한: SDK는 블록까지 무한정 기다리지만 `callTx`는 `waitMs`(기본 120초) 뒤 `CallNotStoredError('pending')`를 던지고 일지를 지켜요.
@@ -266,11 +273,11 @@ CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer <url>]
 | `dropped` | 노드에 넘기기 전에 끊겼거나, 체인 시간이 TTL + 여유(기본 120초)를 넘었는데 거래가 없거나 완전히 실패함. 비공개 상태는 그대로 | 지움 | 필요하면 다시 호출 | "이번 요청은 반영되지 않았어요. 다시 해 주세요." | 다시 하기 버튼. 다시 해도 이중 반영 없음 |
 | `pending` | 인덱서가 "없음"이라고 답했지만 아직 TTL + 여유 전 | 남김 | `retryAfterMs` 뒤 `reconcile()` | "보낸 요청을 확인하고 있어요. 몇 분 걸릴 수 있어요." | 진행 중 표시. 같은 상태를 쓰는 버튼 잠금(누르면 `PendingCallError`). 확인은 자동으로 |
 | `offline` | 체인에 물을 수 없었음(답 없음) | 남김 | 연결이 돌아오면 `reconcile()` | "연결이 끊겨 확인하지 못했어요. 연결되면 다시 확인해요. 앱을 닫아도 기록은 남아요." | 오프라인 표시. 같은 상태를 쓰는 버튼 잠금 |
-| `undecidable` | 일부만 성공(FailFallible) | 남김 | `resolve()`로 결정 | "요청의 일부만 반영됐어요. 확인이 필요해요." | 같은 상태 잠금 + 운영자·개발자가 `resolve()`로 정하는 경로. 최종 사용자에게 자동 선택을 맡기지 않음 |
+| `undecidable` | 일부만 성공(FailFallible) | 남김 | `resolve()`로 결정 | "요청의 일부만 반영됐어요. 확인이 필요해요." | 같은 상태 잠금 + 운영자·개발자가 `resolve()`로 정하는 경로. 최종 사용자에게 자동 선택을 맡기지 않음. call-guard는 거래 전체 상태만 보므로, `store`는 계약 공개 상태에서 이 호출의 효과를 확인한 뒤에만, 효과가 없음을 확인했으면 `drop`, 모르면 그대로 둠(위 `resolve` 설명) |
 | `conflict` | 착지했지만 그 사이 저장된 비공개 상태가 바뀜(또는 저장된 상태에 값 범위 밖의 값이 있어 비교할 수 없음, I26) | 남김 | `resolve()`로 결정(덮어쓰기는 자동으로 하지 않음) | "다른 곳에서 바뀐 내용과 겹쳐요. 어느 쪽을 남길지 정해야 해요." | 고르는 화면. `store`는 그 사이 바뀐 저장 상태를, `drop`은 체인에 들어간 이번 호출의 새 상태를 영구히 버려요. 앱이 둘을 합칠 수 있으면 `{ set }` |
 | `busy` | 살아 있는 다른 호출(다른 탭·프로세스)이 이 항목을 쥐고 있음 | 남김 | 나중에 다시 | "다른 창에서 진행 중이에요." | 잠시 뒤 자동으로 다시 `reconcile()` |
 | `unreadable` | 일지 항목을 복호화할 수 없음(비밀번호 틀림, 파일 손상) | 남김 | 비밀번호 확인 또는 `discard()` | "복구 기록을 열 수 없어요. 비밀번호를 확인해 주세요." | 비밀번호 다시 입력. `discard()` 전에는 **영구 손실 경고** 확인창: "지우면 이 요청의 새 비공개 상태가 영구히 사라지고 되돌릴 수 없어요" |
-| `foreign` | 다른 망(제네시스가 다름)에서 적은 항목 | 남김 | 확인 뒤 `discard()` | "다른 네트워크에서 남은 기록이에요." | 망을 잘못 고르지 않았는지 확인. `discard()` 전에 같은 **영구 손실 경고** |
+| `foreign` | 다른 망(제네시스가 다름)에서 만든 항목, 또는 다른 계정(`scope`)의 항목. 그대로 두고 보여 줘요 | 남김 | 다른 망이면 그 망이 없어졌을 때 확인 뒤 `discard()`, 다른 계정이면 그 계정의 guard로 정리 | "다른 네트워크나 다른 계정에서 남은 기록이에요." | 망·계정을 잘못 고르지 않았는지 확인. `discard()` 전에 같은 **영구 손실 경고** |
 
 손상된 항목을 지우는 `discard(key, { force: true, reason })`도 같은 영구 손실 경고를 거쳐요. 사람이 `reason`을 적고 고르는 손실이에요.
 
@@ -292,7 +299,7 @@ CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer <url>]
 1. **사람이 실제로 겪은 기록은 0건이에요.** 모든 근거는 일부러 끊은 시험이에요. 호출당 실제 유실 빈도는 몰라요.
 2. **Lace 지갑으로는 시험하지 않았어요.** 지갑은 testkit 지갑(wallet-sdk-facade)을 따로 띄워 대신했어요.
 3. **midnight-js 6.0.x에서만 시험했어요.**
-4. **약 21초라는 틈은 testkit 지갑, 계약 1개, 끊김 없는 5회 기준이에요.** Lace가 더 빨리 돌려주면 줄 수 있어요. 로컬 devnet에서는 제출 뒤 저장까지 약 1초였어요.
+4. **약 21.5초라는 틈은 testkit 지갑, 계약 1개, 끊김 없는 5회 기준이고, 잰 구간은 "지갑에 넘긴 뒤(증명·잔액 맞추기 끝) → 저장"이에요.** 지갑 제출이 돌아온 뒤 저장까지는 약 0.4초이고, 노드가 거래를 받은 시각은 기록하지 않았어요. 21.5초의 대부분은 testkit 지갑의 제출 호출이 돌아오기까지의 시간이라, Lace가 더 빨리 돌려주면 줄 수 있어요. 로컬 devnet(브라우저 시험)에서는 제출 뒤 저장까지 약 1초였어요. **정정:** `test/logs/preview-RESULT.md`의 "거래가 기기를 떠난 뒤 … 약 21.5초", "노드가 받고 최종 확정될 때까지 기다림 약 21초"는 잰 구간이 아니에요. 원본 `test/logs/preview-run2.txt`의 `bal`·`sub`·`saved`는 지갑 `/balance` 반환, 지갑 `/submit` 반환, 저장 시각이에요(`test/rolling.ts:33-34`). 끊김 없는 5회(#9·#11·#23·#24·#29)에서 `bal`→`saved` 중앙값 21,515ms(18,460~22,251), `sub`→`saved` 중앙값 407ms예요. 그 로그는 시험 장치 기록이라 고치지 않고 여기서 정정해요.
 5. **다른 기기에서 바꾼 비공개 상태는 감지하지 못해요.** 한 기기의 일지와 저장소만 봐요.
 6. **부하 분산기 뒤에 높이가 다른 인덱서 복제본이 여럿이면** 착지한 거래를 "없음"으로 볼 수 있는 틈이 남아요. `indexerUri`를 인덱서 하나(또는 고정 세션)로 두면 없어져요. 이런 인덱서로는 시험하지 않았어요. 인덱서의 전제(착지한 거래는 결과와 함께 찾음, 없는 번호는 명시적 빈 답, 연속 100회 높이가 줄지 않고 같은 높이의 해시가 같음, 제네시스 해시가 읽힘)는 실제 인덱서 하나씩으로 확인했어요: Preview 7/7(`test/logs/indexer-live.txt`), 로컬 devnet 7/7과 두 망의 제네시스가 다름(`test/logs/indexer-live-devnet.txt`).
 7. **전원 차단·OS 충돌은 시험하지 않았어요.** 파일 일지는 fsync 순서까지만 시험으로 봤고, 디스크에 닿는지는 OS·파일 시스템 전제예요. 디렉터리 fsync를 못 하는 플랫폼에서는 전원 차단 때 이름 바꾸기가 사라질 수 있어요. 잠금 파일(`.lock`·`.hold`)은 fsync하지 않아요(충돌 뒤엔 주인 없는 잠금으로 깨져요).
@@ -302,6 +309,7 @@ CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer <url>]
 11. **인덱서가 확정된(finalized) 블록만 보여 준다는 전제에 기대요.** `stored`(저장)와 `dropped`(버림의 근거인 체인 시간)는 인덱서가 보여 준 블록이 되돌려지지 않는다는 뜻이에요. Midnight 인덱서(`midnight-indexer` v4.4.0)는 노드의 확정 블록 구독만 원천으로 써요(코드 읽기: `chain-indexer/src/application.rs:422`, `src/domain/node.rs:36-43`; 돌린 이미지 4.4.101과 같은 판인지는 확인 못 함). 확정 전 블록을 보여 주는 인덱서나 직접 만든 `ChainReader`라면 되돌려진 블록 때문에 착지하지 않은 거래를 저장할 수 있어요(docs/INVARIANTS.md I1 "전제").
 12. **빌드·증명에는 시간 제한이 없어요.** `createUnprovenCallTx`나 증명 서버가 멈추면 그 `callTx`는 끝나지 않고, 그 비공개 상태의 다음 호출은 그 프로세스를 끝낼 때까지 `PendingCallError`, `reconcile`은 `busy`예요(같은 프로세스든 같은 일지 폴더를 쓰는 다른 프로세스든: 멈춘 호출도 `hold`를 계속 새로 적어요). 블록 기다림만 `waitMs`로 묶여 있어요. 아무것도 보내지 않았으니 안전 문제는 아니고, 프로세스를 끝내면 다음 호출이 그 예약을 지우고 시작해요. 필요하면 증명 공급자 쪽에 시간 제한을 두세요.
 13. **해시와 일지 쓰기는 동기이고 상태 크기에 비례해요.** 정규 해시(`stateHash`)는 1MB 상태에 한 번 약 0.25초(8MB 약 1.9초) 이벤트 루프를 멈춰요. 호출 하나가 해시 4번쯤과 일지 쓰기 3번을 하니 1MB 상태면 합쳐 1초가 넘어요. 보통의 비공개 상태(열쇠, 카운터; 투표 DApp 크기면 범위 검사와 해시를 합쳐 호출당 약 0.014ms)에서는 무시할 만해요(Fable F2 측정, `docs/FABLE-REVIEW-F2.md` "성능").
+14. **`scope` 없이 쓰던 시절의 항목은 보호받지 않아요**(I27). rc3 이하나 `scope` 없이 만든 항목은 예전 키 그대로고 어느 계정의 guard든 예전처럼 정리해요. 올리기 전에 원래 계정으로 `reconcile()`해서 일지를 비우세요. `scope`를 준 guard는 같은 (계약, 비공개 상태 id)에 그런 옛 항목이 남아 있으면 새 호출을 `PendingCallError`로 막아요. `scope` 값이 계정을 제대로 가르는지는 앱 몫이고, 실제 Lace 계정 전환으로는 시험하지 않았어요(가짜 SDK, 실제 Chromium + 가짜 인덱서 `test/browser/run.ts` 7번까지).
 
 불변 조건 문서(docs/INVARIANTS.md)에 적힌 남은 틈, 전부:
 
@@ -378,7 +386,7 @@ call-guard를 보지 않은 개발자 역할 둘(Sonnet, 서로 독립)이 짠 �
 | 두 탭(두 프로세스) | A 무효, B 0 / 1(한쪽 증명 낭비) | 안 돌림 | 0 / 2 | 두 프로세스 동시 호출 |
 | TTL을 모름(거래가 노드에 안 감) | A 0 / 1(일지 없음), B 안 돌림 | **2 / 2**(7분 넘게 막힘) | 0 / 2 | 넘기다 끊김 |
 | 저장 직후 죽음 | 재현 못 함 | 재현 못 함 | 재현 못 함 | 이 칸을 노린 끊김을 Preview에서 돌리지 않음(단위·모델 시험만) |
-| 부분 성공(FailFallible) | 재현 못 함 | 재현 못 함 | 재현 못 함 | Preview에서 일부만 들어가는 거래를 만들지 못함 |
+| 부분 성공(FailFallible) | 재현 못 함 | 재현 못 함 | 재현 못 함 | Preview에서 일부만 들어가는 거래를 만들지 못함. 이 비교 밖에서는 로컬 devnet에서 1회 관측(체크포인트 없는 투표 계약, 같은 인스턴스에 동시 `voteCommit`; call-guard는 `undecidable`로 일지 보존, `test/logs/demo-run.txt:12-17`, 원인은 따로 증명 안 함) |
 | 인덱서 멈춤 | 틀림 없음(일지 지킴), 회차 수 기록 없음 | 같음 | 같음(`offline`) | 인덱서가 안 닿을 때 복구 시도 |
 
 - 기록: `test/logs/3arm-RESULT.md`(3군 비교 결과 문서의 사본. 회차 기록 `preview-3arm-run1~4.jsonl`과 직접 일지 코드는 저장소 밖).
@@ -394,6 +402,7 @@ call-guard를 보지 않은 개발자 역할 둘(Sonnet, 서로 독립)이 짠 �
 
 ## 변경 기록
 
+- **0.1.0-rc4 (2026-12-20, Astra 검토 분류 `docs/CODEX-ASTRA-TRIAGE.md` 반영):** 일지에 계정 범위 `scope`를 더함(I27, A11): 옵션 `scope`를 주면 항목에 적고 일지 키에 섞으며, 다른 계정의 항목은 `foreign`(저장·삭제 안 함), `resolve()`·`discard()`는 거부. 예전에는 같은 일지 저장소를 두 계정이 쓰면 계정 B의 `reconcile()`이 계정 A의 후보를 B의 저장소에 저장할 수 있었어요(가짜 SDK 재현). `scope` 없는 항목은 예전 키 그대로예요(한계 14). 인덱서가 주면 구간 성공 여부와 호출 진입점을 `detail`에 읽기 전용으로 붙임(판정은 그대로). 문서: Preview 21.5초 구간의 이름을 "지갑에 넘긴 뒤 → 저장"으로 바로잡음(지갑 제출 반환 → 저장 0.4초, 노드 접수 시각 미기록; 한계 4의 정정, A2), `FailFallible`에서 `resolve('store')`를 쓰는 조건을 적음(A8·A9).
 - **0.1.0-rc3 (2026-12-20, Fable F2 검토 권장 반영):** rc1 일지 항목에 `resolve(key, 'store')`를 하면 저장한 뒤 거짓 `I5` 오류를 내던 것을 고침(방금 쓴 값의 해시와 비교). `FileJournalStore`의 `holdStaleMs`가 유한한 양수가 아니면 생성자가 던지고, 새로 적는 간격을 `setInterval` 최대값으로 묶음(`Infinity`가 1ms 간격으로 넘치던 것). 새로 적다가 `hold`를 빼앗긴 것을 보면 표시하고 `callTx`가 보내기 직전에 확인해 보내지 않음(`PendingCallError`). README에 끼우기 전 확인 한 줄, 해시 비용 한계(13). 일지 형식·판정 경로는 그대로예요.
 - **0.1.0-rc2 (2026-12-20, Fable F 검토 반영):** 비공개 상태 값 범위 검사(I26: `Map`·`Set`·`Date`·클래스 인스턴스 등이 든 상태는 보내기 전에 `JournalValueError`; 예전에는 조용히 `{}`가 되어 착지한 상태를 잃거나 망가뜨렸어요), 범위 밖 저장 상태는 `conflict`, `stateHash`가 열쇠 순서와 무관, 살아 있는 주인의 `hold`를 주기적으로 새로 적음(30분 뒤 깨지지 않음), 파일 일지가 파일 이름과 다른 키의 항목을 읽을 수 없음으로 봄, `JournalValueError`·`assertJournalable` 내보냄. 일지 형식은 그대로예요(해시만 바뀜, 한계 10).
 - **0.1.0-rc1 (2026-12-20):** 브라우저 진입점(IndexedDB 일지, Web Locks), 결과에 `foreign` 추가, 인덱서 두 단계 읽기, 오류·사건에서 평문 제거(`EntryInfo`), 파일 일지 fsync, 노드 거절·FailEntirely는 기본으로 체인 시간까지 기다림, 파일 일지의 프로세스 간 잠금(`hold`), 손상된 항목의 사람용 탈출구 `discard(key, { force: true, reason })`, npm 꾸러미 빌드와 `doctor` bin. 블록 기다림은 SDK에 맡기지 않고 call-guard가 직접 체인에 물어요(`waitMs`).

@@ -8,7 +8,7 @@ import { type JournalEntry, type JournalStore, type Liveness, type EntryInfo, en
 import { keyOf, stateHash } from './core/hash.ts';
 import { assertJournalable, JournalValueError } from './core/codec.ts';
 import { nullifiersOf } from './core/nullifiers.ts';
-import { decide, isPreSubmit, validTtl, type Outcome, type Observation, type ChainAnswer } from './core/decide.ts';
+import { decide, isPreSubmit, validTtl, otherScope, type Outcome, type Observation, type ChainAnswer } from './core/decide.ts';
 import { indexerChain, type ChainReader } from './chain/indexer.ts';
 import { InvariantError, invariant, checkTransition, checkSubmittable, checkDecision, normTxId, stuckReason } from './core/invariants.ts';
 export { InvariantError } from './core/invariants.ts';
@@ -95,6 +95,15 @@ export interface GuardOptions {
   liveness: Liveness;
   onEvent?: (e: GuardEvent) => void;
   sdk?: Sdk;
+  /**
+   * I27: the account this guard works for. Recommended: walletProvider.getCoinPublicKey() (the value midnight-js uses
+   * as the private-state store's accountId), or your own account id. Not secret (it is in events and pending()).
+   * When set, it is written into every entry and mixed into the journal key; an entry written for another scope is
+   * 'foreign' (kept, never saved into this account's store or deleted), and resolve()/discard() refuse it
+   * (discard({ force: true }) keeps its own rules). Entries without a scope (rc3 and earlier, or a guard without scope)
+   * are settled as before. Pass it whenever one journal store can see more than one account; once passed, keep passing it.
+   */
+  scope?: string;
 }
 
 /** The node said the tx is invalid: it was not accepted and never will be. Transport errors are NOT this. */
@@ -123,6 +132,8 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
   const lookupMs = opts.lookupMs ?? 10_000;
   const pollMs = opts.pollMs ?? 1_000;
   const fastDrop = opts.fastDrop ?? false;
+  const scope = opts.scope;
+  if (scope !== undefined && (typeof scope !== 'string' || !scope)) throw new Error('call-guard: scope must be a non-empty string (e.g. walletProvider.getCoinPublicKey())');
   if (!opts.chain && !opts.indexerUri) throw new Error('call-guard: give indexerUri (the chain decides when a missing tx can be dropped; a local clock is never used)');
   const chain: ChainReader = opts.chain ?? indexerChain(opts.indexerUri!, lookupMs);
   const registry = opts.coinCheck || null;
@@ -163,13 +174,26 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
     } catch (err) { return { ok: false, why: why(err) }; }
   }
 
+  /**
+   * Read-only per-call detail (Fable triage fix 4): which segments succeeded and which entry points the tx called, as
+   * the indexer reports them. Appended to the detail text only; decide() never sees it (no automatic save or drop).
+   */
+  function callInfo(found: ChainAnswer['found'] | undefined): string {
+    if (!found || (!found.segments && !found.calls)) return '';
+    const seg = found.segments?.length ? `segments ${found.segments.map((g) => `${g.id} ${g.success ? 'ok' : 'failed'}`).join(', ')}` : '';
+    const calls = found.calls?.length ? `calls ${found.calls.map((c) => `${c.address.length > 16 ? `${c.address.slice(0, 12)}…` : c.address}${c.entryPoint ? `:${c.entryPoint}` : ` (${c.kind})`}`).join(', ')}` : '';
+    const parts = [seg, calls].filter(Boolean);
+    return parts.length ? ` [indexer: ${parts.join('; ')}]` : '';
+  }
+
   /** Decide one entry and carry out the decision. ans: a chain answer already in hand (callTx's wait loop). */
   async function settle(e: JournalEntry, ans?: Extract<Observation, { pre: false }>['chain']): Promise<{ outcome: Outcome; detail: string; found?: ChainAnswer['found']; retryAfterMs?: number }> {
     let o: Observation;
     let outOfRange: JournalValueError | undefined;
-    if (isPreSubmit(e)) o = { pre: true, ownerAlive: live.alive(e.owner, e.updatedAt) };
+    const other = otherScope(e, scope); // I27: another account's entry is neither looked up nor compared with this account's store
+    if (isPreSubmit(e)) o = { pre: true, ownerAlive: live.alive(e.owner, e.updatedAt), scope };
     else {
-      const c = !e.txIds?.length || !validTtl(e.ttl) ? { ok: false as const, why: 'no tx ids or no valid TTL' } : ans ?? await look(e);
+      const c = other ? { ok: false as const, why: 'entry of another account' } : !e.txIds?.length || !validTtl(e.ttl) ? { ok: false as const, why: 'no tx ids or no valid TTL' } : ans ?? await look(e);
       let storedHash: string | undefined;
       if (c.ok && c.answer.found?.status === 'SucceedEntirely') {
         const stored = await ps(e.contractAddress).get(e.privateStateId);
@@ -179,7 +203,7 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
         try { assertJournalable(stored, 'stored private state'); storedHash = stateHash(stored); }
         catch (err) { if (!(err instanceof JournalValueError)) throw err; outOfRange = err; storedHash = `out-of-range:${err.path}`; }
       }
-      o = { pre: false, chain: c, storedHash };
+      o = { pre: false, chain: c, storedHash, scope };
     }
     let d = decide(e, o, margin, fastDrop);
     checkDecision(e, o, d, margin, fastDrop);
@@ -189,7 +213,8 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
       invariant(stateHash(await ps(e.contractAddress).get(e.privateStateId)) === e.nextHash, 'I5', 'private state not saved, journal entry kept');
     }
     if (d.action !== 'none') await journal.remove(e.key, e.id);
-    return { outcome: d.outcome, detail: d.detail, retryAfterMs: d.retryAfterMs, found: !o.pre && o.chain.ok ? o.chain.answer.found : undefined };
+    const found = !o.pre && o.chain.ok ? o.chain.answer.found : undefined;
+    return { outcome: d.outcome, detail: d.detail + callInfo(found), retryAfterMs: d.retryAfterMs, found };
   }
 
   /** callTx after submit: ask the chain every pollMs until the tx shows up or waitMs passes (the SDK waits forever). */
@@ -208,7 +233,7 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
   async function callTx(options: CallOptions) {
     const { contractAddress, privateStateId } = options;
     if (!privateStateId) throw new Error('call-guard: callTx needs privateStateId (calls without private state need no guard)');
-    const key = keyOf(contractAddress, privateStateId);
+    const key = keyOf(contractAddress, privateStateId, scope);
     const r = await withLock(key, (held) => callTxLocked(options, key, held));
     if (r === BUSY) {
       const other = await journal.get(key).catch(() => null);
@@ -223,8 +248,14 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
     const network = await chain.genesis(); // before anything is reserved: no indexer, no call
     const entry: JournalEntry = {
       key, id: globalThis.crypto.randomUUID(), contractAddress, privateStateId, circuitId, phase: 'reserved', network,
-      owner: live.me(), createdAt: iso(), updatedAt: iso(),
+      ...(scope !== undefined ? { scope } : {}), owner: live.me(), createdAt: iso(), updatedAt: iso(),
     };
+    // I27 upgrade: an unscoped entry (written before scope was passed) for the same pair still holds this private state's
+    // open call. It is settled by reconcile() as before; until then no scoped call starts beside it.
+    if (scope !== undefined) {
+      const legacy = await journal.get(keyOf(contractAddress, privateStateId)).catch(() => null);
+      if (legacy && legacy.scope === undefined) throw new PendingCallError(legacy, 'an earlier call on this private state, journaled without a scope, is not settled yet; run reconcile()');
+    }
     // 1. Take the slot. One open call per private state, across processes.
     for (let attempt = 0; !(await journal.create(entry)); attempt++) {
       const other = await journal.get(key); // throws JournalUnreadableError: blocked until fixed or discarded
@@ -360,6 +391,7 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
   async function resolveLocked(key: string, action: 'store' | 'drop' | { set: unknown }) {
     const e = await journal.get(key);
     if (!e) throw new Error(`call-guard: no journal entry ${key.slice(0, 12)}…`);
+    if (otherScope(e, scope)) throw new Error(`call-guard: this entry was written for another account (scope ${String(e.scope).slice(0, 12)}…); resolve() it with a guard for that account. Nothing is changed`);
     if (isPreSubmit(e) || !e.txIds?.length) throw new Error('call-guard: resolve() is only for submitted calls the chain has answered; this one was never sent (reconcile drops it)');
     const c = await look(e);
     if (!c.ok) throw new Error(`call-guard: cannot ask the chain, so nothing is changed: ${c.why}`);
@@ -404,6 +436,8 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
       return done({ key, action: 'discard', detail: `unreadable: ${why(err)}${opts?.reason ? `; reason: ${opts.reason}` : ''}` });
     }
     if (!e) return null;
+    // I27: another account's entry is that account's to settle. Only discard(key, { force: true, reason }) goes on, under its own rules below.
+    if (otherScope(e, scope) && !opts?.force) throw new Error(`call-guard: this entry was written for another account (scope ${String(e.scope).slice(0, 12)}…); reconcile() or resolve() it with a guard for that account. Nothing is changed`);
     const here = await chain.genesis();
     if (e.network && e.network !== here) {
       await journal.remove(key, e.id);

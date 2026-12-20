@@ -1,4 +1,4 @@
-# 일지 형식 (call-guard 0.1.0, 0.1.0-rc2에서 값 범위·해시 정렬 명시)
+# 일지 형식 (call-guard 0.1.0, 0.1.0-rc2에서 값 범위·해시 정렬 명시, 0.1.0-rc4에서 `scope` 필드)
 
 이 문서는 call-guard가 호출마다 남기는 일지 항목의 구조와 저장 방식을 적어요. 기준은 코드예요: 항목 필드는 `src/core/types.ts`의 `JournalEntry`, 암호화 봉투는 `src/core/seal.ts`, 저장소는 `src/journal/file.ts`(Node)·`src/journal/indexeddb.ts`(브라우저)·`src/journal/memory.ts`(시험용)예요. 코드와 이 문서가 다르면 코드가 맞고, 이 문서를 고쳐야 해요.
 
@@ -6,17 +6,17 @@
 
 ## 1. 한눈에
 
-- (계약 주소, 비공개 상태 id) 쌍마다 항목이 **하나**예요. 이미 있으면 새 호출은 자리를 못 잡아요.
+- (계약 주소, 비공개 상태 id) 쌍마다 항목이 **하나**예요(`scope`를 주면 계정마다 하나). 이미 있으면 새 호출은 자리를 못 잡아요.
 - 항목은 JSON으로 바꾼 뒤(`src/core/codec.ts`) AES-256-GCM으로 암호화해서 저장해요. 디스크와 IndexedDB에 평문 비공개 상태가 남지 않아요.
 - 호출이 끝나면(저장됨, 버림, 사람이 정함) 항목은 지워져요. 남아 있는 항목은 "아직 정리되지 않은 호출"이에요.
 
 ## 2. 항목 필드 (`JournalEntry`)
 
-필드 15개예요. "언제 채워짐"은 `src/guard.ts`의 `callTxLocked`가 그 필드를 처음 쓰는 단계예요.
+필드 16개예요(rc4에서 `scope`를 더함). "언제 채워짐"은 `src/guard.ts`의 `callTxLocked`가 그 필드를 처음 쓰는 단계예요.
 
 | 필드 | 타입 | 언제 채워짐 | 설명 |
 |---|---|---|---|
-| `key` | `string` | reserved | `sha256(contractAddress + "\u0000" + privateStateId)`의 16진수(`keyOf`, `src/core/hash.ts`). 파일 이름이자 IndexedDB 키라서, 한 쌍에 열린 호출은 하나뿐이에요. |
+| `key` | `string` | reserved | `sha256(contractAddress + "\u0000" + privateStateId)`의 16진수(`keyOf`, `src/core/hash.ts`). `scope`가 있으면 `sha256(scope + "\u0000" + contractAddress + "\u0000" + privateStateId)`. 파일 이름이자 IndexedDB 키라서, 한 쌍(계정마다)에 열린 호출은 하나뿐이에요. |
 | `id` | `string` | reserved | 이 호출 하나의 난수 UUID(`crypto.randomUUID()`). 덮어쓰기·지우기는 저장된 항목의 `id`가 같을 때만 해요. |
 | `contractAddress` | `string` | reserved | 호출한 계약 주소. 정리할 때 이 주소의 비공개 상태 저장소를 열어요. |
 | `privateStateId` | `string` | reserved | 비공개 상태 id. 이게 없는 호출은 `callTx`가 받지 않아요. |
@@ -29,6 +29,7 @@
 | `txIds` | `string[]?` | submitting | 완성된 거래의 식별자 전부. 노드에 넘기기 **직전에** 적어요. 16진수만 적고 앞의 `0x`는 떼요(I21). submitted 단계에서 노드가 돌려준 번호가 16진수이고 처음 보는 것이면 맨 앞에 더해요. |
 | `ttl` | `string?` | submitting | 거래 TTL(ISO 시각). 거래 안 intent들의 TTL 중 가장 이른 값이에요. **체인 시간**이 이 값 + 여유(`ttlMarginMs`, 기본 120초)를 넘어야 "못 찾음"을 "안 들어감"으로 봐요. TTL 없는 거래는 보내지 않아요. |
 | `network` | `string?` | reserved | 호출한 망의 제네시스 해시(`chain.genesis()`). 지금 망과 다르면 `foreign`으로 두고 지우지 않아요. |
+| `scope` | `string?` | reserved | 이 호출을 한 계정(`GuardOptions.scope`, 권장 `walletProvider.getCoinPublicKey()`). guard에 `scope`가 있을 때만 적어요. 지금 guard의 `scope`와 다르면 `foreign`으로 두고 저장·삭제하지 않아요(I27). 없으면 rc3 항목과 같아요(키도 같음). 비밀이 아니라 밖으로 나가는 사본에도 있어요. |
 | `createdAt` | `string` | reserved | 항목을 만든 시각(ISO, 기기 시계). 목록 정렬에만 써요. |
 | `updatedAt` | `string` | 쓸 때마다 | 마지막으로 다시 쓴 시각(ISO, 기기 시계). Node에서 제출 전 항목이 `maxBuildMs`(기본 30분)보다 오래되면 주인이 버린 것으로 봐요. |
 
@@ -50,7 +51,7 @@ reserved ──▶ built ──▶ submitting ──▶ submitted ──▶ (판
 
 | 단계 | 뜻 | 이 단계에서 새로 채워지는 필드 | 정리 방법 |
 |---|---|---|---|
-| `reserved` | 자리만 잡음. 아직 아무것도 만들지 않음 | `key`, `id`, `contractAddress`, `privateStateId`, `circuitId`, `phase`, `owner`, `network`, `createdAt`, `updatedAt` | 주인이 없으면 지움(`dropped`) |
+| `reserved` | 자리만 잡음. 아직 아무것도 만들지 않음 | `key`, `id`, `contractAddress`, `privateStateId`, `circuitId`, `phase`, `owner`, `network`, (`scope`), `createdAt`, `updatedAt` | 주인이 없으면 지움(`dropped`) |
 | `built` | 증명 전 거래를 만들었고 새 상태를 적음. 아무것도 보내지 않음 | `prevHash`, `nextHash`, `nextPrivateState` | 주인이 없으면 지움(`dropped`) |
 | `submitting` | 거래 번호와 TTL을 적고 노드에 넘기는 중. 도착했을 수도 있음 | `txIds`, `ttl` | 체인만 정함 |
 | `submitted` | 노드가 받음 | (노드 번호를 `txIds`에 더할 수 있음) | 체인만 정함 |
@@ -62,7 +63,7 @@ reserved ──▶ built ──▶ submitting ──▶ submitted ──▶ (판
 사건(`onEvent`), 오류(`PendingCallError.entry`, `CallNotStoredError.entry`), `reconcile()` 결과, `pending()` 결과에 담기는 항목은 `entryInfo()`가 만든 **얼린 사본**이에요(I25).
 
 - 빠지는 필드: `nextPrivateState`.
-- 남는 필드: `key`, `id`, `contractAddress`, `privateStateId`, `circuitId`, `phase`, `prevHash`, `nextHash`, `ttl`, `network`, `createdAt`, `updatedAt`, 그리고 얼린 복사본인 `owner`와 `txIds`.
+- 남는 필드: `key`, `id`, `contractAddress`, `privateStateId`, `circuitId`, `phase`, `prevHash`, `nextHash`, `ttl`, `network`, `scope`(있으면), `createdAt`, `updatedAt`, 그리고 얼린 복사본인 `owner`와 `txIds`.
 - 사본을 바꿔도 일지에는 아무 영향이 없어요.
 
 ## 5. 암호화 봉투 (버전 3)

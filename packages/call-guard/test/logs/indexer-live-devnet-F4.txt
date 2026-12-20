@@ -1,0 +1,27 @@
+call-guard 0.1.0-rc4 (작업트리 6e008cf+, 커밋 전) — C-R2 devnet half with the CHANGED lookup query (rc4: + transactionResult.segments { id success }, contractActions { __typename address ... on ContractCall { entryPoint } })
+F4, 2026-12-20T13:52:26Z. READ ONLY (queries only; this script sends no transaction). Command:
+  node test/indexer-live.ts http://localhost:8088/api/v4/graphql
+Indexer: midnightntwrk/indexer-standalone:4.4.101 (test/devnet/devnet.yml; same running container as devnet-F3.txt). New check P5: the per-call detail fields are accepted by this schema and observe() carries them.
+While this ran, the Node devnet trial (devnet-F4.txt) and the adoption run (adopt-F4.txt) were sending transactions, so the head moved.
+======================================================================================================
+indexer http://localhost:8088/api/v4/graphql
+start 2026-12-20T13:52:26.337Z
+head 2100 47b02ed4a86fa886725297df2fe549f93c8b621924be853b8e374d5bf138ae6a
+known tx 004ea288db973fed70a34c810183aeeec2ce7c4b421785e1de1bd0a96fab8ce0bb @ block 2099: {"__typename":"RegularTransaction","identifiers":["004ea288db973fed70a34c810183aeeec2ce7c4b421785e1de1bd0a96fab8ce0bb","0023718091ed398dbcc86b6d0bc7e561bb4c37dc4459c7e88811fcb5a126099b66"],"transactionResult":{"status":"SUCCESS"}}
+PASS P2 unknown id: raw answer is explicit []: {"data":{"transactions":[]}}
+PASS P2 unknown id: observe() found===null: found=null time=2026-12-20T13:52:12.001Z
+PASS P1 known tx found with status: found={"txId":"004ea288db973fed70a34c810183aeeec2ce7c4b421785e1de1bd0a96fab8ce0bb","status":"SucceedEntirely","blockHeight":2099,"calls":[{"kind":"ContractCall","address":"c884fbeb84be3e45d74ec7c7ff09febeca16e5489dfe9880089c71e19a074fa4","entryPoint":"addVoter"}]} expected status=SucceedEntirely height=2099
+PASS P1 known tx found next to an unknown id: found={"txId":"004ea288db973fed70a34c810183aeeec2ce7c4b421785e1de1bd0a96fab8ce0bb","status":"SucceedEntirely","blockHeight":2099,"calls":[{"kind":"ContractCall","address":"c884fbeb84be3e45d74ec7c7ff09febeca16e5489dfe9880089c71e19a074fa4","entryPoint":"addVoter"}]}
+PASS P5 per-call detail (segments, contractActions) accepted and carried by observe(): raw={"transactionResult":{"status":"SUCCESS","segments":null},"contractActions":[{"__typename":"ContractCall","address":"c884fbeb84be3e45d74ec7c7ff09febeca16e5489dfe9880089c71e19a074fa4","entryPoint":"addVoter"}]} observe.segments=undefined observe.calls=[{"kind":"ContractCall","address":"c884fbeb84be3e45d74ec7c7ff09febeca16e5489dfe9880089c71e19a074fa4","entryPoint":"addVoter"}]
+PASS P4 genesis hash readable (height 0): hash=9bfc84eb42031c2406bb0eda8d3a397a4f81744b7124337a267205784b45cd9c genesis()=9bfc84eb42031c2406bb0eda8d3a397a4f81744b7124337a267205784b45cd9c observe.network=9bfc84eb42031c2406bb0eda8d3a397a4f81744b7124337a267205784b45cd9c
+P4 "two networks differ" needs a second network (devnet): not checked here (Preview only).
+  ..20/100 h=2116
+  ..40/100 h=2131
+  ..60/100 h=2145
+  ..80/100 h=2160
+  ..100/100 h=2175
+PASS P3 100 raw R1/R2 rounds: R2.head>=R1.height, same hash at H1, R1 monotonic: 0 violations, final height 2175
+PASS P3 100 observe() calls: no premise-check throw (head back / hash change / bad data): 0 premise throws ; transport failures (timeout, fail-closed as designed, not premise): 0 
+end 2026-12-20T13:59:59.811Z
+8/8 PASS
+# exit 0

@@ -3,7 +3,7 @@
 // A failed check throws InvariantError BEFORE that step, so nothing further changes; the journal entry stays
 // and a later reconcile() decides again from the chain.
 import type { JournalEntry } from './types.ts';
-import type { Decision, Observation } from './decide.ts';
+import { otherScope, type Decision, type Observation } from './decide.ts';
 
 export class InvariantError extends Error {
   id: string;
@@ -74,10 +74,11 @@ export function checkSubmittable(durable: JournalEntry | null, id: string, txIds
  * - save   ⇒ chain answered SucceedEntirely and the stored state is exactly the one the call started from;
  * - delete ⇒ dead pre-submit owner, or an explicit chain answer that proves it (already saved, empty past TTL+margin,
  *   FailEntirely past TTL+margin; FailEntirely before that only with fastDrop: it leaves no replay protection);
- * - no chain answer, foreign network ⇒ no action.
+ * - no chain answer, foreign network, another account's entry (I27) ⇒ no action.
  */
 export function checkDecision(e: JournalEntry, o: Observation, d: Decision, marginMs: number, fastDrop = false) {
   if (d.action === 'none') return;
+  invariant(!otherScope(e, o.scope), 'I27', `${d.action} of another account's entry`);
   if (o.pre) { invariant(d.action === 'delete' && !o.ownerAlive, 'I1', `pre-submit entry ${d.action} with a live owner`); return; }
   invariant(o.chain.ok, 'I7', `${d.action} without a chain answer`);
   invariant(!(e.network && o.chain.network && e.network !== o.chain.network), 'I14', `${d.action} of a foreign-network entry`);

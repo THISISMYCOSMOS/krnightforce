@@ -39,7 +39,12 @@ export function sha256hex(text: string): string {
   return Array.from(H, (x) => x.toString(16).padStart(8, '0')).join('');
 }
 
-export const keyOf = (contractAddress: string, privateStateId: string): string => sha256hex(`${contractAddress}\u0000${privateStateId}`);
+/**
+ * Journal key. Without scope: sha256(contract \0 psid), as in rc3 (old entries keep their key). With scope (I27, the
+ * account): sha256(scope \0 contract \0 psid), so two accounts sharing one journal store never share a slot.
+ */
+export const keyOf = (contractAddress: string, privateStateId: string, scope?: string): string =>
+  sha256hex(scope === undefined ? `${contractAddress}\u0000${privateStateId}` : `${scope}\u0000${contractAddress}\u0000${privateStateId}`);
 /**
  * Fingerprint of a private state: SHA-256 of its canonical text (object keys sorted, bigint and bytes tagged as in the
  * journal). Key order does not matter. Distinguishes any two different values in the journalable range (I26:
