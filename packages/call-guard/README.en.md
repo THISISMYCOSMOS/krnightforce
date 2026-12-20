@@ -2,7 +2,7 @@
 
 A wrapper for midnight-js 6 that makes one Midnight contract call finish the whole path **prove → submit → block → save private state**, even if the app is interrupted in the middle.
 In this document an **interruption** (a "cut" in log names and code comments) means the tab closes, the process crashes or the network drops before the call is finished.
-This is a short English summary. The full documentation, with every limit and every log reference, is the Korean [README.md](README.md) (Korean).
+This is a short English summary. The full documentation, with every limit and every log reference, is the Korean [README.md](README.md).
 
 Design: [DESIGN.md](DESIGN.md) · Invariants: [docs/INVARIANTS.md](docs/INVARIANTS.md) · When not to use it: [docs/WHEN-NOT.md](docs/WHEN-NOT.md) (Korean; summary below)
 
@@ -199,8 +199,10 @@ Recovery calls for the entries `reconcile()` keeps (the key is the entry's journ
 8. **No timeout on build/proving**; only waiting for the block is bounded (`waitMs`, default 120 s).
 9. **Old entries written without `scope` are not protected** per account; reconcile them before switching. Changing or removing `scope` later is not blocked by code.
 10. **Virtual-user tests are a stand-in** for a human study, not one. Of 26 third-party DApps surveyed, 6 actually need a journal (their private state cannot be re-derived; see [docs/WHEN-NOT.md](docs/WHEN-NOT.md), Korean).
+11. **The comparison with hand-written journals is thin.** A 33-line journal that knows the key trick (record the transaction id right before submitting) matched call-guard in every reproduced cell but one, a transaction that never reached the node, with 1–4 runs per cell. The journals were written by models in a developer role, and the call-guard arm was a pre-0.1.0 build (0.0.2 plus an indexer timeout), not 0.1.0.
+12. **CI does not run call-guard's tests** (the repository's only workflow is `ci-proof-kit.yml`). Every result here was run by hand; logs are in `test/logs/`. The Preview interruption runs used rc1 and rc4; the final 0.1.0 code (= rc5) was not re-run on Preview.
 
-The Korean README (Korean) lists all 15 limits plus every remaining gap from the invariants document.
+The Korean README lists all 15 limits plus every remaining gap from the invariants document.
 
 ## When not to use it
 

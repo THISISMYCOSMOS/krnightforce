@@ -1,5 +1,5 @@
-# 0.1.0 판(819b3a6 위, 코드 = 0.1.0-rc5, src 변경 없음; license 추가): node test/pack/build.mjs && npm pack --dry-run. 2026-12-20T15:40:30Z
-# 집계: total files 59(앞선 56 + LICENSE, README.en.md, docs/SUBMISSION.md), test/·src/·docs/outbound 0개(= 0)
+# 0.1.0 판(bca0c0e 위, 코드 = 0.1.0-rc5, src 변경 없음; files를 사용자 문서로 좁힘): node test/pack/build.mjs && npm pack --dry-run. 2026-12-20T15:54:53Z
+# 집계: total files 49(앞선 59 − 내부 문서 10개: docs/CODEX-ASTRA-TRIAGE.md, COMPLETION-CRITERIA.md, CRITERIA-EVIDENCE.md, DEMO.md, FABLE-REVIEW-F.md, FABLE-REVIEW-F2.md, FABLE-REVIEW-F4.md, FABLE-REVIEW-F5.md, SUBMISSION.md, WORK-TRACKS.md), test/·src/·docs/outbound·FABLE-REVIEW* 0개(= 0)
 # ---- 출력(아래)
 
 > @proof-kit/call-guard@0.1.0 prepack
@@ -11,8 +11,8 @@ npm notice package: @proof-kit/call-guard@0.1.0
 npm notice Tarball Contents
 npm notice 38.7kB DESIGN.md
 npm notice 11.4kB LICENSE
-npm notice 19.8kB README.en.md
-npm notice 63.8kB README.md
+npm notice 20.4kB README.en.md
+npm notice 64.0kB README.md
 npm notice 31B dist/bin/call-guard.d.ts
 npm notice 6.1kB dist/bin/call-guard.js
 npm notice 2.1kB dist/src/browser.d.ts
@@ -53,29 +53,19 @@ npm notice 302B dist/src/lock/owner.d.ts
 npm notice 1.7kB dist/src/lock/owner.js
 npm notice 104B dist/src/lock/weblocks.d.ts
 npm notice 923B dist/src/lock/weblocks.js
-npm notice 12.4kB docs/CODEX-ASTRA-TRIAGE.md
-npm notice 23.8kB docs/COMPLETION-CRITERIA.md
-npm notice 50.1kB docs/CRITERIA-EVIDENCE.md
 npm notice 17.9kB docs/DECISIONS.md
-npm notice 13.6kB docs/DEMO.md
-npm notice 14.6kB docs/FABLE-REVIEW-F.md
-npm notice 14.7kB docs/FABLE-REVIEW-F2.md
-npm notice 14.7kB docs/FABLE-REVIEW-F4.md
-npm notice 10.3kB docs/FABLE-REVIEW-F5.md
 npm notice 80.8kB docs/INVARIANTS.md
 npm notice 18.6kB docs/JOURNAL-FORMAT.md
-npm notice 15.4kB docs/SUBMISSION.md
 npm notice 4.3kB docs/WHEN-NOT.md
-npm notice 16.9kB docs/WORK-TRACKS.md
-npm notice 2.3kB package.json
+npm notice 2.4kB package.json
 npm notice Tarball Details
 npm notice name: @proof-kit/call-guard
 npm notice version: 0.1.0
 npm notice filename: proof-kit-call-guard-0.1.0.tgz
-npm notice package size: 194.9 kB
-npm notice unpacked size: 573.2 kB
-npm notice shasum: dcb333c8cc32feb900536df817f33a0fc520e16c
-npm notice integrity: sha512-KpLr1Dw13fuxJ[...]BdfwnKyL1uPXg==
-npm notice total files: 59
+npm notice package size: 127.7 kB
+npm notice unpacked size: 387.5 kB
+npm notice shasum: c74334813e4e1c2825d4fa2f50cb26bc84b22373
+npm notice integrity: sha512-GeZ5fAbaHe5ET[...]UWTyM3l8NW30A==
+npm notice total files: 49
 npm notice
 proof-kit-call-guard-0.1.0.tgz

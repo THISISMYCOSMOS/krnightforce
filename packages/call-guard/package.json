@@ -57,7 +57,11 @@
   "files": [
     "dist",
     "README.md",
+    "README.en.md",
     "DESIGN.md",
-    "docs/*.md"
+    "docs/INVARIANTS.md",
+    "docs/DECISIONS.md",
+    "docs/JOURNAL-FORMAT.md",
+    "docs/WHEN-NOT.md"
   ]
 }
