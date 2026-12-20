@@ -1,4 +1,4 @@
-# call-guard (0.1.0-rc5)
+# call-guard (0.1.0)
 
 Midnight DApp의 계약 호출 한 번이 **증명 → 제출 → 블록 → 비공개 상태 저장**까지 끝까지 가도록 지키는 midnight-js 6 래퍼예요.
 Proof Kit이 "계약을 제대로 짰나"를 본다면, call-guard는 "그 호출이 체인과 기기에 똑같이 남았나"를 봐요.
@@ -21,8 +21,8 @@ midnight-js #807(Durable Transactions)이 이 문제를 다루고 있고, call-g
 cp -r krnightforce/packages/call-guard /tmp/call-guard-build   # 저장소 안의 이 꾸러미 폴더를 복사(그 자리에서 해도 돼요)
 cd /tmp/call-guard-build
 npm install                                   # 빌드 도구(tsc 등) 설치
-npm pack --pack-destination /tmp              # prepack이 dist/를 빌드하고 /tmp/proof-kit-call-guard-0.1.0-rc5.tgz를 만듦
-cd <내 DApp 폴더> && npm install /tmp/proof-kit-call-guard-0.1.0-rc5.tgz
+npm pack --pack-destination /tmp              # prepack이 dist/를 빌드하고 /tmp/proof-kit-call-guard-0.1.0.tgz를 만듦
+cd <내 DApp 폴더> && npm install /tmp/proof-kit-call-guard-0.1.0.tgz
 ```
 
 - `--pack-destination`은 아무 폴더나 돼요. 빼면 tgz가 꾸러미 폴더에 생겨요. 파일 이름의 `proof-kit-call-guard`는 npm이 `@proof-kit/call-guard`를 파일 이름으로 바꾼 것이고, import는 `@proof-kit/call-guard`예요.
@@ -311,6 +311,7 @@ CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer <url>]
 12. **빌드·증명에는 시간 제한이 없어요.** `createUnprovenCallTx`나 증명 서버가 멈추면 그 `callTx`는 끝나지 않고, 그 비공개 상태의 다음 호출은 그 프로세스를 끝낼 때까지 `PendingCallError`, `reconcile`은 `busy`예요(같은 프로세스든 같은 일지 폴더를 쓰는 다른 프로세스든: 멈춘 호출도 `hold`를 계속 새로 적어요). 블록 기다림만 `waitMs`로 묶여 있어요. 아무것도 보내지 않았으니 안전 문제는 아니고, 프로세스를 끝내면 다음 호출이 그 예약을 지우고 시작해요. 필요하면 증명 공급자 쪽에 시간 제한을 두세요.
 13. **해시와 일지 쓰기는 동기이고 상태 크기에 비례해요.** 정규 해시(`stateHash`)는 1MB 상태에 한 번 약 0.25초(8MB 약 1.9초) 이벤트 루프를 멈춰요. 호출 하나가 해시 4번쯤과 일지 쓰기 3번을 하니 1MB 상태면 합쳐 1초가 넘어요. 보통의 비공개 상태(열쇠, 카운터; 투표 DApp 크기면 범위 검사와 해시를 합쳐 호출당 약 0.014ms)에서는 무시할 만해요(Fable F2 측정, `docs/FABLE-REVIEW-F2.md` "성능").
 14. **`scope` 없이 쓰던 시절의 항목은 보호받지 않아요**(I27). rc3 이하나 `scope` 없이 만든 항목은 예전 키 그대로고 어느 계정의 guard든 예전처럼 정리해요. 올리기 전에 원래 계정으로 `reconcile()`해서 일지를 비우세요. `scope`를 준 guard는 같은 (계약, 비공개 상태 id)에 그런 옛 항목이 남아 있으면 새 호출을 `PendingCallError`로 막아요. 옛 항목이 읽히지 않으면(비밀번호가 다름, 파일 손상, 읽기 오류) `discard(key)` 전까지 막혀요(0.1.0-rc5부터; rc4는 읽기 실패를 "옛 항목 없음"으로 보고 호출을 내보냈어요). 반대로 `scope`를 빼거나 값을 바꾸는 쪽은 막지 못해요("쓰는 법" 전제 넷째의 양방향 전제). `scope` 값이 계정을 제대로 가르는지는 앱 몫이고, 실제 Lace 계정 전환으로는 시험하지 않았어요(가짜 SDK, 실제 Chromium + 가짜 인덱서 `test/browser/run.ts` 7번까지).
+15. **인덱서 세부 정보(`detail`) 글자에 길이 상한이 없어요.** 직접 만든 `ChainReader`가 구간·호출을 수천 개 주면 `detail`이 수만 자가 되고, 16자 이하 주소·진입점의 제어 문자는 걸러지지 않아요. 판정과 저장 상태에는 닿지 않고 이벤트·오류 글자만 길어져요(Fable F5 권장 2, `docs/FABLE-REVIEW-F5.md`; `src/`를 고정하려고 0.1.0에서 고치지 않음). 모델 시험의 무작위 생성기에는 올림·읽기 실패 단계가 없고 고정 시나리오 2개로만 봐요(F5 권장 3).
 
 불변 조건 문서(docs/INVARIANTS.md)에 적힌 남은 틈, 전부:
 
@@ -403,6 +404,7 @@ call-guard를 보지 않은 개발자 역할 둘(Sonnet, 서로 독립)이 짠 �
 
 ## 변경 기록
 
+- **0.1.0 (2026-12-20):** 이름만 고정. 코드는 0.1.0-rc5와 같아요(`src/` 차이 0줄). 문서: 한계 15(인덱서 `detail` 상한 없음, F5 권장 2·3), Preview rc4 기록의 시험 장치 출처(`docs/CRITERIA-EVIDENCE.md` C-V3).
 - **0.1.0-rc5 (2026-12-20, Fable rc4 검토 `docs/FABLE-REVIEW-F4.md` 반영):** 올림 검사가 닫힌 실패로: `scope` guard가 옛(`scope` 없는) 항목을 읽지 못하면(읽을 수 없는 항목, 읽기 오류) 새 호출을 막아요(rc4는 "없음"으로 보고 내보냈음, 필수 1, 한계 14). `discard(key, { force: true, reason })`는 다른 계정의 항목을 지우지 않고 `allowOtherScope: true`가 더 있어야 해요(권장 3). 직접 만든 `ChainReader`가 깨진 구간·호출 정보를 줘도 저장된 호출을 `offline`으로 잘못 알리지 않아요(권장 2). 문서: `scope`의 양방향 전제(전제 넷째), 실제 인덱서의 `segments: null`과 옛 인덱서에서의 `offline`, I5 형식, DEMO의 원인 문구. 모델에 옛 항목 + `scope` guard 고정 시나리오 2개.
 - **0.1.0-rc4 (2026-12-20, Astra 검토 분류 `docs/CODEX-ASTRA-TRIAGE.md` 반영):** 일지에 계정 범위 `scope`를 더함(I27, A11): 옵션 `scope`를 주면 항목에 적고 일지 키에 섞으며, 다른 계정의 항목은 `foreign`(저장·삭제 안 함), `resolve()`·`discard()`는 거부. 예전에는 같은 일지 저장소를 두 계정이 쓰면 계정 B의 `reconcile()`이 계정 A의 후보를 B의 저장소에 저장할 수 있었어요(가짜 SDK 재현). `scope` 없는 항목은 예전 키 그대로예요(한계 14). 인덱서가 주면 구간 성공 여부와 호출 진입점을 `detail`에 읽기 전용으로 붙임(판정은 그대로). 문서: Preview 21.5초 구간의 이름을 "지갑에 넘긴 뒤 → 저장"으로 바로잡음(지갑 제출 반환 → 저장 0.4초, 노드 접수 시각 미기록; 한계 4의 정정, A2), `FailFallible`에서 `resolve('store')`를 쓰는 조건을 적음(A8·A9).
 - **0.1.0-rc3 (2026-12-20, Fable F2 검토 권장 반영):** rc1 일지 항목에 `resolve(key, 'store')`를 하면 저장한 뒤 거짓 `I5` 오류를 내던 것을 고침(방금 쓴 값의 해시와 비교). `FileJournalStore`의 `holdStaleMs`가 유한한 양수가 아니면 생성자가 던지고, 새로 적는 간격을 `setInterval` 최대값으로 묶음(`Infinity`가 1ms 간격으로 넘치던 것). 새로 적다가 `hold`를 빼앗긴 것을 보면 표시하고 `callTx`가 보내기 직전에 확인해 보내지 않음(`PendingCallError`). README에 끼우기 전 확인 한 줄, 해시 비용 한계(13). 일지 형식·판정 경로는 그대로예요.

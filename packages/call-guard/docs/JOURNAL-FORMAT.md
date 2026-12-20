@@ -2,7 +2,7 @@
 
 이 문서는 call-guard가 호출마다 남기는 일지 항목의 구조와 저장 방식을 적어요. 기준은 코드예요: 항목 필드는 `src/core/types.ts`의 `JournalEntry`, 암호화 봉투는 `src/core/seal.ts`, 저장소는 `src/journal/file.ts`(Node)·`src/journal/indexeddb.ts`(브라우저)·`src/journal/memory.ts`(시험용)예요. 코드와 이 문서가 다르면 코드가 맞고, 이 문서를 고쳐야 해요.
 
-본 커밋: 0.1.0-rc5(`35958af` 위의 커밋; 일지 형식은 rc4와 같아 16필드 그대로. 앞선 대조 `97965a6`, rc4에서 `scope`까지 16필드).
+본 커밋: 0.1.0(코드는 0.1.0-rc5와 같음. 대조는 0.1.0-rc5에서 함: `35958af` 위의 커밋; 일지 형식은 rc4와 같아 16필드 그대로. 앞선 대조 `97965a6`, rc4에서 `scope`까지 16필드).
 
 ## 1. 한눈에
 

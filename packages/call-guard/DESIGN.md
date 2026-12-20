@@ -1,4 +1,4 @@
-# call-guard 설계 (0.1.0-rc5, 2026-12-20)
+# call-guard 설계 (0.1.0, 2026-12-20)
 
 > 검토 기준은 불변 조건 목록 [docs/INVARIANTS.md](docs/INVARIANTS.md)이고, 판정 규칙의 기준 문서는 [docs/DECISIONS.md](docs/DECISIONS.md)(코드는 `src/core/decide.ts`)예요. 코드를 바꾸면 그 두 문서와 `test/invariants.prop.ts`를 같이 고쳐요. 지난 판에서 바뀐 것은 맨 아래 "변경 기록"에 있어요.
 
@@ -131,6 +131,10 @@ reserve ─▶ built ─▶ submitting ─▶ submitted ─▶ (착지 확인) �
 ## 변경 기록
 
 아래는 판마다 바뀐 것이에요. 위 본문이 지금 판의 설명이고, 여기 적힌 옛 동작(한 요청 읽기, `O_EXCL` 만들기 등)은 지금 판에 없어요.
+
+### 0.1.0 (2026-12-20)
+
+- 이름만 고정했어요. 코드는 0.1.0-rc5와 같아요(`src/` 차이 0줄). F5 권장 2(`callInfo` 상한)·3(모델 무작위 단계)은 고치지 않고 README 한계 15에 적었어요.
 
 ### 0.1.0-rc5 (2026-12-20, Fable rc4 검토 반영, `docs/FABLE-REVIEW-F4.md`)
 
