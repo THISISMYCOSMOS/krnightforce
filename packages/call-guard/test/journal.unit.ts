@@ -29,7 +29,7 @@ assert.equal(await s.get(keyOf('c', 'other')), null); console.log('ok empty left
 {
   const { createRequire, syncBuiltinESMExports } = await import('node:module');
   const fs = createRequire(import.meta.url)('node:fs');
-  const orig = { openSync: fs.openSync, fsyncSync: fs.fsyncSync, renameSync: fs.renameSync, closeSync: fs.closeSync };
+  const orig = { openSync: fs.openSync, fsyncSync: fs.fsyncSync, renameSync: fs.renameSync, closeSync: fs.closeSync, linkSync: fs.linkSync };
   const log: string[] = []; const fdPath = new Map<number, string>(); let dirSyncError: string | null = null;
   fs.openSync = (p: string, ...r: any[]) => { const fd = orig.openSync(p, ...r); fdPath.set(fd, String(p)); return fd; };
   fs.fsyncSync = (fd: number) => {
@@ -38,11 +38,14 @@ assert.equal(await s.get(keyOf('c', 'other')), null); console.log('ok empty left
     log.push(`fsync:${isDir ? 'dir' : p.endsWith('.tmp') ? 'tmp' : 'entry'}`); return orig.fsyncSync(fd);
   };
   fs.renameSync = (a: string, b: string) => { log.push('rename'); return orig.renameSync(a, b); };
+  // links of lock files (<key>.lock, not fsynced) are left out: only the entry and salt names matter for I3
+  fs.linkSync = (a: string, b: string) => { if (/\.entry$|salt$/.test(String(b))) log.push(`link:${String(b).endsWith('salt') ? 'salt' : 'entry'}`); return orig.linkSync(a, b); };
   syncBuiltinESMExports();
   try {
     const d2 = mkdtempSync(path.join(tmpdir(), 'cg-sync-')); const s2 = new FileJournalStore(d2, 'correct horse battery');
+    assert.deepEqual(log, ['fsync:tmp', 'link:salt', 'fsync:dir'], `salt: ${log}`); log.length = 0;
     const e2 = { ...e, key: keyOf('c', 'sync') };
-    await s2.create(e2); assert.deepEqual(log, ['fsync:entry', 'fsync:dir'], `create: ${log}`);
+    await s2.create(e2); assert.deepEqual(log, ['fsync:tmp', 'link:entry', 'fsync:dir'], `create: ${log}`);
     log.length = 0; await s2.put({ ...e2, phase: 'submitting' as any });
     assert.deepEqual(log, ['fsync:tmp', 'rename', 'fsync:dir'], `put: ${log}`);
     // platforms that cannot fsync a directory (Windows: EISDIR / EPERM): skipped, the write still succeeds
@@ -50,6 +53,6 @@ assert.equal(await s.get(keyOf('c', 'other')), null); console.log('ok empty left
     assert.equal((await s2.get(e2.key))?.phase, 'submitted');
     // any other directory fsync error is a real failure and is reported
     dirSyncError = 'EIO'; await assert.rejects(s2.put({ ...e2, phase: 'submitted' as any }), /EIO/); dirSyncError = null;
-    console.log('ok I3 file journal: create fsyncs file then dir; put fsyncs tmp before rename and dir after; EISDIR/EPERM on dir fsync tolerated, EIO reported');
+    console.log('ok I3 file journal: salt and create write a tmp file, fsync it, link it (never visible half-written), then fsync the dir; put fsyncs tmp before rename and dir after; EISDIR/EPERM on dir fsync tolerated, EIO reported');
   } finally { Object.assign(fs, orig); syncBuiltinESMExports(); }
 }

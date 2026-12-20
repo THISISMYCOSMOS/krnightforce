@@ -88,20 +88,25 @@ reserved ──▶ built ──▶ submitting ──▶ submitted ──▶ (판
 
 ## 6. 저장소별 배치
 
-### Node: `FileJournalStore(dir, password)`
+### Node: `FileJournalStore(dir, password, opts?)`
 
 | 경로 | 내용 |
 |---|---|
-| `<dir>/salt` | 소금(32바이트, 16진수 문자열). 처음 열 때 `wx`로 한 번만 만들어요. |
-| `<dir>/<key>.entry` | 항목 하나의 봉투. |
-| `<dir>/<key>.entry.<pid>.tmp` | `put()` 도중에만 있는 임시 파일. 이름 바꾸기로 `.entry`를 대신해요. |
+| `<dir>/salt` | 소금(32바이트, 16진수 문자열). 처음 열 때 한 번만 만들어요: 임시 파일에 쓰고 fsync → `link()` → 폴더 fsync. 다른 프로세스가 반쯤 쓴(빈) 소금을 읽는 순간이 없어요. |
+| `<dir>/<key>.entry` | 항목 하나의 봉투. 보이는 순간 언제나 내용이 다 들어 있어요(아래 `create()`). |
+| `<dir>/<key>.entry.<uuid>.tmp` | `create()`·`put()` 도중에만 있는 임시 파일. |
+| `<dir>/<key>.lock` | `put()`·`remove()`가 몇 밀리초 잡는 키별 작업 잠금. 내용은 `{pid, host, run, at, n}` JSON이고, 역시 임시 파일 + `link()`로 만들어요. |
+| `<dir>/<key>.hold` | guard가 `callTx`·`reconcile`·`resolve`·`discard` 한 번 동안 잡는 키별 프로세스 간 잠금(I18). 내용 형식은 `.lock`과 같아요. |
 
-- `create()`: `wx`(O_EXCL)로 열어서 이미 있으면 `false`. 데이터를 fsync한 뒤 닫고, 폴더도 fsync해요.
-- `put()`: 저장된 항목의 `id`가 다르면 `JournalOwnershipError`. 임시 파일에 쓰고 fsync → 이름 바꾸기 → 폴더 fsync(I3). 폴더 fsync를 못 하는 플랫폼(EISDIR, EPERM, EINVAL, ENOTSUP, EBADF)은 건너뛰고, 다른 오류는 그대로 올려요.
-- `get()`: 파일이 없으면 `null`. **빈 파일도 `null`**이에요(`create()`의 열기와 쓰기 사이에서 죽은 경우라 아무것도 만들지 않은 상태). 풀 수 없으면 `JournalUnreadableError`.
-- `list()`: `.entry` 파일 전부. 못 읽는 항목은 던지지 않고 `unreadable`에 담아요. 항목은 `createdAt` 순.
-- `remove(key, id?)`: `id`를 주면 저장된 항목이 그 호출일 때만 지워요. 지운 뒤 폴더 fsync.
-- 프로세스 사이의 `put`·`remove` 조건 확인은 읽고-확인하고-쓰는 순서라서 "최선"이에요. 한 프로세스 안에서는 정확해요(`src/journal/file.ts` 머리말).
+- `create()`: 봉투를 임시 파일에 쓰고 fsync → `link(tmp, <key>.entry)` → 임시 파일 지움 → 폴더 fsync. `link()`는 이름이 있으면 `EEXIST`로 실패하니 자리 잡기가 원자적이고, **빈 파일이 보이는 순간이 없어요**(0.1.0-rc1은 `wx` 열기 뒤 쓰기라 그 사이 다른 프로세스가 빈 파일을 봤어요: T3 버그 1). 이름이 있으면 `false`. 단 그 파일이 **비어 있고 1분(`EMPTY_DEBRIS_MS`)보다 오래됐으면** 옛 판의 `create()` 충돌 잔해로 보고 작업 잠금 아래에서 다시 확인한 뒤 지우고 한 번 더 시도해요. 1분보다 새 빈 파일은 옛 판 프로세스가 아직 쓰는 중일 수 있어서 건드리지 않아요.
+- `put()`: 작업 잠금 아래에서 저장된 항목을 읽어 `id`가 다르면 `JournalOwnershipError`. 이름이 있으면 임시 파일 fsync → 이름 바꾸기, **이름이 없으면**(그 사이 정리됨) `link()`로만 다시 만들어요: 그 사이 다른 호출이 `create()`로 자리를 잡았으면 `EEXIST` → `JournalOwnershipError`. 그다음 폴더 fsync(I3). 폴더 fsync를 못 하는 플랫폼(EISDIR, EPERM, EINVAL, ENOTSUP, EBADF)은 건너뛰고, 다른 오류는 그대로 올려요.
+- `get()`: 파일이 없으면 `null`. **빈 파일도 `null`**이에요(옛 판 `create()` 잔해). 풀 수 없으면 `JournalUnreadableError`. 잠그지 않아요.
+- `list()`: `.entry` 파일 전부. 못 읽는 항목은 던지지 않고 `unreadable`에 담아요. 항목은 `createdAt` 순. `listInfo()`는 같은 목록을 `EntryInfo`(평문 `nextPrivateState` 없는 동결 사본)로 돌려줘요.
+- `remove(key, id?)`: `id`를 주면 먼저 잠금 없이 한 번 보고(남의 것이면 바로 끝), **작업 잠금 아래에서 다시 읽어** 저장된 항목이 그 호출일 때만 지워요. 잠금을 쥔 동안에는 다른 `put`·`remove`가 끼어들 수 없고 `create()`는 이름이 있는 동안 실패하니, 확인과 지우기 사이에 새 항목이 생겨 지워지는 일이 없어요(T3 버그 2). 지운 뒤 폴더 fsync.
+- `hold(key)`: guard가 쓰는 프로세스 간 잠금. 기다리지 않고, 살아 있는 다른 주인이 쥐고 있으면 `null`(guard는 `busy`/`PendingCallError`로 알려요).
+- 잠금이 버려졌다고 보는 경우: 같은 호스트에서 그 pid가 죽었거나, pid가 이 프로세스와 같은데 `run`이 다름(재시작), 마지막 부팅 전에 잡힘(`os.uptime()`), 내용이 깨짐, 또는 한도보다 오래됨(작업 잠금 30초, `hold`는 `holdStaleMs` 기본 30분: 다른 호스트는 살았는지 못 봐서 한도까지 기다려요). 버릴 때는 잠금 파일을 고유한 이름으로 `rename` 하고(원자적), 옮긴 내용이 버리기로 판단한 그 내용인지 확인해요. 그 사이 다른 쪽이 새 잠금을 잡았으면 `link()`로 되돌려 놓아요.
+- `FileJournalStore.open(dir, password, { readOnly: true })`: 폴더나 `salt`가 없으면 던지고, 폴더·소금·잠금을 만들지 않아요. `get`·`list`·`listInfo`만 되고 `create`·`put`·`remove`·`hold`는 던져요(`doctor`가 써요).
+- 남는 전제: 파일 시스템이 `link()`·`rename()`을 원자적으로 해야 해요(로컬 파일 시스템은 그래요. NFS 등 네트워크 파일 시스템은 전제 밖). `link()`를 못 하는 파일 시스템(일부 FAT·exFAT)에서는 `create()`가 던져요.
 
 ### 브라우저: `IndexedDbJournalStore(dbName, password)`
 
@@ -144,7 +149,9 @@ reserved ──▶ built ──▶ submitting ──▶ submitted ──▶ (판
 
 `npm test` 출력의 `ok` 줄 이름이에요.
 
-- `test/journal.unit.ts`: "second open call on the same private state refused", "no plaintext on disk", "reopen restores bigint/bytes", "wrong password refused", "list reports unreadable instead of throwing", "empty leftover of a crash inside create() reads as none", "I3 file journal: create fsyncs file then dir; put fsyncs tmp before rename and dir after; …"
+- `test/journal.unit.ts`: "second open call on the same private state refused", "no plaintext on disk", "reopen restores bigint/bytes", "wrong password refused", "list reports unreadable instead of throwing", "empty leftover of a crash inside create() reads as none", "I3 file journal: salt and create write a tmp file, fsync it, link it (never visible half-written), then fsync the dir; put fsyncs tmp before rename and dir after; …"
+- `test/journal-xproc.unit.ts`(실제 OS 프로세스): "2 processes x 400 create/put/remove on one key: … 0 lost, … 0 empty files seen, nothing left over", "empty journal file: younger than a minute kept …; older is debris, cleared by create()", "put/remove id-conditional; put re-creates a removed entry only if the name is still free", "locks: live holder blocks (hold null, remove waits); dead pid / reused pid of this run / before boot / garbage / old other-host lock broken", "guard takes the journal's cross-process hold: …", "read-only open: …"
+- `test/twoproc/repro-empty-create.ts`, `test/twoproc/repro-stale-remove.ts`(T3 재현, 이제 `ok:`로 끝나고 종료 코드 0)
 - `test/idb.unit.ts`: "exclusive create", "reopen restores bigint/bytes", "wrong password: unreadable, listed not thrown", "put/remove conditional on entry id", "slot free again after remove"
 - `test/hash.unit.ts`: "sha256 matches node:crypto (padding edges, utf-8)", "codec has no Buffer and round-trips bytes/bigint; stateHash stable"
 - `test/calltx.unit.ts`: "I21 0x-prefixed id: journaled without 0x, looked up, stored", "I21 non-hex id from the node: not journaled, settled by the inspected ids", "I25 … no candidate-state bytes, entries frozen copies; mutating them changes no journal write"

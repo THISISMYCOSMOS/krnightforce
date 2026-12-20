@@ -3,11 +3,13 @@
 //   CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer http://host/api/v4/graphql]
 // Read-only: it never creates the folder or its salt file and never writes, renames or removes an entry.
 // Settling (saving or dropping) is done by the DApp itself with guard.reconcile(): only it can open its private-state store.
-// Entries from FileJournalStore.list() hold plaintext nextPrivateState: nothing here prints it (only the fields below).
+// The journal is opened with FileJournalStore.open(dir, pw, { readOnly: true }) (never mkdirs, never writes the salt or a
+// lock) and read with listInfo(): EntryInfo has no nextPrivateState, so no plaintext private state is ever in hand here.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { FileJournalStore, type JournalEntry } from '../src/journal.ts';
+import { FileJournalStore, type EntryInfo } from '../src/journal.ts';
 import { indexerChain } from '../src/chain/indexer.ts';
+import { stuckReason } from '../src/core/invariants.ts';
 
 const USAGE = 'usage: CALL_GUARD_PASSWORD=<journal password, 12+ chars> npx call-guard doctor --journal <dir> [--indexer <graphql url>]';
 const fail = (msg: string, code = 2): never => { console.error(`call-guard doctor: ${msg}`); process.exit(code); };
@@ -27,13 +29,13 @@ const isEmptyFile = (f: string) => { try { return readFileSync(path.join(dir!, f
 
 async function main() {
   const files = readdirSync(dir!).filter((f) => f.endsWith('.entry') && !isEmptyFile(f)); // empty = crash inside create(): none
-  let entries: JournalEntry[] = [];
+  let entries: EntryInfo[] = [];
   let unreadable: { key: string; error: string }[] = [];
   if (!existsSync(path.join(dir!, 'salt'))) {
-    // FileJournalStore would write a new salt here: don't open it. Without the salt no entry can be decrypted.
+    // Without the salt no entry can be decrypted (the read-only open refuses such a folder).
     unreadable = files.map((f) => ({ key: f.slice(0, -6), error: 'the folder has no salt file, so it cannot be decrypted' }));
   } else {
-    ({ entries, unreadable } = await new FileJournalStore(dir!, pw!).list());
+    ({ entries, unreadable } = await FileJournalStore.open(dir!, pw!, { readOnly: true }).listInfo());
   }
   console.log(`call-guard doctor: ${path.resolve(dir!)}: ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}, ${unreadable.length} unreadable (read-only)`);
   for (const u of unreadable) console.log(`- unreadable ${short(u.key)}: ${u.error.replace(/\s+/g, ' ')}`);
@@ -49,17 +51,19 @@ async function main() {
     const head = `${e.circuitId} on ${short(e.contractAddress)} (journal ${e.id.slice(0, 8)}, ${e.phase}, started ${e.createdAt}, network ${e.network ? short(e.network) : '?'})`;
     const settle = `TTL ${e.ttl ?? '?'}; run the DApp so guard.reconcile() can save or drop it`;
     let line: string;
-    if (e.phase === 'reserved' || e.phase === 'built') {
+    const stuck = stuckReason(e as any);
+    if (stuck) {
+      // I21: reconcile() can never settle it. discard refuses if the chain shows its tx landed (then resolve()).
+      line = `stuck: ${head}: ${stuck}; reconcile() can never settle it. If the chain does not show it landed, the DApp removes it with guard.discard('${e.key}', { force: true, reason: '<why>' }) (its candidate private state is lost; discard refuses a landed tx: use resolve())`;
+    } else if (e.phase === 'reserved' || e.phase === 'built') {
       line = `never sent: ${head}: owner pid ${e.owner?.pid ?? '?'}; dropped on reconcile once that call is gone`;
     } else if (e.network && here && e.network !== here) {
       line = `other network: ${head}: indexer is on genesis ${short(here)}; kept; the DApp can discard() it if that network is gone`;
-    } else if (!e.txIds?.length) {
-      line = `no tx ids: ${head}: submitted without tx ids; cannot be decided from the chain; the DApp decides with resolve()`;
     } else if (!chain) {
-      line = `not checked: ${head}: tx ${short(e.txIds[0], 16)}; no --indexer given; ${settle}`;
+      line = `not checked: ${head}: tx ${short(e.txIds![0], 16)}; no --indexer given; ${settle}`;
     } else {
       try {
-        const a = await chain.observe(e.txIds);
+        const a = await chain.observe([...e.txIds!]);
         if (e.network && a.network && e.network !== a.network) line = `other network: ${head}: indexer is on genesis ${short(a.network)}; kept; the DApp can discard() it if that network is gone`;
         else if (a.found) line = `on chain: ${head}: tx ${short(a.found.txId, 16)} in block ${a.found.blockHeight ?? '?'}, ${a.found.status} (chain time ${a.time.toISOString()}); ${settle}`;
         else line = `not on chain: ${head}: indexer has none of its ids (chain time ${a.time.toISOString()}); ${settle}`;

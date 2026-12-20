@@ -79,7 +79,13 @@ const srv = createServer((req, res) => {
 await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
 const indexer = `http://127.0.0.1:${(srv.address() as any).port}/api/v4/graphql`;
 
-const dirs = [full, empty, nosalt];
+// --- stuck entries (damaged file / another writer, I21): broken TTL, no tx ids
+const stuckDir = path.join(root, 'stuck'); mkdirSync(stuckDir);
+const s2 = new FileJournalStore(stuckDir, PW);
+assert.ok(await s2.create(entry('bad-ttl', { id: 'sttl0001', phase: 'submitted', txIds: [tx('4')], ttl: 'not-a-date', network: G1 })));
+assert.ok(await s2.create(entry('no-ids', { id: 'snid0001', phase: 'submitted', ttl, network: G1 })));
+
+const dirs = [full, empty, nosalt, stuckDir];
 const before = dirs.map(snapshot);
 const noLeak = (r: { out: string; err: string }, what: string) => {
   for (const needle of [MARK, 'nextPrivateState', 'secret', '5n']) assert.ok(!(r.out + r.err).includes(needle), `${what}: printed ${needle}`);
@@ -158,11 +164,21 @@ try {
     assert.equal(entryLines(r.out).filter((l) => l.startsWith('- unreadable ')).length, 4, r.out);
     console.log('ok short/missing password, bad usage, missing folder: friendly message, exit 2, no stack; wrong password: all unreadable');
   }
+  // 6b. stuck entries: one line each naming why, with the discard(key, { force: true, reason }) hint and the key
+  {
+    const r = await run(['doctor', '--journal', stuckDir, '--indexer', indexer]);
+    assert.equal(r.code, 0, r.err); noLeak(r, 'stuck run');
+    const lines = entryLines(r.out);
+    assert.equal(lines.length, 2, r.out);
+    assert.match(lines.find((l) => l.includes('sttl0001'))!, new RegExp(`^- stuck: .*unparseable TTL.*guard\\.discard\\('${keyOf('c', 'bad-ttl')}', \\{ force: true, reason: '<why>' \\}\\)`));
+    assert.match(lines.find((l) => l.includes('snid0001'))!, new RegExp(`^- stuck: .*without tx ids.*guard\\.discard\\('${keyOf('c', 'no-ids')}', \\{ force: true`));
+    console.log('ok doctor on stuck entries (broken TTL, no tx ids): one line each with the reason and the discard(key, { force: true, reason }) hint');
+  }
   // 7. read-only: every file and folder under each journal has the same bytes, size, mode and mtime as before
   {
     const after = dirs.map(snapshot);
     for (let i = 0; i < dirs.length; i++) assert.deepEqual(after[i], before[i], `${dirs[i]} changed`);
     const n = before.reduce((a, b) => a + b.length, 0);
-    console.log(`ok read-only: ${n} paths in 3 journal folders unchanged (sha256, size, mode, mtime) after ${runs} doctor runs`);
+    console.log(`ok read-only: ${n} paths in 4 journal folders unchanged (sha256, size, mode, mtime) after ${runs} doctor runs`);
   }
 } finally { srv.close(); }

@@ -15,7 +15,7 @@
 //    stop most of these. Other runtime checks stay unless the mutation itself removes them (noted per mutation).
 //  - The unmutated copy must pass first (baseline); otherwise the run stops with an error.
 //  - A test that times out counts as a failure (caught), and is marked "timeout".
-//  - M1–M12 are the twelve named in INVARIANTS.md; C-A3 counts only those. X1–X9 are extra probes (reported apart).
+//  - M1–M12 are the twelve named in INVARIANTS.md; C-A3 counts only those. X1–X13 are extra probes (reported apart).
 import { mkdtempSync, cpSync, readFileSync, writeFileSync, symlinkSync, rmSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
@@ -31,7 +31,7 @@ const ONLY = opt('--only')?.split(',').map((s) => s.trim());
 const TIMEOUT_MS = Number(opt('--timeout') ?? 180_000);
 
 // The behavioural part of `npm test` (browser-bundle.check and tsc check bundling/types, not behaviour).
-const TESTS = ['test/hash.unit.ts', 'test/settle.unit.ts', 'test/journal.unit.ts', 'test/idb.unit.ts', 'test/calltx.unit.ts', 'test/invariants.prop.ts'];
+const TESTS = ['test/hash.unit.ts', 'test/settle.unit.ts', 'test/journal.unit.ts', 'test/journal-xproc.unit.ts', 'test/twoproc/repro-empty-create.ts', 'test/twoproc/repro-stale-remove.ts', 'test/idb.unit.ts', 'test/calltx.unit.ts', 'test/invariants.prop.ts'];
 
 interface Patch { file: string; from: string; to: string }
 // alt: other patch sets for the SAME sabotage when the code around it changed (tried in order if `patches` does not fit).
@@ -99,6 +99,15 @@ const MUTATIONS: Mutation[] = [
   { id: 'X9', name: '시간을 R2(조회와 같은 요청) 뒤에 읽기', inv: 'I1', patches: [
     // re-read R1 after R2, so the time comes from a head at least as new as the lookups' (the old single-request bug)
     { file: 'src/chain/indexer.ts', from: '      return { time, found, network };', to: "      const d3 = await post('{ block { height timestamp hash } }'); const ts3 = d3?.block?.timestamp;\n      return { time: typeof ts3 === 'number' ? new Date(ts3 < 1e12 ? ts3 * 1000 : ts3) : time, found, network };" }] },
+  // T10 round 2: the cross-process file journal (T3 bugs 1 and 2) and the guard's cross-process hold (I18).
+  { id: 'X10', name: 'callTx가 빈 일지 파일을 id 없이 지움 (T3 버그 1의 guard 쪽)', inv: 'I6/I9', patches: [
+    { file: G, from: 'if (!other) { if (attempt < 3) continue; throw', to: 'if (!other) { await journal.remove(key); continue; } if (!other) { throw' }] },
+  { id: 'X11', name: 'remove의 잠금 안 id 재확인 없앰 (T3 버그 2)', inv: 'I9', patches: [
+    { file: 'src/journal/file.ts', from: '      if (id !== undefined) { const cur = await this.read(key).catch(() => undefined); if (cur && cur.id !== id) return; }\n', to: '' }] },
+  { id: 'X12', name: 'create를 O_EXCL 열기 + 쓰기로 되돌림 (빈 파일이 보임, T3 버그 1의 저장소 쪽)', inv: 'I6', patches: [
+    { file: 'src/journal/file.ts', from: '      if (linkNew(this.file(e.key), box, true)) { syncDir(this.dir); return true; }', to: "      { let fd = -1; try { fd = openSync(this.file(e.key), 'wx'); } catch (err: any) { if (err?.code !== 'EEXIST') throw err; } if (fd >= 0) { try { writeSync(fd, box); fsyncSync(fd); } finally { closeSync(fd); } syncDir(this.dir); return true; } }" }] },
+  { id: 'X13', name: 'guard가 일지의 프로세스 간 잠금(hold)을 잡지 않음', inv: 'I18', patches: [
+    { file: G, from: '    const release = journal.hold ? await journal.hold(key) : null;\n    if (journal.hold && !release) return BUSY;\n', to: '    const release = null as (null | (() => Promise<void>));\n' }] },
 ];
 
 // ---------------------------------------------------------------------------------------------------------------

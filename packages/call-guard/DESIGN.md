@@ -22,6 +22,14 @@
 - `callTx`가 정리하다 저장소 `set`(또는 `get`·일지 `remove`)이 던지면 날 오류 대신 `CallNotStoredError('offline')` + `settled` 사건, 일지 남음.
 - `settle`은 공개 객체에서 뺐어요(저장소 안에서 쓰는 곳 없음).
 
+## 12/20 T10 2차 (2프로세스 시험이 찾은 버그 둘, 깨진 TTL, 읽기 전용 열기)
+- **파일 일지 `create`는 임시 파일 → fsync → `link()`(I6, T3 버그 1).** 0.1.0-rc1의 `O_EXCL` 열기 → 쓰기 사이에 빈 파일이 보였고, `callTx`는 빈 파일을 충돌 잔해로 보고 **id 없이** 지운 뒤 자리를 가져가 두 프로세스가 같은 자리를 가졌다고 믿었어요. 이제 보이는 파일은 언제나 내용이 다 있고, guard는 내용 없는 파일을 id 없이 지우지 않아요. 옛 판의 빈 파일은 "비었고 1분보다 오래됨"일 때만 저장소가 지워요. 소금 파일도 같은 방식.
+- **파일 일지 `put`·`remove`는 키별 작업 잠금 아래에서 id를 다시 확인(I9, T3 버그 2).** `<key>.lock`(완성된 임시 파일을 `link()`, pid·호스트·실행 난수). 확인과 rename/unlink 사이에 새 항목이 끼어들 수 없어요. `put`은 이름이 사라졌으면 `link()`로만 다시 만들어요.
+- **guard가 일지의 프로세스 간 잠금 `hold(key)`도 잡아요(I18, I2).** `FileJournalStore`면 같은 폴더를 쓰는 다른 프로세스의 `callTx`·`reconcile`·`resolve`·`discard`와 겹치지 않아요(겹치면 `busy`/`PendingCallError`). 주인이 죽은 잠금은 바로, 다른 호스트의 잠금은 `holdStaleMs`(기본 30분) 뒤 깨요.
+- **깨진 TTL은 `undecidable`(I17).** 전에는 `pending` + `retryAfterMs = NaN`. 이제 TTL 없음과 같아요(판정표 3번 줄).
+- **`FileJournalStore.open(dir, pw, { readOnly: true })`, `listInfo()`.** 읽기 전용 열기는 폴더·소금이 없으면 던지고 아무것도 쓰지 않아요. `listInfo()`는 `EntryInfo`(평문 없음). `doctor`가 이것만 쓰고, 손상된 항목에는 `discard(key, { force: true, reason })` 안내 줄을 보여 줘요.
+- 2프로세스 시험(3경우 × 50회)을 실패했던 씨앗 둘(487072, 487065)로 다시 돌려 둘 다 50/50(`test/logs/twoproc-fixed.txt`, `twoproc-fixed2.txt`).
+
 ## 공개 API 변경 기록 (0.1.0-rc1 → 0.1.0, 2026-12-20)
 
 앱 코드가 닿는 바뀐 점만 적어요. 근거 조건은 [docs/INVARIANTS.md](docs/INVARIANTS.md)의 ID예요.
@@ -35,8 +43,12 @@
 | `discard()` 반환값 | `void` | `DiscardRecord \| null`(지운 것이 없으면 `null`) | 반환값을 안 쓰던 코드는 그대로 | I21 |
 | `resolved` 사건 | `{ kind, key, action }` | `discard`·`force`는 `entry?: EntryInfo`, `detail?: string`도 실어요 | 칸이 늘기만 함 | I22, I25 |
 | 형 내보내기 | — | `DiscardOptions`, `DiscardRecord` | — | — |
+| **깨진 TTL 판정** (T10 2차) | `ttl`이 날짜로 안 읽히면 `pending`, `retryAfterMs = NaN`(체인이 `SucceedEntirely`를 보이면 저장) | `undecidable`, `retryAfterMs` 없음, 체인 답과 상관없이 자동 저장·삭제 안 함(TTL 없음과 같음) | 착지했으면 `resolve()`, 아니면 `discard(key, { force: true, reason })`. guard가 쓴 항목에는 생기지 않아요(손상·다른 작성자만) | I17, I21 |
+| `FileJournalStore` 생성자 (T10 2차) | `new FileJournalStore(dir, pw)` | 셋째 인자 `{ readOnly?, holdStaleMs? }`, `FileJournalStore.open(dir, pw, opts)`, `listInfo()`, `hold(key)`. 폴더에 `<key>.lock`·`<key>.hold`·`<key>.entry.<uuid>.tmp` 파일이 잠깐 생겨요 | 그대로 동작. 읽기만 하는 도구는 `open(…, { readOnly: true })` + `listInfo()` | I6, I9, I18, I25 |
+| `JournalStore.hold?` (T10 2차) | — | 선택 메서드 `hold(key): Promise<release \| null>`. 있으면 guard가 `withLock` 안에서 잡아요 | 직접 만든 저장소는 없어도 돼요(그러면 프로세스 사이 I18은 그 저장소 몫) | I18 |
+| 파일 저장소의 `link()` 필요 (T10 2차) | `create`는 `open('wx')` | `create`·소금이 `link()`를 써요 | `link()`를 못 하는 파일 시스템(일부 FAT·exFAT)에서는 `create`가 던져요 | I6, I3 |
 
-판정표(`decide`)의 결과는 바뀌지 않았어요. 깨진 TTL 항목은 여전히 `pending`(`retryAfterMs = NaN`)으로 보이고, 이를 `undecidable`로 바꾸자는 제안은 Fable 검토 대기예요(INVARIANTS.md I17).
+판정표(`decide`)는 3번 줄만 바뀌었어요: 깨진 TTL이 TTL 없음과 같은 `undecidable`이 됐어요(T10 2차, INVARIANTS.md I17). 나머지 줄은 그대로예요.
 
 ## 한 문장
 

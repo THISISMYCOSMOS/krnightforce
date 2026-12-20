@@ -40,6 +40,8 @@ export type Observation =
 export interface Decision { outcome: Outcome; action: 'none' | 'delete' | 'save'; detail: string; retryAfterMs?: number }
 
 export const isPreSubmit = (e: EntryFacts) => e.phase === 'reserved' || e.phase === 'built';
+/** A TTL the decision can use: an ISO string Date.parse reads. A broken one is treated as missing (I17, I21). */
+export const validTtl = (ttl: unknown): ttl is string => typeof ttl === 'string' && ttl !== '' && Number.isFinite(Date.parse(ttl));
 
 /** fastDrop: drop a FailEntirely at once instead of waiting for TTL + margin (GuardOptions.fastDrop, default false). */
 export function decide(e: EntryFacts, o: Observation, marginMs: number, fastDrop = false): Decision {
@@ -51,6 +53,7 @@ export function decide(e: EntryFacts, o: Observation, marginMs: number, fastDrop
   }
   if (o.pre !== false) throw new Error('decide: submitted entry needs a chain observation');
   if (!e.txIds?.length || !e.ttl) return { outcome: 'undecidable', action: 'none', detail: 'submitted without tx ids or TTL: cannot be decided from the chain' };
+  if (!validTtl(e.ttl)) return { outcome: 'undecidable', action: 'none', detail: `submitted with an unparseable TTL "${String(e.ttl).slice(0, 30)}": cannot be decided from the chain` };
   if (!o.chain.ok) return { outcome: 'offline', action: 'none', detail: `no answer from the chain: ${o.chain.why}` };
   if (e.network && o.chain.network && e.network !== o.chain.network) {
     return { outcome: 'foreign', action: 'none', detail: `written on another network (genesis ${e.network.slice(0, 12)}…, now ${o.chain.network.slice(0, 12)}…): kept; discard() it if that network is gone` };

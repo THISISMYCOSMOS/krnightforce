@@ -153,6 +153,14 @@ if (!modelOnly) {
 // Boundary noted in INVARIANTS.md (I17): exactly at TTL + margin the entry is still pending, with retryAfterMs 0.
 if (!modelOnly) assert.deepEqual(decide({ phase: 'submitted', txIds: ['t'], ttl: new Date(T0).toISOString() }, { pre: false, chain: { ok: true, answer: { time: new Date(T0 + 1000), found: null } } }, 1000).retryAfterMs, 0);
 if (!modelOnly) console.log('ok I17 boundary: chain time == TTL + margin -> pending, retryAfterMs 0 (documented)');
+// I17 for damaged entries: an unparseable TTL is undecidable (like a missing one), never pending with retryAfterMs NaN.
+if (!modelOnly) {
+  for (const ttl of ['not-a-date', 'garbage', '2026-13-45T99:99:99Z']) for (const found of [null, { txId: 't', status: 'FailEntirely' as const }, { txId: 't', status: 'SucceedEntirely' as const }]) {
+    const d = decide({ phase: 'submitted', txIds: ['t'], ttl, prevHash: 'a', nextHash: 'b' }, { pre: false, chain: { ok: true, answer: { time: new Date(T0), found } }, storedHash: 'a' }, 1000);
+    assert.deepEqual([d.outcome, d.action, d.retryAfterMs], ['undecidable', 'none', undefined], `${ttl} ${found?.status}`);
+  }
+  console.log('ok I17 unparseable TTL -> undecidable, no retryAfterMs (empty answer, FailEntirely, SucceedEntirely alike)');
+}
 
 // I21 (way out): an entry stuckReason() does not name is settled by decide() once the chain answers past TTL + margin, or
 // left to resolve() only because the chain shows it landed (SucceedEntirely/FailFallible). Conversely an entry without
@@ -585,8 +593,8 @@ async function scenario(fastDrop: boolean, steps: Step[]) {
 
   function checkResults(rs: any[]) {
     for (const r of rs) leak(r, 'result');
-    // (a damaged entry with an unparseable TTL is pending with retryAfterMs NaN: the documented I17 gap, excluded here)
-    for (const r of rs) if (!(r.entry?.ttl && !Number.isFinite(Date.parse(r.entry.ttl))) && ((r.retryAfterMs !== undefined) !== (r.outcome === 'pending') || (r.outcome === 'pending' && !(r.retryAfterMs >= 0)))) bad(`I17 ${r.outcome} with retryAfterMs ${r.retryAfterMs}`);
+    // every entry, damaged ones included (an unparseable TTL is undecidable since T10 round 2, no NaN)
+    for (const r of rs) if ((r.retryAfterMs !== undefined) !== (r.outcome === 'pending') || (r.outcome === 'pending' && !(r.retryAfterMs >= 0))) bad(`I17 ${r.outcome} with retryAfterMs ${r.retryAfterMs}`);
   }
   // The only runtime invariant a well-behaved world may trip: a store whose set() silently does nothing (I5).
   const unexpected = (e: any, cut: Cut) => e instanceof InvariantError && !(e.id === 'I5' && cut?.point === 'set:noop');

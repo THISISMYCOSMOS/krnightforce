@@ -63,6 +63,12 @@ export interface JournalStore {
   list(): Promise<JournalList>;
   /** Remove the entry. With id: only if the stored entry is that call (a late reconcile must not delete a newer call). */
   remove(key: string, id?: string): Promise<void>;
+  /**
+   * Optional cross-process lock for one private state, held by the guard around a whole callTx / reconcile / resolve /
+   * discard (I18) on top of Liveness.withLock. Returns a release function, or null at once if another live holder has it.
+   * FileJournalStore implements it (lock file); IndexedDB needs none (Web Locks already span tabs).
+   */
+  hold?(key: string): Promise<(() => Promise<void>) | null>;
 }
 
 export class JournalOwnershipError extends Error {

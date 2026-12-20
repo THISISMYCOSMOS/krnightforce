@@ -192,13 +192,15 @@ assert.throws(() => createCallGuard(providers, { journal: j }), /indexerUri/); c
   };
   // Before: reconcile can't settle the damaged ones, however long it waits (chain time is far past every TTL).
   const before = Object.fromEntries((await g6.reconcile()).map((x) => [x.entry?.id, x.outcome]));
-  for (const id of ['no-ids', 'empty-ids', 'no-ttl']) assert.equal(before[id], 'undecidable', id);
-  for (const id of ['bad-ttl', 'bad-ttl-fail']) assert.equal(before[id], 'pending', id); // NaN deadline: pending forever (I17 gap, documented)
-  for (const id of ['non-hex', 'bad-ttl-offline', 'pre-no-owner']) assert.equal(before[id], 'offline', id);
+  // An unparseable TTL is treated like a missing one (I17: never pending with retryAfterMs NaN): undecidable, whatever the chain says.
+  for (const id of ['no-ids', 'empty-ids', 'no-ttl', 'bad-ttl', 'bad-ttl-fail', 'bad-ttl-offline', 'bad-ttl-landed']) assert.equal(before[id], 'undecidable', id);
+  const res = await g6.reconcile();
+  for (const r of res) if (r.outcome !== 'pending') assert.equal(r.retryAfterMs, undefined, `${r.entry?.id}: retryAfterMs only for pending`);
+  assert.ok(res.filter((r) => r.entry?.id?.startsWith('bad-ttl')).every((r) => /unparseable TTL/.test(r.detail)));
+  for (const id of ['non-hex', 'pre-no-owner']) assert.equal(before[id], 'offline', id);
   assert.equal(before['pre-bad-time'], 'busy'); assert.equal(before['pre-live'], 'busy'); assert.equal(before.healthy, 'pending');
-  assert.equal(before['bad-ttl-landed'], 'stored'); // landed: settled from the chain, TTL not needed
-  await put6('bad-ttl-landed', { ttl: 'not-a-date', txIds: ['aa01'] }); st.set('bad-ttl-landed', { v: 77n }); // again, now with a conflicting stored state
-  console.log('ok I21 damaged entries: reconcile alone never settles them (undecidable / pending / offline / busy)');
+  st.set('bad-ttl-landed', { v: 77n }); // now with a conflicting stored state as well
+  console.log('ok I21 damaged entries: reconcile alone never settles them (undecidable incl. unparseable TTL, no NaN retryAfterMs / offline / busy)');
 
   // Never silently: plain discard refuses and names the escape; force without a reason refuses; nothing changes.
   await assert.rejects(g6.discard(k.noIds), /force: true/);

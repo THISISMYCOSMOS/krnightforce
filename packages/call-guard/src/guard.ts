@@ -7,7 +7,7 @@
 import { type JournalEntry, type JournalStore, type Liveness, type EntryInfo, entryInfo, JournalUnreadableError, BUSY } from './core/types.ts';
 import { keyOf, stateHash } from './core/hash.ts';
 import { nullifiersOf } from './core/nullifiers.ts';
-import { decide, isPreSubmit, type Outcome, type Observation, type ChainAnswer } from './core/decide.ts';
+import { decide, isPreSubmit, validTtl, type Outcome, type Observation, type ChainAnswer } from './core/decide.ts';
 import { indexerChain, type ChainReader } from './chain/indexer.ts';
 import { InvariantError, invariant, checkTransition, checkSubmittable, checkDecision, normTxId, stuckReason } from './core/invariants.ts';
 export { InvariantError } from './core/invariants.ts';
@@ -126,6 +126,12 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
   const registry = opts.coinCheck || null;
   const live = opts.liveness;
   if (!live) throw new Error('call-guard: liveness missing (import createCallGuard from the package entry point)');
+  // I18: the liveness lock (in-process / Web Locks) and, if the journal has one, its cross-process lock (FileJournalStore).
+  const withLock = <T>(key: string, fn: () => Promise<T>): Promise<T | typeof BUSY> => live.withLock(key, async () => {
+    const release = journal.hold ? await journal.hold(key) : null;
+    if (journal.hold && !release) return BUSY;
+    try { return await fn(); } finally { await release?.(); }
+  });
   let sdk: Sdk | undefined = opts.sdk;
   const emit = (e: GuardEvent) => { try { opts.onEvent?.(e); } catch { /* a UI handler must not break the call */ } };
   const ps = (addr: string) => providers.privateStateProvider.forContract ? providers.privateStateProvider.forContract(addr) : providers.privateStateProvider;
@@ -159,7 +165,7 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
     let o: Observation;
     if (isPreSubmit(e)) o = { pre: true, ownerAlive: live.alive(e.owner, e.updatedAt) };
     else {
-      const c = !e.txIds?.length || !e.ttl ? { ok: false as const, why: 'no tx ids' } : ans ?? await look(e);
+      const c = !e.txIds?.length || !validTtl(e.ttl) ? { ok: false as const, why: 'no tx ids or no valid TTL' } : ans ?? await look(e);
       o = { pre: false, chain: c, storedHash: c.ok && c.answer.found?.status === 'SucceedEntirely' ? stateHash(await ps(e.contractAddress).get(e.privateStateId)) : undefined };
     }
     const d = decide(e, o, margin, fastDrop);
@@ -189,10 +195,10 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
     const { contractAddress, privateStateId } = options;
     if (!privateStateId) throw new Error('call-guard: callTx needs privateStateId (calls without private state need no guard)');
     const key = keyOf(contractAddress, privateStateId);
-    const r = await live.withLock(key, () => callTxLocked(options, key));
+    const r = await withLock(key, () => callTxLocked(options, key));
     if (r === BUSY) {
       const other = await journal.get(key).catch(() => null);
-      throw new PendingCallError(other ?? ({ id: '--------', circuitId: '?', phase: 'reserved' } as JournalEntry), 'another call or reconcile on this private state is running (this process or another tab)');
+      throw new PendingCallError(other ?? ({ id: '--------', circuitId: '?', phase: 'reserved' } as JournalEntry), 'another call or reconcile on this private state is running (this process, another process or another tab)');
     }
     return r;
   }
@@ -208,7 +214,9 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
     // 1. Take the slot. One open call per private state, across processes.
     for (let attempt = 0; !(await journal.create(entry)); attempt++) {
       const other = await journal.get(key); // throws JournalUnreadableError: blocked until fixed or discarded
-      if (!other) { await journal.remove(key); continue; } // empty leftover of a crash inside create()
+      // Gone again (settled meanwhile) or provable debris the store did not clear yet: try again a few times. Never
+      // removed here without an id: a file that reads as none may be another process's create() in progress (I9).
+      if (!other) { if (attempt < 3) continue; throw new PendingCallError({ id: '--------', circuitId: '?', phase: 'reserved' } as JournalEntry, 'the journal slot of this private state is being written by another process (or holds an empty file younger than a minute)'); }
       if (attempt === 0 && isPreSubmit(other) && !live.alive(other.owner, other.updatedAt)) { await journal.remove(key, other.id); continue; }
       throw new PendingCallError(other, other.phase === 'reserved' || other.phase === 'built'
         ? 'another call on this private state is in progress (other tab, process or a concurrent call)'
@@ -302,7 +310,7 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
     for (const e of entries) {
       const t = performance.now();
       let got;
-      try { got = await live.withLock(e.key, async () => { const cur = await journal.get(e.key).catch(() => null); return cur?.id === e.id ? settle(cur) : null; }); }
+      try { got = await withLock(e.key, async () => { const cur = await journal.get(e.key).catch(() => null); return cur?.id === e.id ? settle(cur) : null; }); }
       catch (err) {
         if (err instanceof InvariantError) broken ??= err;
         got = { outcome: 'offline' as Outcome, detail: `not settled this time (${err instanceof InvariantError ? 'invariant' : 'error'}): ${String((err as Error)?.message ?? err).slice(0, 120)}`, retryAfterMs: undefined };
@@ -324,7 +332,7 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
    * 'store' saves the journaled next state, 'drop' keeps the stored one, { set } stores a merged state.
    */
   async function resolve(key: string, action: 'store' | 'drop' | { set: unknown }) {
-    const r = await live.withLock(key, () => resolveLocked(key, action));
+    const r = await withLock(key, () => resolveLocked(key, action));
     if (r === BUSY) throw new Error('call-guard: another call or reconcile on this private state is running (this process or another tab); try again');
   }
   async function resolveLocked(key: string, action: 'store' | 'drop' | { set: unknown }) {
@@ -357,7 +365,7 @@ export function createGuardCore(providers: Providers, opts: GuardOptions) {
    */
   async function discard(key: string, opts?: DiscardOptions): Promise<DiscardRecord | null> {
     if (opts?.force && !(typeof opts.reason === 'string' && opts.reason.trim())) throw new Error('call-guard: discard(key, { force: true }) needs a reason (it is put in the resolved event)');
-    const r = await live.withLock(key, () => discardLocked(key, opts));
+    const r = await withLock(key, () => discardLocked(key, opts));
     if (r === BUSY) throw new Error('call-guard: another call or reconcile on this private state is running (this process or another tab); try again');
     return r;
   }

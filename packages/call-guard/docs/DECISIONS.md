@@ -22,7 +22,7 @@
 |---|---|---|---|---|
 | 1 | 제출 전(`reserved`·`built`)이고 주인이 살아 있음 | `busy` | none | settle.unit "built-live: busy — another call on this private state is still being built"; prop "I1 delete only with chain proof or a dead pre-submit owner" |
 | 2 | 제출 전이고 주인이 없음(Node: 프로세스가 없음, 같은 번호의 다른 실행, 또는 `updatedAt`이 `maxBuildMs` 넘게 지남. 브라우저: 그 상태의 Web Lock을 잡았음) | `dropped` | delete | settle.unit "built-dead: dropped — never handed to the node", "built-stale: dropped — never handed to the node"; calltx.unit "dead owner reservation taken over", "same pid, earlier run: taken over"; prop "I1 delete only with chain proof or a dead pre-submit owner" |
-| 3 | 제출됨(`submitting`·`submitted`)인데 `txIds`가 비었거나 `ttl`이 없음 | `undecidable` | none | prop "I15 decide is total, deterministic and pure", "I7 no chain answer => no action" (이 줄만 따로 겨냥한 단위 시험은 없어요. 5절) |
+| 3 | 제출됨(`submitting`·`submitted`)인데 `txIds`가 비었거나, `ttl`이 없거나, **`ttl`이 날짜로 읽히지 않음**(`validTtl`, T10 2차) | `undecidable` | none | prop "I15 decide is total, deterministic and pure", "I7 no chain answer => no action"; invariants.prop "I17 unparseable TTL -> undecidable, no retryAfterMs (empty answer, FailEntirely, SucceedEntirely alike)"; settle.unit "I21 damaged entries: reconcile alone never settles them (undecidable incl. unparseable TTL, no NaN retryAfterMs / offline / busy)" |
 | 4 | 체인 답이 없음(조회 오류, 시간 초과, 항목에 망이 적혀 있는데 답에 망이 없음) | `offline` | none | settle.unit "indexer-error: offline — no answer from the chain: …", "hung lookup long past TTL: offline, kept (never dropped)", "answer without network: offline, kept; with network: decided", "indexer unreachable: offline, kept"; calltx.unit "indexer unreachable: offline, kept"; prop "I7 no chain answer => no action" |
 | 5 | 항목의 망과 답의 망이 둘 다 있고 서로 다름 | `foreign` | none | settle.unit "other-net: foreign — written on another network …"; prop "I14 another network => foreign, kept" |
 | 6 | 찾음, `FailEntirely`, 그리고 늦음 또는 `fastDrop` | `dropped` | delete | settle.unit "chain time past TTL + margin: dropped (empty answer, and FailEntirely by default)", "FailEntirely before TTL: pending by default, dropped with fastDrop"; calltx.unit "FailEntirely (default): dropped after TTL + margin, found record in detail", "FailEntirely (fastDrop): dropped at once"; prop "I1 FailEntirely: dropped before TTL + margin only with fastDrop" |
@@ -70,8 +70,8 @@
 
 ## 5. 알려 둘 것
 
-- 3번 줄(제출됐는데 번호나 TTL이 없음)은 정상 경로에서는 생기지 않아요: `callTx`는 번호와 TTL을 적고 다시 읽어 확인한 뒤에만 넘겨요(`checkSubmittable`). 그래서 이 줄은 속성 시험의 무작위 입력으로만 지나가고, 이 줄을 직접 겨냥한 단위 시험은 없어요.
+- 3번 줄(제출됐는데 번호나 TTL이 없거나 TTL이 깨짐)은 정상 경로에서는 생기지 않아요: `callTx`는 번호와 TTL을 적고 다시 읽어 확인한 뒤에만 넘겨요(`checkSubmittable`). 깨진 파일·다른 쓰기 주체만 만들어요. 깨진 TTL은 체인이 착지를 보여도 자동으로 저장하지 않고 `undecidable`이에요(TTL 없음과 같음): 착지했으면 `resolve()`, 아니면 `discard(key, { force: true, reason })`로 나가요.
 - 3번 줄이 4·5번보다 먼저라서, 번호가 없는 항목은 망이 달라도 `foreign`이 아니라 `undecidable`이에요. `discard()`는 망만 보므로 이런 항목도 다른 망이면 지울 수 있어요.
-- 깨진 파일이나 다른 쓰기 주체가 만든 항목은 표만으로는 끝나지 않을 수 있어요. 이 커밋에서 그런 항목은 이렇게 돼요: 번호나 TTL이 없으면 3번 줄의 `undecidable`. `ttl`이 날짜로 읽히지 않으면 마감이 `NaN`이라 늦음이 늘 거짓이 되고, 빈 답이나 `FailEntirely`(`fastDrop` 꺼짐)는 계속 `pending`(`retryAfterMs`도 `NaN`). 번호가 모두 16진수가 아니면 인덱서 읽기가 오류를 내서 `offline`. `resolve()`는 착지한 거래에만 쓸 수 있고 `discard()`는 못 읽는 항목과 다른 망의 항목만 지우므로, 이 커밋에는 이런 항목을 꺼낼 공개 API가 없어요(`docs/INVARIANTS.md`의 I21).
+- 깨진 파일이나 다른 쓰기 주체가 만든 항목은 표만으로는 끝나지 않을 수 있어요. 그런 항목은 이렇게 돼요: 번호나 TTL이 없거나 `ttl`이 날짜로 읽히지 않으면 3번 줄의 `undecidable`(T10 2차 전에는 깨진 TTL이 마감 `NaN`으로 `pending`, `retryAfterMs = NaN`이었어요: I17 위반). 번호가 모두 16진수가 아니면 인덱서 읽기가 오류를 내서 `offline`. 이런 항목은 `stuckReason()`이 이유를 붙이고, 사람이 `discard(key, { force: true, reason })`로 꺼내요(체인이 착지를 보이면 거부하고 `resolve()`로). `doctor`는 이런 항목마다 그 줄을 보여 줘요(`docs/INVARIANTS.md`의 I21).
 - `pending`의 `retryAfterMs`는 `ttl` + 여유 − 체인 시간이에요. 체인 시간이 정확히 마감과 같으면 `pending`이고 `retryAfterMs`는 0이에요.
 - 브라우저에서는 주인 판정을 Web Locks로 해요. 잠금을 잡은 상태에서만 주인을 묻고, 그때는 늘 "주인 없음"이에요(닫히거나 죽은 탭은 잠금을 놓음). 멈춘 탭은 잠금을 쥔 채라 그 탭이 버려지거나 돌아올 때까지 `busy`예요.
