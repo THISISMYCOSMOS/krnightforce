@@ -360,7 +360,7 @@ model이 실제로 잡는지 코드를 일부러 망가뜨려 확인했어요(�
 - 다른 **프로세스** 둘의 동시 정리: T10 2차부터 같은 파일 일지 폴더면 2proc가 봐요(3경우 × 50회 × 씨앗 2개, 50/50). 남는 것은 다른 일지 폴더·`hold` 없는 직접 만든 저장소, 다른 호스트(NFS)의 잠금 한도, 잠금 깨기 3자 경합(I2·I9·I18 남은 틈). 3개 이상 프로세스는 시험하지 않았어요.
 - 파일 일지의 실제 전원 차단(I3): fsync 순서는 unit이 보지만, 디스크에 닿는지는 OS 전제. 디렉터리 fsync를 못 하는 플랫폼에선 rename이 사라질 수 있음.
 - 노드 거절 문구 판정(I1). 기본(`fastDrop: false`)에서는 거절과 전송 오류가 같은 길이라 영향 없음.
-- 인덱서가 부하 분산기 뒤 높이가 다른 복제본일 때의 읽기 순서(I1 남은 틈). 이런 인덱서로는 시험하지 않았어요. 인덱서의 두 전제(블록과 거래를 함께 넣음, 높이 단조)는 실제 인덱서 하나씩으로 시험했어요: Preview 7/7(`test/logs/indexer-live.txt`), 로컬 devnet 7/7과 두 망의 제네시스가 다름(`test/logs/indexer-live-devnet.txt`).
-- (I16의 IndexedDB 쪽은 이제 실제 Chromium 시험 `test/browser/plaintext.ts`가 봐요: C-B3, `test/logs/browser-plaintext-F2.txt`.)
+- 인덱서가 부하 분산기 뒤 높이가 다른 복제본일 때의 읽기 순서(I1 남은 틈). 이런 인덱서로는 시험하지 않았어요. 인덱서의 두 전제(블록과 거래를 함께 넣음, 높이 단조)는 실제 인덱서 하나씩으로 시험했어요: Preview 7/7(`test/logs/indexer-live.txt`), 로컬 devnet 8/8(rc4에서 구간·호출 정보 검사 P5 추가, `test/logs/indexer-live-devnet-F4.txt`; 두 망의 제네시스가 다름은 `test/logs/indexer-live-devnet.txt`).
+- (I16의 IndexedDB 쪽은 이제 실제 Chromium 시험 `test/browser/plaintext.ts`가 봐요: C-B3, `test/logs/browser-plaintext-F4.txt`.)
 - I1의 확정 전제(인덱서는 확정된 블록만 넣음): 인덱서 코드 읽기로만 확인(I1 "전제").
 - I21: 인덱서가 뒤처진 동안 깨진 TTL 항목을 `force`로 지우는 경우(사람이 고르는 손실, 원리적으로 증명 불가).

@@ -120,33 +120,33 @@
 - 로그 파일은 `test/logs/`에 두고 커밋해요. 저장소 밖 임시 폴더에만 있는 로그는 증거로 세지 않고, 필요한 줄을 인용해요.
 - 앞선 검토에서 틀렸던 증거는 지우지 않고 "정정"이라고 덧붙여요.
 
-## 4. 지금 상태 (2026-12-20, 0.1.0-rc3 커밋, 부모 b010951)
+## 4. 지금 상태 (2026-12-20, 0.1.0-rc4, 커밋 97965a6)
 
-2절 표의 "지금" 칸은 cb57545 때 모습 그대로 두고, 지금 상태는 여기에 적어요. 증거는 [CRITERIA-EVIDENCE.md](CRITERIA-EVIDENCE.md)에 있어요. F는 `f227fd1`이고, Fable F 검토를 반영한 F2(0.1.0-rc2)가 `a292298`(깨끗함)이에요. `src/`가 바뀌어 "F에서 다시" 기준(A1·A3·A5·R1·B1·B3·U1)은 F2 로그(`*-F2.txt`)로 다시 돌렸어요. 이어 Fable F2 권장(docs/FABLE-REVIEW-F2.md)을 반영한 F3(0.1.0-rc3)에서 `src/`가 다시 바뀌어 같은 7개(A1·A3·A5·R1·B1·B3·U1)를 F3 로그(`*-F3.txt`)로 다시 돌렸어요. 나머지 devnet·Preview 줄은 2부(61ff2ce)·앞선 기록이에요(줄마다 본 커밋은 CRITERIA-EVIDENCE.md).
+2절 표의 "지금" 칸은 cb57545 때 모습 그대로 두고, 지금 상태는 여기에 적어요. 증거는 [CRITERIA-EVIDENCE.md](CRITERIA-EVIDENCE.md)에 있어요. F는 `f227fd1`이고, Fable F 검토를 반영한 F2(0.1.0-rc2)가 `a292298`(깨끗함)이에요. `src/`가 바뀌어 "F에서 다시" 기준(A1·A3·A5·R1·B1·B3·U1)은 F2 로그(`*-F2.txt`)로 다시 돌렸어요. 이어 Fable F2 권장(docs/FABLE-REVIEW-F2.md)을 반영한 F3(0.1.0-rc3)에서 `src/`가 다시 바뀌어 같은 7개(A1·A3·A5·R1·B1·B3·U1)를 F3 로그(`*-F3.txt`)로 다시 돌렸어요. 이어 Codex Astra 검토 분류(docs/CODEX-ASTRA-TRIAGE.md)를 반영한 F4(0.1.0-rc4, `97965a6`: 계정 범위 I27, 인덱서 구간·호출 정보, 브라우저 경우 7·8, 21초 구간 이름 정정, `FailFallible` 안내)에서 `src/`가 다시 바뀌어 같은 7개를 F4 로그(`*-F4.txt`)로 다시 돌렸어요. 나머지 devnet·Preview 줄은 2부(61ff2ce)·앞선 기록이에요(줄마다 본 커밋은 CRITERIA-EVIDENCE.md).
 
-**27개 중 27개 통과**(본 커밋: 0.1.0-rc3 커밋, 부모 b010951. 앞선 판 e843dad, 0.1.0-rc2). 미통과 0개.
+**27개 중 26개 통과. 열린 것 1개: C-A6**(Fable의 rc4 재검토 대기). 본 커밋: 97965a6(0.1.0-rc4, 부모 6e008cf. 앞선 판 218f608, 0.1.0-rc3). 미통과 0개.
 
 | ID | 지금 | 닫으려면 |
 |---|---|---|
-| C-A1 | 통과(ok 126, not ok 0, 모델 30000, `npm-test-F3.txt`) | — |
-| C-A2 | 통과 | — (INVARIANTS.md:329 옛 문장은 2부에서 고침) |
-| C-A3 | 통과(12/12, 덤 17/17, `mutants-F3.txt`) | — |
+| C-A1 | 통과(ok 135, not ok 0, 모델 30000, `npm-test-F4b.txt`) | — |
+| C-A2 | 통과(I1–I27 대응표, INVARIANTS.md:306·표 312–338) | — (INVARIANTS.md:329 옛 문장은 2부에서 고침, 지금 인덱서 문장은 :363) |
+| C-A3 | 통과(12/12, 덤 18/18, `mutants-F4.txt`) | — |
 | C-A4 | 통과(필수 1–5 시험이 `npm test` 안) | — |
-| C-A5 | 통과(3경우 50/50, 씨앗 5개, `twoproc-F3.txt` 포함) | — |
-| C-A6 | 통과(FABLE-REVIEW-F2.md 채택, 필수 0; 권장 1·2·3·4·6·7은 rc3에서 반영) | — |
-| C-R1 | 통과(0.1.0-rc3 작업 트리, 5/5, 찬3 반1, 남은 일지 0, `devnet-F3.txt`. 앞선 기록 `devnet-F2.txt`(a292298), `devnet-F.txt`(61ff2ce)) | — |
-| C-R2 | 통과(Preview 7/7, devnet 7/7, 두 망 제네시스 다름) | — |
-| C-B1 | 통과(6/6, `browser-B3-F3.txt`) | — |
+| C-A5 | 통과(3경우 50/50, 씨앗 6개, `twoproc-F4.txt` 포함) | — |
+| C-A6 | **열림**(앞선 통과: FABLE-REVIEW-F2.md 채택, 필수 0, e843dad·rc2 기준. rc3·rc4에서 `src/`가 바뀌었고 Astra 분류가 찾은 계정 전환 결함 A11을 rc4에서 고쳤어요) | Fable이 97965a6을 다시 검토해 "채택·필수 0"을 문서로 남김 |
+| C-R1 | 통과(0.1.0-rc4 작업 트리 = 97965a6의 `src/`, 5/5, 찬3 반1, 남은 일지 0, `devnet-F4.txt`. 앞선 기록 `devnet-F3.txt`(rc3), `devnet-F2.txt`(rc2), `devnet-F.txt`(61ff2ce)) | — |
+| C-R2 | 통과(로컬 devnet 8/8 `indexer-live-devnet-F4.txt`(rc4 조회, 구간·호출 정보 P5 포함), Preview 7/7(`indexer-live.txt`, rc4 조회로는 다시 안 돌림), 두 망 제네시스 다름(`indexer-live-devnet.txt`)) | — |
+| C-B1 | 통과(8/8, `browser-B3-F4.txt`; 새 경우 7 한 프로필 두 계정, 8 `reconcile` 도중 새로고침) | — |
 | C-B2 | 통과(61ff2ce, 11/11, `browser-devnet-F.txt`) | — |
-| C-B3 | 통과(0건, 대조군 찾힘, `browser-plaintext-F3.txt`) | — |
-| C-U1 | 통과(꾸러미를 저장소 밖 투표 DApp에 설치: Node 호출 3회 `SucceedEntirely`(rc3 꾸러미, `adopt-F3.txt`), 브라우저 진입점 묶어 devnet 11/11(rc1 꾸러미, `adopt-diff-F.txt`)) | — |
+| C-B3 | 통과(0건, 대조군 찾힘, `browser-plaintext-F4.txt`) | — |
+| C-U1 | 통과(꾸러미를 저장소 밖 투표 DApp에 설치: Node 호출 3회 `SucceedEntirely`(rc4 꾸러미, 54개 파일, `adopt-F4.txt`), 브라우저 진입점 묶어 devnet 11/11(rc1 꾸러미, `adopt-diff-F.txt`)) | — |
 | C-U2 | 통과(실제 `git diff --stat`: 소스 +15/−3, `package.json` +1. README를 이 값으로) | — |
 | C-U3 | 통과(virtual-user-4: call-guard 없는 일반 SDK 투표 DApp(741256d) + README·꾸러미만, 도움 0회, 막힘 0, 끊김 → `stored`(block 1057), 공개에서 yes=1 집계, diff +16/−2. 대용 검증. virtual-user-3은 call-guard가 든 `test/vote.ts`를 받아 근거에서 뺌) | — |
 | C-U4 | 통과 | — |
 | C-D1 | 통과(grep 0, 절 7개) | — |
-| C-D2 | 통과 | — |
+| C-D2 | 통과(JOURNAL-FORMAT 16필드 = `JournalEntry` 16필드, DECISIONS 판정표 14줄 + G표, 본 커밋 97965a6) | — |
 | C-D3 | 통과(녹화 115.4초, 장면 1–3 PASS. 첫 시도는 데모 장치 문제로 FAIL, 고친 뒤 다시) | — |
-| C-H1 | 통과(대조표 73줄, 0.1.0-rc3에서 다시 셈, 어긋남 0) | — |
+| C-H1 | 통과(대조표 76줄, 0.1.0-rc4에서 다시 셈, 어긋남 0) | — |
 | C-H2 | 통과 | — |
 | C-H3 | 통과 | — |
 | C-O1 | 통과(12/20 확인) | 제출이 12/22보다 늦으면 다시 확인 |
@@ -154,7 +154,7 @@
 | C-O3 | 통과 | — |
 | C-V1 | 통과(call-guard 재현한 칸 모두 0) | — |
 | C-V2 | 통과(뒤집는 조건 2 해당 없음) | — |
-| C-V3 | 통과(cd83ca5, 끊김 13회, 덮어쓰기·버림·잃음 0) | — |
+| C-V3 | 통과(cd83ca5, 끊김 13회, 덮어쓰기·버림·잃음 0. **rc4 재시험 대기**: 최신 Preview 증거는 cd83ca5이고 rc4로 다시 돌리기를 비교 시험 스레드에 요청함) | rc4 Preview 결과가 오면 그 줄에 더함 |
 
 ### 이전 기록 (T13 1부, 작업트리(f878a55+))
 

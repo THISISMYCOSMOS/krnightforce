@@ -86,7 +86,7 @@ reserve ─▶ built ─▶ submitting ─▶ submitted ─▶ (착지 확인) �
 - 순서: 체인 시간을 **먼저**, 따로 읽고(요청 R1: `block { height timestamp hash }`), 그 요청이 끝난 뒤 거래를 찾아요(요청 R2: 거래 조회 + `block { height }` + R1 높이의 해시 + 제네시스 해시). R2의 높이가 R1보다 낮거나 그 높이의 해시가 다르면 답 없음(`offline`)이에요. 인덱서가 뒤처져 있으면 "인덱서가 본 마지막 블록 시간"이라 안전한 쪽으로 틀려요(늦게 버림). 논증은 `src/chain/indexer.ts` 머리말과 `docs/INVARIANTS.md` I1.
 - 망(제네시스)은 거래 조회와 **같은 요청**에서 읽고 캐시하지 않아요. 따로 읽거나 캐시하면 오래 사는 프로세스에서 망이 바뀐 뒤 `foreign` 대신 버릴 수 있어요. `callTx`는 일지를 만들기 전에 망을 먼저 물어서, 인덱서가 꺼져 있으면 증명도 하지 않고 인덱서 오류를 그대로 던져요.
 - 한 번호에 결과가 여럿이면(같은 바이트가 `FailEntirely` 뒤 다시 들어감) `SUCCESS`를 먼저 골라요. 16진수가 아닌 번호는 조회에서 빼요(모두 아니면 답 없음).
-- 실제 인덱서 확인: Preview 인덱서에서 착지한 거래는 결과와 함께 찾고, 없는 번호는 명시적 `[]`, 연속 100회 R2 높이 ≥ R1 높이·같은 해시, 제네시스 해시 읽힘(7/7, `test/logs/indexer-live.txt`). 로컬 devnet 인덱서에서도 7/7이고, 두 망의 제네시스 해시가 달라요(`test/logs/indexer-live-devnet.txt`).
+- 실제 인덱서 확인: Preview 인덱서에서 착지한 거래는 결과와 함께 찾고, 없는 번호는 명시적 `[]`, 연속 100회 R2 높이 ≥ R1 높이·같은 해시, 제네시스 해시 읽힘(7/7, `test/logs/indexer-live.txt`, rc4 이전 조회). 로컬 devnet 인덱서에서는 rc4 조회로 8/8이고(구간·호출 정보 검사 P5 포함, `test/logs/indexer-live-devnet-F4.txt`), 두 망의 제네시스 해시가 달라요(`test/logs/indexer-live-devnet.txt`).
 - 남은 틈: 인덱서가 부하 분산기 뒤에서 높이가 다른 복제본 여럿이면 R2가 그 도중에 R1 높이를 지나는 복제본에 닿을 수 있어요. 인덱서 하나(또는 고정 세션)를 가리키세요.
 
 ### 기다림 (E2)
@@ -99,7 +99,7 @@ reserve ─▶ built ─▶ submitting ─▶ submitted ─▶ (착지 확인) �
 - 주인 판정은 **제출 전 단계(reserved, built)에만** 써요. 제출 뒤에는 체인이 답하니 누가 정리해도 돼요.
 - Node: 일지에 주인(프로세스 번호, 호스트, 실행마다 새로 뽑는 난수)이 적혀 있어요. 같은 번호인데 난수가 다르면 죽었다 다시 뜬 것(컨테이너의 1번 프로세스)으로 봐요. 다른 호스트이거나 판단이 안 되면 `maxBuildMs`(기본 30분) 뒤 버려진 것으로 봐요.
 - 같은 파일 일지 폴더를 쓰는 OS 프로세스 사이: guard가 키별 프로세스 간 잠금 `hold(key)`(`<key>.hold`)를 잡아 `callTx`·`reconcile`·`resolve`·`discard`가 겹치지 않아요(I18). 주인이 죽은 잠금은 바로 깨요. 쥔 쪽은 `holdStaleMs / 3`마다 시각을 새로 적고, `holdStaleMs`(기본 30분) 동안 새로 적히지 않은 잠금(다른 호스트의 죽은 주인, 멈춘 프로세스)만 나이로 깨요(0.1.0-rc2). 실제 두 프로세스 시험 3경우 × 50회(`test/twoproc/twoproc.ts`).
-- 브라우저 탭 사이: Web Locks + IndexedDB 일지(`call-guard/browser`). 같은 상태에 두 탭이 동시에 호출하면 하나만 통과하고, 다른 탭 호출 중의 `reconcile`은 `busy`예요. 잠금을 잡은 상태에서만 주인을 묻고, 닫히거나 죽은 탭은 잠금을 놓아요. 실제 Chromium 시험 6/6(`test/browser/run.ts`).
+- 브라우저 탭 사이: Web Locks + IndexedDB 일지(`call-guard/browser`). 같은 상태에 두 탭이 동시에 호출하면 하나만 통과하고, 다른 탭 호출 중의 `reconcile`은 `busy`예요. 잠금을 잡은 상태에서만 주인을 묻고, 닫히거나 죽은 탭은 잠금을 놓아요. 실제 Chromium 시험 8/8(`test/browser/run.ts`; 7번은 한 프로필의 두 계정, 8번은 `reconcile` 도중 새로고침).
 - 남은 틈(다른 일지 폴더, `hold` 없는 직접 만든 저장소, NFS 잠금 한도, 잠금 깨기 3자 경합, 3개 이상 프로세스)은 README 한계 절과 INVARIANTS.md I2·I9·I18에 있어요.
 
 ## 시험으로 지키는 것
@@ -108,13 +108,13 @@ reserve ─▶ built ─▶ submitting ─▶ submitted ─▶ (착지 확인) �
 
 | # | 지켜야 할 것 | 시험 | 결과 |
 |---|---|---|---|
-| Q1 | 어느 단계에서 끊겨도 잃음·잘못 저장 0건 | `npm test`(단위·속성·모델: 판정표 13줄, 저장 직후 죽음, 만들다 실패, 죽은 주인, 무작위 시나리오) | ok 126줄, not ok 0줄(`test/logs/npm-test-F3.txt`, 0.1.0-rc3). 모델 30000개 "invariants held after every step"(`FC_RUNS=30000`) |
-| Q2 | 시험이 실제로 어긴 코드를 잡음 | `node test/mutants.ts`: INVARIANTS.md의 망가뜨리기 12가지 | 12/12 잡음, 덤 17/17(`test/logs/mutants-F3.txt`) |
-| Q3 | 안 보이는 거래를 실패로 단정 안 함 | 단위: 대기 후 늦게 들어감 → 저장, 기기 시계는 TTL 지났지만 체인 시간은 전 → 대기, TTL+여유 지나야 버림, 인덱서 안 닿음·시간 초과 → offline. 실제 인덱서 전제 | 통과. Preview 인덱서 7/7(`test/logs/indexer-live.txt`) |
-| Q4 | 같은 상태 동시 호출은 하나만 | 단위(같은 프로세스), 두 OS 프로세스 3경우 × 50회, Chromium 두 탭 | 통과(`test/logs/twoproc-F3.txt`, `test/logs/browser-B3-F3.txt`) |
+| Q1 | 어느 단계에서 끊겨도 잃음·잘못 저장 0건 | `npm test`(단위·속성·모델: 판정표 14줄(0–13), 저장 직후 죽음, 만들다 실패, 죽은 주인, 무작위 시나리오) | ok 135줄, not ok 0줄(`test/logs/npm-test-F4b.txt`, 0.1.0-rc4). 모델 30000개 "invariants held after every step"(`FC_RUNS=30000`) |
+| Q2 | 시험이 실제로 어긴 코드를 잡음 | `node test/mutants.ts`: INVARIANTS.md의 망가뜨리기 12가지 | 12/12 잡음, 덤 18/18(`test/logs/mutants-F4.txt`) |
+| Q3 | 안 보이는 거래를 실패로 단정 안 함 | 단위: 대기 후 늦게 들어감 → 저장, 기기 시계는 TTL 지났지만 체인 시간은 전 → 대기, TTL+여유 지나야 버림, 인덱서 안 닿음·시간 초과 → offline. 실제 인덱서 전제 | 통과. Preview 인덱서 7/7(`test/logs/indexer-live.txt`), 로컬 devnet 인덱서 8/8(`test/logs/indexer-live-devnet-F4.txt`) |
+| Q4 | 같은 상태 동시 호출은 하나만 | 단위(같은 프로세스), 두 OS 프로세스 3경우 × 50회, Chromium 두 탭 | 통과(`test/logs/twoproc-F4.txt`, `test/logs/browser-B3-F4.txt`) |
 | Q5 | 일부만 들어간 거래는 사람이 정함 | 단위: `FailFallible` → `undecidable`, `resolve` drop·set | 통과 |
-| Q6 | 브라우저 일지에 평문이 남지 않음 | 실제 Chromium 프로필 파일 전체에서 표식 찾기(대조군은 찾혀야 함) | 0건, 대조군 찾힘(`test/logs/browser-plaintext-F3.txt`) |
-| Q7 | 남의 DApp에서 실제로 됨 | 남이 만든 투표 DApp + 로컬 devnet, Node 5경우·브라우저 11경우 | Node 5/5(0.1.0-rc3에서 다시, `test/logs/devnet-F3.txt`), 브라우저 11/11(61ff2ce, `src/` = f878a55, `test/logs/browser-devnet-F.txt`). 앞선 기록: `devnet-F2.txt`(rc2), `devnet-F.txt`, 388111d, cb57545+작업트리 |
+| Q6 | 브라우저 일지에 평문이 남지 않음 | 실제 Chromium 프로필 파일 전체에서 표식 찾기(대조군은 찾혀야 함) | 0건, 대조군 찾힘(`test/logs/browser-plaintext-F4.txt`) |
+| Q7 | 남의 DApp에서 실제로 됨 | 남이 만든 투표 DApp + 로컬 devnet, Node 5경우·브라우저 11경우 | Node 5/5(0.1.0-rc4에서 다시, `test/logs/devnet-F4.txt`), 브라우저 11/11(61ff2ce, `src/` = f878a55, `test/logs/browser-devnet-F.txt`). 앞선 기록: `devnet-F3.txt`(rc3), `devnet-F2.txt`(rc2), `devnet-F.txt`, 388111d, cb57545+작업트리 |
 
 ## 하지 않는 것
 

@@ -301,7 +301,7 @@ CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer <url>]
 3. **midnight-js 6.0.x에서만 시험했어요.**
 4. **약 21.5초라는 틈은 testkit 지갑, 계약 1개, 끊김 없는 5회 기준이고, 잰 구간은 "지갑에 넘긴 뒤(증명·잔액 맞추기 끝) → 저장"이에요.** 지갑 제출이 돌아온 뒤 저장까지는 약 0.4초이고, 노드가 거래를 받은 시각은 기록하지 않았어요. 21.5초의 대부분은 testkit 지갑의 제출 호출이 돌아오기까지의 시간이라, Lace가 더 빨리 돌려주면 줄 수 있어요. 로컬 devnet(브라우저 시험)에서는 제출 뒤 저장까지 약 1초였어요. **정정:** `test/logs/preview-RESULT.md`의 "거래가 기기를 떠난 뒤 … 약 21.5초", "노드가 받고 최종 확정될 때까지 기다림 약 21초"는 잰 구간이 아니에요. 원본 `test/logs/preview-run2.txt`의 `bal`·`sub`·`saved`는 지갑 `/balance` 반환, 지갑 `/submit` 반환, 저장 시각이에요(`test/rolling.ts:33-34`). 끊김 없는 5회(#9·#11·#23·#24·#29)에서 `bal`→`saved` 중앙값 21,515ms(18,460~22,251), `sub`→`saved` 중앙값 407ms예요. 그 로그는 시험 장치 기록이라 고치지 않고 여기서 정정해요.
 5. **다른 기기에서 바꾼 비공개 상태는 감지하지 못해요.** 한 기기의 일지와 저장소만 봐요.
-6. **부하 분산기 뒤에 높이가 다른 인덱서 복제본이 여럿이면** 착지한 거래를 "없음"으로 볼 수 있는 틈이 남아요. `indexerUri`를 인덱서 하나(또는 고정 세션)로 두면 없어져요. 이런 인덱서로는 시험하지 않았어요. 인덱서의 전제(착지한 거래는 결과와 함께 찾음, 없는 번호는 명시적 빈 답, 연속 100회 높이가 줄지 않고 같은 높이의 해시가 같음, 제네시스 해시가 읽힘)는 실제 인덱서 하나씩으로 확인했어요: Preview 7/7(`test/logs/indexer-live.txt`), 로컬 devnet 7/7과 두 망의 제네시스가 다름(`test/logs/indexer-live-devnet.txt`).
+6. **부하 분산기 뒤에 높이가 다른 인덱서 복제본이 여럿이면** 착지한 거래를 "없음"으로 볼 수 있는 틈이 남아요. `indexerUri`를 인덱서 하나(또는 고정 세션)로 두면 없어져요. 이런 인덱서로는 시험하지 않았어요. 인덱서의 전제(착지한 거래는 결과와 함께 찾음, 없는 번호는 명시적 빈 답, 연속 100회 높이가 줄지 않고 같은 높이의 해시가 같음, 제네시스 해시가 읽힘)는 실제 인덱서 하나씩으로 확인했어요: Preview 7/7(`test/logs/indexer-live.txt`, rc4 이전 조회), 로컬 devnet 8/8(rc4 조회와 구간·호출 정보 검사 P5 포함, `test/logs/indexer-live-devnet-F4.txt`), 두 망의 제네시스가 다름(`test/logs/indexer-live-devnet.txt`). rc4 조회를 Preview에서는 다시 돌리지 않았어요.
 7. **전원 차단·OS 충돌은 시험하지 않았어요.** 파일 일지는 fsync 순서까지만 시험으로 봤고, 디스크에 닿는지는 OS·파일 시스템 전제예요. 디렉터리 fsync를 못 하는 플랫폼에서는 전원 차단 때 이름 바꾸기가 사라질 수 있어요. 잠금 파일(`.lock`·`.hold`)은 fsync하지 않아요(충돌 뒤엔 주인 없는 잠금으로 깨져요).
 8. **가상 사용자 시험은 대용 검증이에요.** README와 꾸러미(tgz)만 받은 에이전트가 끼워 본 시험이고 사람 시험이 아니에요. 가상 사용자 4(새 맥락의 Sonnet)는 README, 꾸러미, call-guard가 들어 있지 않은 일반 SDK 투표 DApp(기준 커밋 741256d)만 받고 도움 0회, 막힘 0으로 끼웠어요(그때 꾸러미는 0.1.0-rc1 이름이었어요. `git diff --stat` +16/−2; 끊는 시험 장치 1줄 포함). 제출 직후 프로세스를 끊고 → 다시 실행 → `reconcile: stored (landed in block 1057; saved)`, 공개 단계에서 그 표가 집계됐어요(yes=1, `test/logs/virtual-user-4.md`). 가상 사용자 3은 call-guard 사용부가 이미 들어 있는 `test/vote.ts`를 받아서 근거에서 뺐어요.
 9. **조사한 제3자 DApp 26개 중 일지가 꼭 필요한 건 6개예요.** 나머지는 상태가 체인에 다 있거나, 비밀을 주 비밀에서 파생하면 일지 없이 풀려요(DESIGN.md).
@@ -314,7 +314,7 @@ CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer <url>]
 불변 조건 문서(docs/INVARIANTS.md)에 적힌 남은 틈, 전부:
 
 여러 프로세스가 같은 일지를 쓸 때
-- **같은 파일 일지 폴더**를 쓰는 OS 프로세스 둘은 막아요(키별 `hold`·작업 잠금, 두 프로세스 시험 3경우 × 50회 × 씨앗 5개 모두 50/50). 아래는 막지 않거나 시험하지 않았어요.
+- **같은 파일 일지 폴더**를 쓰는 OS 프로세스 둘은 막아요(키별 `hold`·작업 잠금, 두 프로세스 시험 3경우 × 50회 × 씨앗 6개 모두 50/50). 아래는 막지 않거나 시험하지 않았어요.
 - 프로세스마다 **다른 일지 폴더**로, 또는 `hold`가 없는 직접 만든 `JournalStore`로 같은 비공개 상태 저장소를 쓰면 프로세스 사이 겹침을 못 막아요.
 - 앱이 guard 밖에서 비공개 상태 저장소에 직접 쓰면 `conflict`로 잡히지만, 읽고 쓰는 사이의 짧은 창은 남아요.
 - 잠금은 **새로 적힌 뒤로** 한도가 지나면 깨요: `hold`는 `holdStaleMs`(기본 30분), 작업 잠금은 30초. `hold`를 쥔 쪽은 `holdStaleMs / 3`마다 시각을 새로 적으니(0.1.0-rc2부터; rc1은 같은 호스트의 살아 있는 주인의 `hold`도 30분 뒤 깼어요) 호출이 오래 걸려도 깨지지 않아요. 깨지는 것은 새로 적지 못하는 쪽뿐이에요: **다른 호스트(NFS 같은 네트워크 파일 시스템)** 의 죽은 주인, 그리고 한도보다 오래 **멈춘(얼어붙은) 프로세스**. 멈췄던 프로세스가 깨어나 계속하면 겹칠 수 있어요. 0.1.0-rc3부터 파일 일지는 새로 적으려다 남의 잠금을 보면 `hold`를 잃은 것으로 표시하고, `callTx`는 보내기 직전에 그 표시를 보면 보내지 않아요(`PendingCallError`, 아무것도 안 보냄). 그 확인과 보내기 사이, 그리고 깨어난 주인이 잠금을 읽고 새로 적는 사이의 아주 좁은 창은 남아요. `holdStaleMs`는 유한한 양수여야 해요(`Infinity`는 생성자가 거부).
@@ -331,7 +331,7 @@ CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer <url>]
 - 제출 전 손상된 항목을 `force`로 지우는 순간 다른 프로세스가 같은 호출을 만들고 있었다면, 그 호출이 항목을 다시 만들어요. 잃는 것은 없지만 겹침 검사(`create`)를 거치지 않아요.
 - 직접 만든 `ChainReader`가 답에 `network`를 주지 않으면 망이 적힌 항목은 영원히 `offline`이에요(안전한 쪽).
 - 제출 전 실패나 죽은 주인의 예약을 넘겨받으며 지운 항목에는 `settled` 사건이 없어요(화면·측정이 그 경우를 못 봐요. 안전 문제는 아님).
-- IndexedDB 일지에 평문이 남지 않는다는 건 실제 Chromium 프로필 파일 전체에서 표식 문자열을 찾아 0건으로 확인했어요(암호화를 끈 대조 실행에서는 찾힘, `test/logs/browser-plaintext-F2.txt`). Chromium 한 판(1243)에서만 봤어요. DApp이 자기 `JournalStore`를 직접 읽으면 평문 후보 상태를 볼 수 있어요(guard 밖).
+- IndexedDB 일지에 평문이 남지 않는다는 건 실제 Chromium 프로필 파일 전체에서 표식 문자열을 찾아 0건으로 확인했어요(암호화를 끈 대조 실행에서는 찾힘, `test/logs/browser-plaintext-F4.txt`). Chromium 한 판(1243)에서만 봤어요. DApp이 자기 `JournalStore`를 직접 읽으면 평문 후보 상태를 볼 수 있어요(guard 밖).
 
 안 하는 일: 백업·기기 이동(Passport SDK 몫), 서명 키, 배포(deploy) 감싸기, 검증키 검사(midnight-js 6.0.0이 증명 전에 막음), 일지 없이 이미 잃은 상태 되살리기.
 
@@ -348,16 +348,16 @@ CALL_GUARD_PASSWORD=... npx call-guard doctor --journal <dir> [--indexer <url>]
 
 | 시험 | 환경 | 결과 | 기록 |
 |---|---|---|---|
-| `npm test` | 가짜 SDK·체인, 판정·예외 경로·일지·불변 조건(속성·모델) | ok 126줄, not ok 0줄(0.1.0-rc3; 값 범위 I26·rc1 항목 `resolve`·`hold` 확인 시험 포함). 모델 단독 30000개(`FC_RUNS=30000 FC_ONLY=model`) 통과 | `test/logs/npm-test-F3.txt` |
-| 망가뜨리기 (`npm run test:mutants`) | 불변 조건 문서가 적은 망가뜨리기 12가지를 코드 사본에 하나씩 넣고 시험을 돌림 | 12/12를 시험이 잡음 (덤 17/17, 값 범위 검사를 뺀 X14·X15, rc3 고침을 되돌린 X16·X17 포함) | `test/logs/mutants-F3.txt` |
-| 두 OS 프로세스, 같은 파일 일지 | 실제 프로세스 2개, 같은 일지 폴더·저장소, 가짜 체인. (1) 동시 `callTx` (2) 동시 `reconcile` (3) 한쪽 `callTx` 중 다른 쪽 `reconcile` | 3경우 × 씨앗 5개 모두 50/50: 착지한 상태 덮어쓰기 0, 남의 새 일지 지움 0, 착지한 거래 버림 0 | `test/logs/twoproc-fixed.txt`, `test/logs/twoproc-fixed2.txt`, `test/logs/twoproc-F.txt`, `test/logs/twoproc-F2.txt`(0.1.0-rc2), `test/logs/twoproc-F3.txt`(0.1.0-rc3) |
-| 실제 Chromium 종료 4종 + 두 탭 (`npm run test:browser`) | Chromium 1243, 가짜 체인 | 6/6: 정상 닫기·새로고침·렌더러 크래시·브라우저 강제 종료 모두 `stored`, 두 탭 동시 호출은 하나만 통과, 다른 탭 호출 중 `reconcile`은 `busy` | `test/logs/browser-B3-F3.txt` |
-| 브라우저 일지 평문 (`npm run test:browser-plaintext`) | Chromium 1243, 표식 문자열을 담은 비공개 상태로 제출 단계까지 | IndexedDB·프로필 파일 전체에서 표식 0건(살아 있을 때, 강제 종료 뒤, 다시 연 뒤). 암호화를 끈 대조 실행은 찾힘 | `test/logs/browser-plaintext-F3.txt` |
-| 실제 인덱서 전제 (읽기만) | Preview 인덱서와 로컬 devnet 인덱서, `indexerChain` | 망마다 7/7: 착지한 거래 찾음, 없는 번호는 명시적 `[]`, 연속 100회 높이·해시 어긋남 0, 제네시스 해시 읽힘. 두 망의 제네시스가 다름 | `test/logs/indexer-live.txt`, `test/logs/indexer-live-devnet.txt` |
+| `npm test` | 가짜 SDK·체인, 판정·예외 경로·일지·불변 조건(속성·모델) | ok 135줄, not ok 0줄(0.1.0-rc4; 값 범위 I26·rc1 항목 `resolve`·`hold` 확인·계정 범위 I27 시험 포함). 모델 단독 30000개(`FC_RUNS=30000 FC_ONLY=model`) 통과 | `test/logs/npm-test-F4b.txt`(`test/logs/npm-test-F4.txt`의 머리말 집계 133은 줄을 잘못 센 것이고, ok 줄은 135) |
+| 망가뜨리기 (`npm run test:mutants`) | 불변 조건 문서가 적은 망가뜨리기 12가지를 코드 사본에 하나씩 넣고 시험을 돌림 | 12/12를 시험이 잡음 (덤 18/18, 값 범위 검사를 뺀 X14·X15, rc3 고침을 되돌린 X16·X17, 계정 범위 검사를 뺀 X18 포함) | `test/logs/mutants-F4.txt` |
+| 두 OS 프로세스, 같은 파일 일지 | 실제 프로세스 2개, 같은 일지 폴더·저장소, 가짜 체인. (1) 동시 `callTx` (2) 동시 `reconcile` (3) 한쪽 `callTx` 중 다른 쪽 `reconcile` | 3경우 × 씨앗 6개 모두 50/50: 착지한 상태 덮어쓰기 0, 남의 새 일지 지움 0, 착지한 거래 버림 0 | `test/logs/twoproc-fixed.txt`, `test/logs/twoproc-fixed2.txt`, `test/logs/twoproc-F.txt`, `test/logs/twoproc-F2.txt`(0.1.0-rc2), `test/logs/twoproc-F3.txt`(0.1.0-rc3), `test/logs/twoproc-F4.txt`(0.1.0-rc4) |
+| 실제 Chromium 종료 4종 + 두 탭 (`npm run test:browser`) | Chromium 1243, 가짜 체인 | 8/8: 정상 닫기·새로고침·렌더러 크래시·브라우저 강제 종료 모두 `stored`, 두 탭 동시 호출은 하나만 통과, 다른 탭 호출 중 `reconcile`은 `busy`, 한 프로필의 두 계정(`scope`)은 서로 `foreign`(7), 제출 뒤 새로고침과 `reconcile` 도중 새로고침 3번도 `stored`(8) | `test/logs/browser-B3-F4.txt` |
+| 브라우저 일지 평문 (`npm run test:browser-plaintext`) | Chromium 1243, 표식 문자열을 담은 비공개 상태로 제출 단계까지 | IndexedDB·프로필 파일 전체에서 표식 0건(살아 있을 때, 강제 종료 뒤, 다시 연 뒤). 암호화를 끈 대조 실행은 찾힘 | `test/logs/browser-plaintext-F4.txt` |
+| 실제 인덱서 전제 (읽기만) | Preview 인덱서와 로컬 devnet 인덱서, `indexerChain` | Preview 7/7, 로컬 devnet 8/8(rc4 조회·구간 정보 P5 추가): 착지한 거래 찾음, 없는 번호는 명시적 `[]`, 연속 100회 높이·해시 어긋남 0, 제네시스 해시 읽힘. 두 망의 제네시스가 다름 | `test/logs/indexer-live.txt`(Preview, rc4 이전), `test/logs/indexer-live-devnet-F4.txt`(rc4), `test/logs/indexer-live-devnet.txt` |
 | 브라우저 + 실제 로컬 devnet | 페이지 안에서 midnight-js·ledger WASM·IndexedDB 일지, 남이 만든 투표 DApp | 11/11: 제출 직후 탭 크래시·브라우저 강제 종료 → 다시 열면 `stored`, 증명 전 끊김 → `dropped`, 끊김 없음 정상. 일반 SDK 대조는 표 분실. 최종 집계 찬3 반1 | `test/logs/browser-devnet-F.txt`(F, 61ff2ce). 앞선 기록 `test/logs/browser-devnet-B4.txt` |
-| Node + 실제 로컬 devnet | 남이 만든 투표 DApp | 5/5: 일반 SDK 끊김은 표 분실, call-guard 제출 뒤 끊김·인덱서 연결 끊김은 `stored`, 보내기 전 끊김은 `dropped`, 끊김 없음 정상. 찬3 반1, 남은 일지 0 | `test/logs/devnet-F3.txt`(0.1.0-rc3). 앞선 기록 `test/logs/devnet-F2.txt`(rc2), `test/logs/devnet-F.txt`, `test/logs/devnet-0.1.0.txt` |
+| Node + 실제 로컬 devnet | 남이 만든 투표 DApp | 5/5: 일반 SDK 끊김은 표 분실, call-guard 제출 뒤 끊김·인덱서 연결 끊김은 `stored`, 보내기 전 끊김은 `dropped`, 끊김 없음 정상. 찬3 반1, 남은 일지 0 | `test/logs/devnet-F4.txt`(0.1.0-rc4). 앞선 기록 `test/logs/devnet-F3.txt`(rc3), `test/logs/devnet-F2.txt`(rc2), `test/logs/devnet-F.txt`, `test/logs/devnet-0.1.0.txt` |
 | Preview 공개망 끊김 | 자체 계약, testkit 지갑, 무작위 시점 끊김 | 일반 SDK 끊김 12/12 분실, call-guard 13/13 복구, 잘못 저장 0 (0.1.0 이전 판, 변경 기록 참고). 0.1.0 판(cd83ca5) 재시험: 15회 중 끊김 13회, stored 11·dropped 2(노드에 안 간 거래, TTL 120초 뒤 약 4~5분), 잘못 저장 0·착지한 거래 버림 0·덮어쓰기 0, 체인 사용 횟수와 기기 상태 15/15 일치. 인덱서 없이 먼저 복구 시도 13회는 모두 offline(일지·상태 그대로) | `test/logs/preview-RESULT.md`, `test/logs/v010/RESULT.md` |
-| 기존 DApp에 끼우는 변경 | `npm pack` 꾸러미를 투표 DApp(일반 SDK)에 설치, 실제 `git diff --stat`, 로컬 devnet 호출 | 소스 추가 15줄, 삭제 3줄(`package.json` +1). 끼운 뒤 호출 3회 모두 `SucceedEntirely`, 저장됨 | `test/logs/adopt-diff-F.txt`; 0.1.0-rc3 꾸러미로 다시 `test/logs/adopt-F3.txt` |
+| 기존 DApp에 끼우는 변경 | `npm pack` 꾸러미를 투표 DApp(일반 SDK)에 설치, 실제 `git diff --stat`, 로컬 devnet 호출 | 소스 추가 15줄, 삭제 3줄(`package.json` +1). 끼운 뒤 호출 3회 모두 `SucceedEntirely`, 저장됨 | `test/logs/adopt-diff-F.txt`; 0.1.0-rc4 꾸러미로 다시 `test/logs/adopt-F4.txt`(앞선 `adopt-F3.txt`) |
 
 ### 직접 짠 일지와의 비교 (Preview, 2026-12-20)
 
